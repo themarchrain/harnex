@@ -3875,6 +3875,11 @@ describe("ZCodeProtocolAgentServer", () => {
     let toolSearchMode: "off" | "local" = "off";
     let totalTokensReminderEnabled = false;
     let agentAlwaysBackgroundEnabled = false;
+    let titleGenerationEnabled = true;
+    let titleGenerationModelSelection: { providerId: string; modelId: string } | undefined = {
+      providerId: "title-provider",
+      modelId: "title-model",
+    };
     let memoryEnabled = false;
     let modelContextBudgetStrategy: "legacy" | "preflight-v1" = "legacy";
     const server = new ZCodeProtocolAgentServer({
@@ -3890,6 +3895,8 @@ describe("ZCodeProtocolAgentServer", () => {
       toolSearchMode,
       totalTokensReminderEnabled,
       agentAlwaysBackgroundEnabled,
+      titleGenerationEnabled,
+      ...(titleGenerationModelSelection ? { titleGenerationModelSelection } : {}),
       memoryEnabled,
       modelContextBudgetStrategy,
     }));
@@ -3905,6 +3912,8 @@ describe("ZCodeProtocolAgentServer", () => {
     toolSearchMode = "local";
     totalTokensReminderEnabled = true;
     agentAlwaysBackgroundEnabled = true;
+    titleGenerationEnabled = false;
+    titleGenerationModelSelection = undefined;
     memoryEnabled = true;
     modelContextBudgetStrategy = "preflight-v1";
     await requestResult(server, {
@@ -3931,8 +3940,13 @@ describe("ZCodeProtocolAgentServer", () => {
     expect(createdAppOptions[0]?.runtimeConfig?.nativeSearchEnhancementsEnabled).toBe(false);
     expect(createdAppOptions[0]?.runtimeConfig?.memory?.enabled).toBe(false);
     expect(createdAppOptions[0]?.runtimeConfig?.modelContextBudgetStrategy).toBe("preflight-v1");
+    expect(createdAppOptions[0]?.runtimeConfig?.titleGeneration).toEqual({
+      enabled: true,
+      modelSelection: { providerId: "title-provider", modelId: "title-model" },
+    });
     expect(createdAppOptions[1]?.runtimeConfig?.nativeSearchEnhancementsEnabled).toBe(true);
     expect(createdAppOptions[1]?.runtimeConfig?.modelContextBudgetStrategy).toBe("preflight-v1");
+    expect(createdAppOptions[1]?.runtimeConfig?.titleGeneration).toEqual({ enabled: false });
     // 开启 Settings 只解除总开关，不覆盖底层 features.memory/use 配置。
     expect(createdAppOptions[1]?.runtimeConfig?.memory?.enabled).toBeUndefined();
   });
@@ -3966,6 +3980,11 @@ describe("ZCodeProtocolAgentServer", () => {
         toolSearchMode: "auto",
         totalTokensReminderEnabled: true,
         agentAlwaysBackgroundEnabled: false,
+        titleGenerationEnabled: true,
+        titleGenerationModelSelection: {
+          providerId: "resume-title-provider",
+          modelId: "resume-title-model",
+        },
         memoryEnabled: false,
         modelContextBudgetStrategy: "preflight-v1",
       }));
@@ -3980,6 +3999,13 @@ describe("ZCodeProtocolAgentServer", () => {
       expect(createdAppOptions[0]?.runtimeConfig?.toolSearch).toEqual({ mode: "auto" });
       expect(createdAppOptions[0]?.runtimeConfig?.totalTokensReminder).toEqual({ enabled: true });
       expect(createdAppOptions[0]?.runtimeConfig?.subagents?.alwaysBackground).toBe(false);
+      expect(createdAppOptions[0]?.runtimeConfig?.titleGeneration).toEqual({
+        enabled: true,
+        modelSelection: {
+          providerId: "resume-title-provider",
+          modelId: "resume-title-model",
+        },
+      });
       expect(createdAppOptions[0]?.runtimeConfig?.nativeSearchEnhancementsEnabled).toBe(false);
       expect(createdAppOptions[0]?.runtimeConfig?.memory?.enabled).toBe(false);
       expect(createdAppOptions[0]?.runtimeConfig?.modelContextBudgetStrategy).toBe("preflight-v1");
@@ -4123,6 +4149,8 @@ describe("ZCodeProtocolAgentServer", () => {
     expect(oldHostOptions[0]?.runtimeConfig?.totalTokensReminder).toEqual({ enabled: false });
     // 旧 Host 不知道 Agent 后台开关，按产品缺省开启。
     expect(oldHostOptions[0]?.runtimeConfig?.subagents?.alwaysBackground).toBe(true);
+    // 旧 Host 不知道标题开关，按默认开启、跟随会话模型处理。
+    expect(oldHostOptions[0]?.runtimeConfig?.titleGeneration).toEqual({ enabled: true });
     expect(oldHostOptions[0]?.runtimeConfig?.memory?.enabled).toBe(false);
     expect(oldHostOptions[0]?.runtimeConfig?.modelContextBudgetStrategy).toBe("preflight-v1");
 
@@ -7747,11 +7775,18 @@ describe("ZCodeProtocolAgentServer", () => {
       let toolSearchMode: "local" | "off" = "local";
       let totalTokensReminderEnabled = true;
       let agentAlwaysBackgroundEnabled = false;
+      let titleGenerationEnabled = true;
+      let titleGenerationModelSelection: { providerId: string; modelId: string } | undefined = {
+        providerId: "parent-title-provider",
+        modelId: "parent-title-model",
+      };
       const preferenceRequests = attachSessionRuntimePreferencesResponder(server, () => ({
         nativeSearchEnhancementsEnabled: false,
         toolSearchMode,
         totalTokensReminderEnabled,
         agentAlwaysBackgroundEnabled,
+        titleGenerationEnabled,
+        ...(titleGenerationModelSelection ? { titleGenerationModelSelection } : {}),
         memoryEnabled: false,
         subagentRuntimeConfigEnabled: true,
         modelContextBudgetStrategy: "preflight-v1",
@@ -7819,6 +7854,8 @@ describe("ZCodeProtocolAgentServer", () => {
       toolSearchMode = "off";
       totalTokensReminderEnabled = false;
       agentAlwaysBackgroundEnabled = true;
+      titleGenerationEnabled = false;
+      titleGenerationModelSelection = undefined;
       const result = zcodeSessionForkResultSchema.parse(
         await requestResult(server, {
           id: 6,
@@ -7853,6 +7890,14 @@ describe("ZCodeProtocolAgentServer", () => {
       expect(createdAppOptions[1]?.runtimeConfig?.nativeSearchEnhancementsEnabled).toBe(false);
       expect(createdAppOptions[1]?.runtimeConfig?.memory?.enabled).toBe(false);
       expect(createdAppOptions[1]?.runtimeConfig?.modelContextBudgetStrategy).toBe("preflight-v1");
+      // fork 继承父会话的标题生成配置，不读取后来变化的全局设置。
+      expect(createdAppOptions[1]?.runtimeConfig?.titleGeneration).toEqual({
+        enabled: true,
+        modelSelection: {
+          providerId: "parent-title-provider",
+          modelId: "parent-title-model",
+        },
+      });
       expect(result.snapshot.session.target).toMatchObject({
         objective: "Fork inherits parent goal target",
         sessionId: "sess_forked",
@@ -7896,6 +7941,13 @@ describe("ZCodeProtocolAgentServer", () => {
       expect(createdAppOptions[2]?.runtimeConfig?.nativeSearchEnhancementsEnabled).toBe(false);
       expect(createdAppOptions[2]?.runtimeConfig?.memory?.enabled).toBe(false);
       expect(createdAppOptions[2]?.runtimeConfig?.modelContextBudgetStrategy).toBe("preflight-v1");
+      expect(createdAppOptions[2]?.runtimeConfig?.titleGeneration).toEqual({
+        enabled: true,
+        modelSelection: {
+          providerId: "parent-title-provider",
+          modelId: "parent-title-model",
+        },
+      });
       expect((await store.getSession(selectionChildId))?.taskType).toBe("selection_side_chat");
     } finally {
       await store.close();
@@ -8230,6 +8282,12 @@ function attachSessionRuntimePreferencesResponder(
     toolSearchMode?: "auto" | "local" | "off";
     totalTokensReminderEnabled?: boolean;
     agentAlwaysBackgroundEnabled?: boolean;
+    titleGenerationEnabled?: boolean;
+    titleGenerationModelSelection?: {
+      providerId: string;
+      modelId: string;
+      options?: { reasoningLevel?: string };
+    };
     memoryEnabled?: boolean;
     subagentRuntimeConfigEnabled?: boolean;
     modelContextBudgetStrategy?: "legacy" | "preflight-v1";

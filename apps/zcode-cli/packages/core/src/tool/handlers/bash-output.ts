@@ -1,3 +1,4 @@
+import { stripTerminalClearSequences } from "@zcode/shared";
 import {
   type BashInput,
   type BashOutput,
@@ -51,7 +52,7 @@ export async function toBashOutput(
       ? `Command timed out after ${formatBashTimeoutDuration(options.timeoutMs)}`
       : result.error?.message;
   const stderr = appendBashCwdStderrSuffix(
-    result.stderr.text || failureMessage || "",
+    stripTerminalClearSequences(result.stderr.text) || failureMessage || "",
     options.stderrSuffix,
   );
   const returnCodeInterpretation = interpretBashReturnCode(input.command, result);
@@ -60,9 +61,8 @@ export async function toBashOutput(
     returnCodeInterpretation,
     status: result.status,
   });
-  const providerStdout = providerError
-    ? result.stdout.text
-    : stripClaudeCodeHintLines(result.stdout.text);
+  const cleanedStdout = stripTerminalClearSequences(result.stdout.text);
+  const providerStdout = providerError ? cleanedStdout : stripClaudeCodeHintLines(cleanedStdout);
   const imageOutput = providerError
     ? undefined
     : await prepareBashImageOutput(

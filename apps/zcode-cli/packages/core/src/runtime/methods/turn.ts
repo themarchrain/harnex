@@ -68,10 +68,7 @@ import { enqueueCancellableRuntimeCommand } from "./runtime-command-submit.js";
 import { buildReferencedSessionContextReminderBody } from "../../session-context/references.js";
 import { runRegularTurnLoop } from "./turn-loop.js";
 import { appendInterruptMarker } from "./interrupt-marker.js";
-import {
-  maybeStartDeferredSessionTitleGeneration,
-  maybeStartSessionTitleGeneration,
-} from "./session-title.js";
+import { maybeStartSessionTitleGeneration } from "./session-title.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import { finishOutputTokenRecovery } from "./turn-output-token-continuation.js";
 import { recordTurnUsageFact } from "./usage-observability.js";
@@ -216,7 +213,6 @@ export async function executeTurnCommand(
   let targetRunHeartbeat: ReturnType<typeof setInterval> | undefined;
   let userMessageId: MessageId | undefined;
   let loopState: RegularTurnLoopState | undefined;
-  let shouldRetryTitleGenerationAfterTurn = false;
   // 线上“已工作 N 秒”但没有终态的根因候选是：内层 Turn try/catch 之前的 await
   // 拒绝直接穿出。记录当前阶段并区分是否已被内层处理，便于生产日志还原卡点。
   let turnPhase = "queued";
@@ -825,19 +821,14 @@ export async function executeTurnCommand(
         });
         throwIfTurnAborted(turnAbortSignal);
         if (options?.skipInputRecord !== true && options?.inputVisibility !== "model-only") {
-          // 修复原因：标题生成以前等主 turn 成功后才启动，用户 stop/cancel 首轮请求时
-          // generated title 永远没有机会发起。首条 query 持久化后即可异步生成，避免被主链路取消拖死。
-          const titleGenerationStarted = maybeStartSessionTitleGeneration.call(
+          // 首条有效 query 持久化后立即在后台并发生成标题，与主 turn 生命周期解耦。
+          maybeStartSessionTitleGeneration.call(
             this,
             displayInput,
             userMessageId,
             turnTraceContext,
-            {
-              deferIfProviderRuntimeHeadersRefresh: true,
-              offPeakExecutionId: options?.offPeakExecutionId,
-            },
+            { offPeakExecutionId: options?.offPeakExecutionId },
           );
-          shouldRetryTitleGenerationAfterTurn = !titleGenerationStarted;
         }
 
         this.messageHistory.setCacheMiss();
@@ -988,17 +979,6 @@ export async function executeTurnCommand(
           turnId,
           userMessageId,
         });
-        if (shouldRetryTitleGenerationAfterTurn && userMessageId) {
-          // 需要请求前刷新 provider runtime headers 的模型
-          // 若在主 turn 前生成标题，会先占用鉴权刷新窗口，导致真正的用户消息失败。
-          maybeStartDeferredSessionTitleGeneration.call(
-            this,
-            displayInput,
-            userMessageId,
-            turnTraceContext,
-            options?.offPeakExecutionId,
-          );
-        }
         this.turnNumber++;
 
         const projection = await this.rebuildProjection();

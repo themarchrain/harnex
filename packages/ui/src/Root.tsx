@@ -409,30 +409,26 @@ function RootInner({
     if (!appSettings) {
       return;
     }
-    void services.zcodeAgentService
-      .syncAppRuntimePreferences({
-        askUserQuestionAutoResolutionEnabled:
-          appSettings.askUserQuestionAutoResolutionEnabled !== false,
-        modelIoFullRetentionEnabled: appSettings.modelIoFullRetentionEnabled === true,
-        pluginAutoRecommendationEnabled: appSettings.pluginAutoRecommendationEnabled === true,
-      })
-      .catch((error) => {
-        logger.warn("[settings] 初始化运行时偏好失败", error);
-      });
-    void services.botsService
-      .syncAppRuntimePreferences({
-        askUserQuestionAutoResolutionEnabled:
-          appSettings.askUserQuestionAutoResolutionEnabled !== false,
-        modelIoFullRetentionEnabled: appSettings.modelIoFullRetentionEnabled === true,
-        pluginAutoRecommendationEnabled: appSettings.pluginAutoRecommendationEnabled === true,
-      })
-      .catch((error) => {
-        logger.warn("[settings] 初始化 Bot 运行时偏好失败", error);
-      });
+    const preferences = {
+      askUserQuestionAutoResolutionEnabled:
+        appSettings.askUserQuestionAutoResolutionEnabled !== false,
+      modelIoFullRetentionEnabled: appSettings.modelIoFullRetentionEnabled === true,
+      pluginAutoRecommendationEnabled: appSettings.pluginAutoRecommendationEnabled === true,
+      titleGenerationEnabled: appSettings.sessionTitleGenerationEnabled !== false,
+      titleGenerationModelSelection: appSettings.sessionTitleGenerationModelSelection ?? null,
+    };
+    void services.zcodeAgentService.syncAppRuntimePreferences(preferences).catch((error) => {
+      logger.warn("[settings] 初始化运行时偏好失败", error);
+    });
+    void services.botsService.syncAppRuntimePreferences(preferences).catch((error) => {
+      logger.warn("[settings] 初始化 Bot 运行时偏好失败", error);
+    });
   }, [
     appSettings?.askUserQuestionAutoResolutionEnabled,
     appSettings?.modelIoFullRetentionEnabled,
     appSettings?.pluginAutoRecommendationEnabled,
+    appSettings?.sessionTitleGenerationEnabled,
+    appSettings?.sessionTitleGenerationModelSelection,
     services.botsService,
     services.zcodeAgentService,
   ]);

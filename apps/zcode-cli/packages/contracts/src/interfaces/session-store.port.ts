@@ -919,6 +919,11 @@ export const SESSION_ENTRY_DYNAMIC_WORKFLOW_ACTIVATION =
 export const SESSION_ENTRY_SESSION_FEATURES = "runtime/session_features" as const;
 /** 主会话发出的 system 与它对应的模型；不含工具定义（docs/design/v2/loop/prompt-snapshot.md）。 */
 export const SESSION_ENTRY_PROMPT_SNAPSHOT = "runtime/prompt_snapshot" as const;
+export const SESSION_ENTRY_CONTEXT_USAGE_BREAKDOWN = "runtime/context_usage_breakdown" as const;
+
+export function contextUsageBreakdownEntryId(sessionID: SessionId | string): string {
+  return `context-usage-breakdown:${String(sessionID)}`;
+}
 
 export const SESSION_ENTRY_TYPES = [
   SESSION_ENTRY_TARGET_COMPLETION_VERIFICATION,
@@ -931,6 +936,7 @@ export const SESSION_ENTRY_TYPES = [
   SESSION_ENTRY_DYNAMIC_WORKFLOW_ACTIVATION,
   SESSION_ENTRY_SESSION_FEATURES,
   SESSION_ENTRY_PROMPT_SNAPSHOT,
+  SESSION_ENTRY_CONTEXT_USAGE_BREAKDOWN,
 ] as const;
 
 export type SessionEntryType = (typeof SESSION_ENTRY_TYPES)[number];
@@ -1314,6 +1320,7 @@ export interface SessionStorePort {
     sessionID: SessionId;
     type?: SessionEntryType | string;
   }): Promise<SessionEntryInfo[]>;
+  deleteSessionEntry?(input: { id: string; sessionID: SessionId }): Promise<void>;
   // ── session_input 账本（可选方法，旧宿主可不实现）──
   /** admission：输入已被接受（排队/待注入），durable 记账。幂等（同 id 重入更新 payload）。 */
   saveSessionInput?(input: {

@@ -8,6 +8,7 @@ import type { DynamicWorkflowMode } from "./dynamic-workflow-feature.js";
 import type { EmbeddedBrowserViewportPreference } from "./browser-use/command-metadata.js";
 import type { BrowserUseDefaultBrowser } from "./browser-use/backend.js";
 import type { AppToolSearchMode } from "./app-runtime-preferences.js";
+import type { ModelSelection } from "./model-selection.js";
 
 // ── Domain types ──
 
@@ -387,6 +388,10 @@ export interface AppSettings {
   totalTokensReminderEnabled?: boolean;
   /** Agent 是否总在后台运行；新建或冷恢复时读取，已有 Runtime 保持原值。默认开启。 */
   agentAlwaysBackgroundEnabled?: boolean;
+  /** 是否自动生成会话标题；新建或冷恢复以及设置更新后同步到 runtime.config.titleGeneration。默认开启。 */
+  sessionTitleGenerationEnabled?: boolean;
+  /** 标题生成模型；缺席或 null 表示跟随当前会话主模型。 */
+  sessionTitleGenerationModelSelection?: ModelSelection | null;
   /** 新建或冷恢复 Session 是否启用 Memory；默认关闭。 */
   memoryEnabled?: boolean;
   /** Agent 回复语言（自由文本，未设置时跟随对话语言）；只由 Main 写入，见 docs/i18n/agent-reply-language.md。 */

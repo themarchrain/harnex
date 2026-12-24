@@ -11,7 +11,13 @@ import type {
   SessionEvent,
   TraceContext,
 } from "../deps.js";
-import type { AgentTelemetryCausation, ModelRequestDependencies } from "@zcode/contracts";
+import {
+  ModelErrorCode,
+  ModelRetryBudget,
+  ModelRetryReason,
+  type AgentTelemetryCausation,
+  type ModelRequestDependencies,
+} from "@zcode/contracts";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { createRefreshRuntimeHeadersBeforeModelAttempt } from "./model-runtime-headers.js";
 import { recordModelUsageFact } from "./usage-observability.js";
@@ -20,9 +26,11 @@ import { cloneModelSelection } from "../model-selection.js";
 import { auxiliaryModelOptions } from "../../model/auxiliary-model-options.js";
 import { getOffPeakExecution } from "../off-peak/runtime.js";
 import { latestAnnouncedLanguage } from "./context-refresh.js";
+import { projectExecutionErrorPayload } from "../../errors/error-payload.js";
 
 export interface TitleModelContext {
   selection: ModelSelection | undefined;
+  fallbackSelection?: ModelSelection;
   requestDependencies?: ModelRequestDependencies;
   release(): void;
 }
@@ -34,11 +42,18 @@ export function retainTitleModelContext(
   const explicitSelection = runtime.config.titleGeneration?.modelSelection;
   const execution = getOffPeakExecution(runtime);
   const idle = execution && !execution.lifecycle.terminal && !execution.lifecycle.ownedByUser;
+  const sessionMainSelection = idle
+    ? (execution.ordinarySelection ?? runtime.getSessionModelSelection())
+    : runtime.getSessionModelSelection();
+  const fallbackSelection = sessionMainSelection
+    ? cloneModelSelection(sessionMainSelection)
+    : undefined;
   // 标题先异步读库，主轮可能在此期间结束；必须在入队时冻结选择并独立保留票据。
   if (!explicitSelection && idle && execution.executionId === offPeakExecutionId) {
     const binding = execution.authority.createBinding();
     return {
       selection: cloneModelSelection(execution.selection),
+      ...(fallbackSelection ? { fallbackSelection } : {}),
       requestDependencies: binding.requestDependencies,
       release: () => binding.release(),
     };
@@ -46,7 +61,11 @@ export function retainTitleModelContext(
   // 独立标题遵循自己的配置；未归属闲时执行的调用不能借用临时 Session 闲时模型。
   const selection =
     explicitSelection ?? (idle ? execution.ordinarySelection : runtime.getSessionModelSelection());
-  return { selection: selection && cloneModelSelection(selection), release() {} };
+  return {
+    selection: selection && cloneModelSelection(selection),
+    ...(fallbackSelection ? { fallbackSelection } : {}),
+    release() {},
+  };
 }
 
 export const SESSION_TITLE_QUERY_SOURCE = "session_title";
@@ -116,6 +135,44 @@ export async function generateTitleCandidate(
   });
 }
 
+const TITLE_MAX_TRANSIENT_ATTEMPTS = 3;
+
+const TITLE_HARD_FAILURE_CODES = new Set<string>([
+  ModelErrorCode.InvalidModelSelection,
+  ModelErrorCode.ModelConfigMissing,
+  ModelErrorCode.ProviderNotFound,
+  ModelErrorCode.ProviderNotConfigured,
+  ModelErrorCode.ModelNotFound,
+  ModelErrorCode.InvalidModelRequest,
+  ModelErrorCode.InvalidModelResponse,
+  ModelErrorCode.ModelRequestAuthMissing,
+  ModelErrorCode.ModelRequestVerificationConfigNetwork,
+  ModelErrorCode.ModelRequestCancelled,
+  ModelErrorCode.ModelContextExceeded,
+]);
+
+const TITLE_TRANSIENT_RETRY_REASONS = new Set<string>([
+  ModelRetryReason.RateLimited,
+  ModelRetryReason.ProviderOverloaded,
+  ModelRetryReason.ServerError,
+  ModelRetryReason.NetworkError,
+  ModelRetryReason.Timeout,
+  ModelRetryReason.StreamIdleTimeout,
+  ModelRetryReason.StaleConnection,
+  ModelRetryReason.OffpeakQueued,
+]);
+
+const TITLE_TRANSIENT_ERROR_CODES = new Set<string>([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "EAI_AGAIN",
+  "ENOTFOUND",
+  "EPIPE",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_SOCKET",
+]);
+
 async function generateTitleCandidateImpl(
   this: AgentRuntimeInternal,
   input: string,
@@ -128,11 +185,86 @@ async function generateTitleCandidateImpl(
   },
 ): Promise<{ modelSelection: ModelSelection; title: string; traceContext: TraceContext } | null> {
   const context = options.modelContext ?? retainTitleModelContext(this);
-  const requestedModelSelection = context.selection;
-  if (!requestedModelSelection) return null;
+  try {
+    const primarySelection = context.selection;
+    if (!primarySelection) return null;
+    const fallbackSelection = context.fallbackSelection ?? this.getSessionModelSelection();
+    let lastError: unknown;
+    let primaryAttempts = 0;
+    for (let attempt = 1; attempt <= TITLE_MAX_TRANSIENT_ATTEMPTS; attempt += 1) {
+      primaryAttempts = attempt;
+      const attemptSignal = createTitleAttemptAbortSignal(this);
+      try {
+        return await generateTitleCandidateForSelection.call(
+          this,
+          input,
+          options,
+          primarySelection,
+          context.requestDependencies,
+          attemptSignal,
+        );
+      } catch (error) {
+        lastError = error;
+        if (this.shutdownSignal.aborted) throw error;
+        if (
+          classifyTitleGenerationFailure(error, attemptSignal.aborted) === "hard" ||
+          attempt >= TITLE_MAX_TRANSIENT_ATTEMPTS
+        ) {
+          break;
+        }
+      }
+    }
+
+    if (fallbackSelection && !sameTitleModelSelection(primarySelection, fallbackSelection)) {
+      this.logger?.warn("Session title generation falling back to session model", {
+        ...traceContextToLogContext(options.traceContext),
+        attempts: primaryAttempts,
+        event: "session_title_generation.fallback",
+        fromModelId: String(primarySelection.modelId),
+        fromProviderId: String(primarySelection.providerId),
+        module: "core.runtime",
+        toModelId: String(fallbackSelection.modelId),
+        toProviderId: String(fallbackSelection.providerId),
+      });
+      const fallbackSignal = createTitleAttemptAbortSignal(this);
+      try {
+        return await generateTitleCandidateForSelection.call(
+          this,
+          input,
+          options,
+          fallbackSelection,
+          undefined,
+          fallbackSignal,
+        );
+      } catch (error) {
+        if (this.shutdownSignal.aborted) throw error;
+        lastError = error;
+      }
+    }
+    throw lastError;
+  } finally {
+    if (!options.modelContext) context.release();
+  }
+}
+
+async function generateTitleCandidateForSelection(
+  this: AgentRuntimeInternal,
+  input: string,
+  options: {
+    causation?: AgentTelemetryCausation;
+    messageID?: MessageId;
+    querySource: string;
+    traceContext: TraceContext;
+  },
+  requestedModelSelection: ModelSelection,
+  requestDependencies: ModelRequestDependencies | undefined,
+  titleAbortSignal: AbortSignal,
+): Promise<{ modelSelection: ModelSelection; title: string; traceContext: TraceContext } | null> {
   const baseModel = createRuntimeModel(this, {
     selection: requestedModelSelection,
-    requestDependencies: context.requestDependencies,
+    requestDependencies,
+    // 外层统一控制标题总尝试次数，适配层每轮只允许一次物理请求，避免重试预算相乘。
+    retryBudget: ModelRetryBudget.SingleAttempt,
   });
   const model = baseModel.bind(auxiliaryModelOptions(baseModel));
   const modelSelection = cloneModelSelection(requestedModelSelection);
@@ -162,11 +294,6 @@ async function generateTitleCandidateImpl(
   await this.appendEvent(modelRequestEvent, modelTraceContext);
   events.push(modelRequestEvent);
   const networkEventStartIndex = events.length;
-  // title 跨 turn 存活，但不能跨所属 runtime 的关闭；超时与关闭共用实际请求取消链。
-  const titleAbortSignal = AbortSignal.any([
-    this.shutdownSignal,
-    AbortSignal.timeout(positiveTimeoutMs(this.config.titleGeneration?.timeoutMs)),
-  ]);
   titleAbortSignal.throwIfAborted();
   const modelStartedAt = Date.now();
   using statusSink = this.createModelStatusSink(modelTraceContext, events);
@@ -253,6 +380,93 @@ async function generateTitleCandidateImpl(
   }
 
   return { modelSelection, title, traceContext: modelTraceContext };
+}
+
+function createTitleAttemptAbortSignal(runtime: AgentRuntimeInternal): AbortSignal {
+  // title 跨 turn 存活，但不能跨所属 runtime 的关闭；每次尝试独立超时，耗尽后才能降级重试。
+  return AbortSignal.any([
+    runtime.shutdownSignal,
+    AbortSignal.timeout(positiveTimeoutMs(runtime.config.titleGeneration?.timeoutMs)),
+  ]);
+}
+
+function sameTitleModelSelection(left: ModelSelection, right: ModelSelection): boolean {
+  return left.providerId === right.providerId && left.modelId === right.modelId;
+}
+
+function classifyTitleGenerationFailure(error: unknown, timedOut: boolean): "transient" | "hard" {
+  if (timedOut) return "transient";
+  const payload = projectExecutionErrorPayload(error);
+  const raw = collectRawErrorRecords(error);
+  const code = payload.code ?? readStringProperty(raw, "code");
+  const statusCode =
+    payload.attribution?.statusCode ?? readNumberProperty(raw, ["statusCode", "status"]);
+  const retryable = payload.attribution?.retryable ?? readBooleanProperty(raw, "retryable");
+  if (code && TITLE_HARD_FAILURE_CODES.has(code)) return "hard";
+  if (statusCode === 401 || statusCode === 403 || statusCode === 404) return "hard";
+  if (statusCode === 429 || (statusCode !== undefined && statusCode >= 500)) return "transient";
+  if (retryable === true) return "transient";
+  if (retryable === false) return "hard";
+  const reason = payload.attribution?.reason;
+  if (reason && TITLE_TRANSIENT_RETRY_REASONS.has(reason)) return "transient";
+  if (code && TITLE_TRANSIENT_ERROR_CODES.has(code)) return "transient";
+  if (code === ModelErrorCode.ModelRateLimited || code === ModelErrorCode.ModelRequestTimeout) {
+    return "transient";
+  }
+  return "hard";
+}
+
+function collectRawErrorRecords(error: unknown): Record<string, unknown>[] {
+  const records: Record<string, unknown>[] = [];
+  const seen = new WeakSet<object>();
+  let current: unknown = error;
+  for (let depth = 0; depth < 8; depth += 1) {
+    if (!current || typeof current !== "object" || seen.has(current)) break;
+    seen.add(current);
+    const record = current as Record<string, unknown>;
+    records.push(record);
+    const next = record.cause ?? record.lastError ?? record.error;
+    if (!next || next === current) break;
+    current = next;
+  }
+  return records;
+}
+
+function readStringProperty(
+  records: readonly Record<string, unknown>[],
+  key: string,
+): string | undefined {
+  for (const record of records) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim().length > 0) return value.trim();
+  }
+  return undefined;
+}
+
+function readNumberProperty(
+  records: readonly Record<string, unknown>[],
+  keys: readonly string[],
+): number | undefined {
+  for (const record of records) {
+    for (const key of keys) {
+      const value = record[key];
+      if (typeof value === "number" && Number.isInteger(value) && value >= 100 && value <= 599) {
+        return value;
+      }
+    }
+  }
+  return undefined;
+}
+
+function readBooleanProperty(
+  records: readonly Record<string, unknown>[],
+  key: string,
+): boolean | undefined {
+  for (const record of records) {
+    const value = record[key];
+    if (typeof value === "boolean") return value;
+  }
+  return undefined;
 }
 
 export function normalizeTitleInput(input: string): string {

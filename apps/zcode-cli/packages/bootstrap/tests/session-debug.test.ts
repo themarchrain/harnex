@@ -49,6 +49,7 @@ describe("session debug observation", () => {
     const snapshot = sessionDebugSnapshotSchema.parse(readSessionDebug(target));
     expect(snapshot.rounds[0]).toMatchObject({
       tokensPerSecond: 40,
+      timeToFirstContentMs: 2000,
       generationDurationMs: 3000,
       usage: { outputTokens: 120, reasoningTokens: 20 },
     });
@@ -87,8 +88,34 @@ describe("session debug observation", () => {
       const target = record();
       observeSessionDebug(target, event(1, { timeToFirstContentMs: first }));
       expect(readSessionDebug(target).rounds[0]?.tokensPerSecond).toBeNull();
+      expect(readSessionDebug(target).rounds[0]?.timeToFirstContentMs).toBe(
+        typeof first === "number" && Number.isFinite(first) ? first : null,
+      );
     },
   );
+
+  it("keeps TTFT compatibility for snapshots without the optional field", () => {
+    const legacy = {
+      sessionId: "session-1",
+      rounds: [
+        {
+          eventKey: "event-1",
+          requestId: "request-1",
+          requestIndex: 1,
+          recordedAt: 10_000,
+          usage: {},
+          hitRate: null,
+          generationDurationMs: 3000,
+          tokensPerSecond: 40,
+        },
+      ],
+      networkEntries: [],
+      cache: null,
+    };
+    expect(
+      sessionDebugSnapshotSchema.parse(legacy).rounds[0]?.timeToFirstContentMs,
+    ).toBeUndefined();
+  });
 
   it("querying cannot resume a cold session or alter activity", () => {
     const target = { ...record(), updatedAt: 123 };

@@ -197,6 +197,7 @@ import {
   zcodeWorkspaceHookTrustGrantResultSchema,
   zcodeWorkspaceUpdateInteractionPreferencesResultSchema,
   zcodeWorkspaceUpdateModelIoPreferencesResultSchema,
+  zcodeWorkspaceUpdateTitleGenerationPreferencesResultSchema,
   zcodeProviderUpdateAccountConfigResultSchema,
   type ZCodeSessionStateSnapshot,
   type ZCodeAutomation,
@@ -2140,6 +2141,23 @@ export function createZCodeAgentService(
           );
         } catch (error) {
           // 新 Host 兼容尚未升级的 CLI：只有 method-not-found 可降级，其他同步失败仍需上抛。
+          if (!isProtocolMethodNotFoundError(error)) throw error;
+        }
+        try {
+          await params.client.request(
+            zcodeProtocolMethods.workspaceUpdateTitleGenerationPreferences,
+            {
+              workspace: buildWorkspaceRef(params.workspace),
+              preferences: {
+                enabled: params.preferences.titleGenerationEnabled !== false,
+                ...(params.preferences.titleGenerationModelSelection
+                  ? { modelSelection: params.preferences.titleGenerationModelSelection }
+                  : {}),
+              },
+            },
+            zcodeWorkspaceUpdateTitleGenerationPreferencesResultSchema,
+          );
+        } catch (error) {
           if (!isProtocolMethodNotFoundError(error)) throw error;
         }
       });
@@ -4755,6 +4773,8 @@ export function createZCodeAgentService(
         ...preferences,
         modelIoFullRetentionEnabled: preferences.modelIoFullRetentionEnabled === true,
         pluginAutoRecommendationEnabled: preferences.pluginAutoRecommendationEnabled === true,
+        titleGenerationEnabled: preferences.titleGenerationEnabled !== false,
+        titleGenerationModelSelection: preferences.titleGenerationModelSelection ?? undefined,
       };
       latestAppRuntimePreferences = normalizedPreferences;
       const activeClients = [...activeClientsByWorkspaceKey.values()];

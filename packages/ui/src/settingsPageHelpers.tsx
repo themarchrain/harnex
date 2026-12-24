@@ -50,6 +50,7 @@ import { logger } from "@/logger.js";
 import { ProactiveSuggestionsSetting } from "@/settings/ProactiveSuggestionsSetting.js";
 import { PluginAutoRecommendationSetting } from "@/settings/PluginAutoRecommendationSetting.js";
 import { DynamicWorkflowModeSetting } from "@/settings/DynamicWorkflowModeSetting.js";
+import { SessionTitleSettings } from "@/settings/SessionTitleSettings.js";
 import { normalizeInterfaceMode, type InterfaceMode } from "@/lib/interfaceMode.js";
 import {
   createSettingsPageConfig,
@@ -1006,6 +1007,7 @@ export function AgentBehaviorSectionContent({
 
       <SettingsGroupCard>
         <ReplyLanguageSetting value={replyLanguage} />
+        {hasServices ? <SessionTitleSettings /> : null}
         <SettingsRow
           searchId="settings.zcodeInteractionBehavior"
           label={intl.formatMessage({ id: "settings.zcodeInteractionBehavior" })}

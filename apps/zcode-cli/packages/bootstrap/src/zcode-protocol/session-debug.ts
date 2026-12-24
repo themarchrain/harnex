@@ -141,6 +141,7 @@ export function observeSessionDebug(record: SessionRecord, event: SessionEvent):
         inputTokens !== undefined && inputTokens > 0 && cacheReadTokens !== undefined
           ? cacheReadTokens / inputTokens
           : null,
+      timeToFirstContentMs: first ?? null,
       generationDurationMs,
       tokensPerSecond: calculateOutputTps(outputTokens, generationDurationMs),
     },

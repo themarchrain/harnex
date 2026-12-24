@@ -684,6 +684,8 @@ export interface ZCodeAgentAppRuntimePreferences {
   askUserQuestionAutoResolutionEnabled: boolean;
   modelIoFullRetentionEnabled?: boolean;
   pluginAutoRecommendationEnabled?: boolean;
+  titleGenerationEnabled?: boolean;
+  titleGenerationModelSelection?: ModelSelection | null;
 }
 
 export interface ZCodeAgentLocalRuntimeChildProcesses {

@@ -692,6 +692,12 @@ function shareForTransaction<K, V>(
   return map;
 }
 
+interface MainTurnContextWatermark {
+  turnId: string;
+  anchorRowId: number;
+  usedTokens: number;
+}
+
 export class ProductProjection {
   private snapshot: ConversationSnapshot;
   // reducer 内部的 rowId 查找必须与 rows.window 同步；冷恢复过去每次 find 都扫描全表，
@@ -791,6 +797,8 @@ export class ProductProjection {
     touchedByEvent: false,
     usedTokens: 0,
   };
+  // 主对话回复的水位按 turn header 行锚定；对话回滚时据此回退圆环用量。
+  private mainTurnContextWatermarks: MainTurnContextWatermark[] = [];
   // modelChange marker 在「下一个 turn 开始时」生成。
   // silentInitial 保持普通 Main 首轮静默；sourceLess 表示显式 ∅→X；known 保存上一轮
   // 实际使用的 provider/model。thought 只随基线记录，不触发模型身份变化。
@@ -1912,6 +1920,9 @@ export class ProductProjection {
     clone.currentTurnId = this.currentTurnId;
     clone.currentTurnStartedModelOnly = this.currentTurnStartedModelOnly;
     clone.contextWindowState = { ...this.contextWindowState };
+    clone.mainTurnContextWatermarks = this.mainTurnContextWatermarks.map((watermark) => ({
+      ...watermark,
+    }));
     clone.lastTurnModel = { ...this.lastTurnModel };
     clone.pendingWorktreeCreated = this.pendingWorktreeCreated;
     clone.configModelTouchedByEvent = this.configModelTouchedByEvent;
@@ -1964,6 +1975,7 @@ export class ProductProjection {
     this.currentTurnId = candidate.currentTurnId;
     this.currentTurnStartedModelOnly = candidate.currentTurnStartedModelOnly;
     this.contextWindowState = candidate.contextWindowState;
+    this.mainTurnContextWatermarks = candidate.mainTurnContextWatermarks;
     this.lastTurnModel = candidate.lastTurnModel;
     this.pendingWorktreeCreated = candidate.pendingWorktreeCreated;
     this.configModelTouchedByEvent = candidate.configModelTouchedByEvent;
@@ -2749,7 +2761,57 @@ export class ProductProjection {
         this.hookRowIdByInvocationId.delete(hookInvocationId);
       }
     }
-    return [{ op: "row.removed", fromRowId }];
+    const restoredUsedTokens = this.restoreMainTurnContextWatermarks(fromRowId);
+    this.contextWindowState.usedTokens = restoredUsedTokens;
+    const maxTokens =
+      this.snapshot.usage.contextWindow?.maxTokens ?? this.contextWindowState.maxTokens;
+    return [
+      { op: "row.removed", fromRowId },
+      {
+        op: "state.updated",
+        patch: {
+          usage: {
+            contextWindow:
+              maxTokens === null
+                ? null
+                : {
+                    usedTokens: restoredUsedTokens,
+                    maxTokens,
+                    autoCompactThresholdTokens:
+                      this.snapshot.usage.contextWindow?.autoCompactThresholdTokens ?? null,
+                  },
+            cumulative: { ...this.snapshot.usage.cumulative },
+          },
+        },
+      },
+    ];
+  }
+
+  private recordMainTurnContextWatermark(
+    turnId: string,
+    anchorRowId: number,
+    usedTokens: number,
+  ): void {
+    const index = this.mainTurnContextWatermarks.findIndex(
+      (watermark) => watermark.turnId === turnId,
+    );
+    if (index >= 0) {
+      this.mainTurnContextWatermarks[index] = { turnId, anchorRowId, usedTokens };
+      return;
+    }
+    this.mainTurnContextWatermarks.push({ turnId, anchorRowId, usedTokens });
+  }
+
+  private restoreMainTurnContextWatermarks(fromRowId: number): number {
+    const surviving = this.mainTurnContextWatermarks.filter(
+      (watermark) => watermark.anchorRowId < fromRowId,
+    );
+    this.mainTurnContextWatermarks = surviving;
+    let latest: MainTurnContextWatermark | undefined;
+    for (const watermark of surviving) {
+      if (!latest || watermark.anchorRowId >= latest.anchorRowId) latest = watermark;
+    }
+    return latest?.usedTokens ?? 0;
   }
 
   /** messageId → rowId 反查（messageIdByRowId 的逆向线性扫描；行数有界，无需额外索引）。 */
@@ -6176,6 +6238,10 @@ export class ProductProjection {
     if (!isMainTurn) return [...deltas, ...retryClearDeltas];
     const usedTokens = getModelUsageContextTokens(usage) ?? 0;
     this.contextWindowState.usedTokens = usedTokens;
+    const watermarkAnchorRowId = headerRowId ?? this.snapshot.rows.window.at(-1)?.rowId;
+    if (watermarkAnchorRowId !== undefined) {
+      this.recordMainTurnContextWatermark(turnId, watermarkAnchorRowId, usedTokens);
+    }
     const maxTokens = payload.contextWindow ?? this.contextWindowState.maxTokens;
     const cumulative = this.snapshot.usage.cumulative;
     deltas.push({
@@ -6271,7 +6337,9 @@ export class ProductProjection {
     };
 
     const deltas: ConversationDelta[] = [];
+    let markerRowId: number;
     if (existingRow?.kind === "timelineMarker") {
+      markerRowId = existingRow.rowId;
       deltas.push({
         op: "row.upserted",
         row: {
@@ -6288,6 +6356,7 @@ export class ProductProjection {
         marker,
         ...(payload.sourceCommandId ? { sourceCommandId: payload.sourceCommandId } : {}),
       };
+      markerRowId = row.rowId;
       this.compactMarkerRowIdByOperationId.set(payload.operationId, row.rowId);
       deltas.push({ op: "row.appended", row });
     }
@@ -6324,6 +6393,11 @@ export class ProductProjection {
     // compact 成功 → context 水位立即回落（usage.contextWindow 更新）。
     if (status === "success" && tokensAfter !== undefined) {
       this.contextWindowState.usedTokens = tokensAfter;
+      this.recordMainTurnContextWatermark(
+        `compact:${payload.operationId}`,
+        markerRowId,
+        tokensAfter,
+      );
       const maxTokens =
         this.snapshot.usage.contextWindow?.maxTokens ?? this.contextWindowState.maxTokens;
       deltas.push({

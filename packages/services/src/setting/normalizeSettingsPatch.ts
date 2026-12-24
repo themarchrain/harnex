@@ -90,6 +90,14 @@ export function normalizeSettingsPatch(patch: Partial<AppSettings>): Partial<App
   }
 
   if (
+    "sessionTitleGenerationModelSelection" in normalizedPatch &&
+    normalizedPatch.sessionTitleGenerationModelSelection === null
+  ) {
+    // 「跟随当前会话模型」以删除字段表达，避免空选择对象残留并阻断默认跟随。
+    normalizedPatch.sessionTitleGenerationModelSelection = undefined;
+  }
+
+  if (
     "dynamicWorkflowMode" in normalizedPatch &&
     (normalizedPatch.dynamicWorkflowMode as string | undefined) === ""
   ) {

@@ -303,7 +303,7 @@ export class AgentRuntime {
   private pendingModelChangeTimeline?: PendingModelChangeTimeline;
   private pendingWorktreeCreation?: import("@zcode/contracts").WorktreeCreationFact;
   private sessionStartHookRan = false;
-  private sessionTitleGenerationAttempted = false;
+  private sessionTitleGenerationInFlight = false;
   private agentTelemetry: RuntimeTelemetryFacade;
 
   constructor(sessionId: SessionId, config: AgentRuntimeConfig, deps: AgentRuntimeDeps) {
@@ -648,6 +648,7 @@ export interface AgentRuntime {
   ): void;
   /** renameSession：用户显式重命名（titleSource=custom，发 SessionTitleUpdated）。 */
   setCustomSessionTitle(input: { title: string; traceContext: TraceContext }): Promise<void>;
+  setTitleGenerationConfig(config: { enabled: boolean; modelSelection?: ModelSelection }): void;
   maybeStartGoalSummaryTitleGeneration(
     input: string,
     targetID: string,

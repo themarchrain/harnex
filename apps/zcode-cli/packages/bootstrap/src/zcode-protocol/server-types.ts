@@ -100,6 +100,11 @@ export interface ZCodeProtocolSessionRecord {
   totalTokensReminderEnabled: boolean;
   /** Agent 是否总在后台运行；创建或冷恢复时从 Host 读一次，fork 与旁路会话沿用父记录。 */
   agentAlwaysBackgroundEnabled: boolean;
+  /** 自动生成会话标题；创建或冷恢复时从 Host 读一次，设置更新后同步到已有 runtime。 */
+  titleGenerationEnabled: boolean;
+  titleGenerationModelSelection?: ModelSelection;
+  /** 自动化等显式关闭标题的会话不接受后续全局设置更新重新开启。 */
+  titleGenerationExplicitlyDisabled?: boolean;
   modelContextBudgetStrategy: ZCodeModelContextBudgetStrategy;
   createdAt: number;
   deliveryKind?: ZCodeDeliveryKind;
@@ -154,6 +159,8 @@ export interface ZCodeProtocolAgentServerContext {
   appRuntimePreferences: {
     askUserQuestionAutoResolutionEnabled: boolean;
     modelIoFullRetentionEnabled: boolean;
+    titleGenerationEnabled: boolean;
+    titleGenerationModelSelection?: ModelSelection;
     /** host 同步的 Off-Peak 工具面门禁；缺省 false（fail-closed），供 v4 冷恢复等无 host 参数的路径读取。 */
     offPeakToolEnabled: boolean;
     /**

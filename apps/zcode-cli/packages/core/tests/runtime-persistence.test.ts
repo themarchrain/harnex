@@ -3819,11 +3819,13 @@ describe("AgentRuntime session persistence", () => {
     expect(modelRequestOperations).toEqual(["agent_step"]);
   });
 
-  it("defers runtime-header-backed session title generation until after the main request", async () => {
-    const sessionId = createSessionId("runtime-persistence-title-runtime-headers-deferred");
+  it("starts runtime-header-backed session title generation immediately without waiting for the main request", async () => {
+    const sessionId = createSessionId("runtime-persistence-title-runtime-headers-concurrent");
     const store = createRecordingSessionStore();
     const modelRequests: string[] = [];
     const refreshes: string[] = [];
+    const mainStarted = Promise.withResolvers<void>();
+    const mainRelease = Promise.withResolvers<void>();
     const defaultModel = createTestModelSelection("account:zai-start-plan/glm-5.1", {});
     const runtime = createTestAgentRuntime(
       sessionId,
@@ -3854,6 +3856,8 @@ describe("AgentRuntime session persistence", () => {
                 usage: { inputTokens: 3, outputTokens: 2, totalTokens: 5 },
               };
             }
+            mainStarted.resolve();
+            await mainRelease.promise;
             return {
               finishReason: "stop",
               text: "main done",
@@ -3875,14 +3879,20 @@ describe("AgentRuntime session persistence", () => {
       },
     );
 
-    await runtime.executeTurn("fix first send runtime header failure");
-    await waitFor(async () => {
-      const session = await store.getSession(sessionId);
-      return session?.title === "Fix first send";
-    });
-
-    expect(modelRequests).toEqual(["agent_step", "session_title_generation"]);
-    expect(refreshes).toEqual(["account:zai-start-plan", "account:zai-start-plan"]);
+    const pendingTurn = runtime.executeTurn("fix first send runtime header failure");
+    try {
+      await mainStarted.promise;
+      await waitFor(async () => {
+        const session = await store.getSession(sessionId);
+        return session?.title === "Fix first send";
+      });
+      expect(modelRequests).toEqual(["session_title_generation", "agent_step"]);
+      expect(refreshes).toEqual(["account:zai-start-plan", "account:zai-start-plan"]);
+      expect((await store.getSession(sessionId))?.titleSource).toBe("generated");
+    } finally {
+      mainRelease.resolve();
+    }
+    await pendingTurn;
   });
 
   it("starts generated title after the first user query even when the main turn is cancelled", async () => {

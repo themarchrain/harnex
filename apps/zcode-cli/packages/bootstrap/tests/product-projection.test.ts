@@ -7920,6 +7920,122 @@ describe("fork / modelChange marker", () => {
     });
   });
 
+  it("对话回滚实时推送 state.updated：清除 breakdown 并回退至存活主对话水位", () => {
+    const log = new EventLog();
+    log.push(SessionEventType.SessionCreated, { mode: "default", contextWindow: 200_000 });
+    const pushTurn = (
+      turnNumber: number,
+      turnId: string,
+      messageId: string,
+      assistantId: string,
+    ) => {
+      log.push(
+        SessionEventType.TurnStarted,
+        { turnNumber, input: `问题 ${turnNumber}`, messageId },
+        { turnId },
+      );
+      log.push(
+        SessionEventType.ModelStreaming,
+        { kind: "text_start", delta: "", done: false, assistantMessageId: assistantId },
+        { turnId },
+      );
+      log.push(
+        SessionEventType.ModelStreaming,
+        { kind: "text_delta", delta: "答", done: false, assistantMessageId: assistantId },
+        { turnId },
+      );
+      log.push(
+        SessionEventType.ModelStreaming,
+        { kind: "text_end", delta: "", done: false },
+        { turnId },
+      );
+    };
+    pushTurn(1, "t1", "msg-u1", "msg-a1");
+    log.push(
+      SessionEventType.ModelComplete,
+      {
+        content: "答",
+        stopReason: "end_turn",
+        querySource: "main_turn",
+        contextWindow: 200_000,
+        contextUsageBreakdown: [{ source: "messages", chars: 100 }],
+        usage: { inputTokens: 900, outputTokens: 100 },
+      },
+      { turnId: "t1" },
+    );
+    log.push(
+      SessionEventType.TurnComplete,
+      { response: "答", tokenCount: 100, toolCallCount: 0, duration: 10, resultType: "success" },
+      { turnId: "t1" },
+    );
+    pushTurn(2, "t2", "msg-u2", "msg-a2");
+    log.push(
+      SessionEventType.ModelComplete,
+      {
+        content: "答",
+        stopReason: "end_turn",
+        querySource: "main_turn",
+        contextWindow: 200_000,
+        contextUsageBreakdown: [{ source: "messages", chars: 500 }],
+        usage: { inputTokens: 1_800, outputTokens: 200 },
+      },
+      { turnId: "t2" },
+    );
+    log.push(
+      SessionEventType.TurnComplete,
+      { response: "答", tokenCount: 200, toolCallCount: 0, duration: 10, resultType: "success" },
+      { turnId: "t2" },
+    );
+    log.push(SessionEventType.RewindTriggered, {
+      targetMessageId: "msg-a2",
+      scope: "conversation",
+      branchCutAfterMessageId: "msg-a1",
+      branchGeneration: 1,
+    });
+
+    const { projection, deltasPerEvent } = runAll(log.events);
+    expect(
+      deltasPerEvent.some((deltas) =>
+        deltas.some(
+          (delta) =>
+            delta.op === "state.updated" &&
+            delta.patch.usage?.contextWindow?.usedTokens === 2_000 &&
+            delta.patch.usage?.contextWindow?.breakdown?.length === 1,
+        ),
+      ),
+    ).toBe(true);
+    const rewindDeltas = deltasPerEvent.at(-1)!;
+    expect(rewindDeltas[0]?.op).toBe("row.removed");
+    const usageUpdate = rewindDeltas.find(
+      (delta) => delta.op === "state.updated" && delta.patch.usage !== undefined,
+    );
+    if (!usageUpdate || usageUpdate.op !== "state.updated") {
+      throw new Error("Expected rewind state.updated usage delta");
+    }
+    expect(usageUpdate.patch.usage?.contextWindow).toMatchObject({
+      usedTokens: 1_000,
+      maxTokens: 200_000,
+    });
+    expect(usageUpdate.patch.usage?.contextWindow?.breakdown).toBeUndefined();
+    expect(usageUpdate.patch.usage?.cumulative).toEqual(projection.getSnapshot().usage.cumulative);
+    const snapshot = projection.getSnapshot();
+    expect(snapshot.usage.contextWindow?.usedTokens).toBe(1_000);
+    expect(snapshot.usage.contextWindow?.breakdown).toBeUndefined();
+    expect(() => conversationSnapshotSchema.parse(snapshot)).not.toThrow();
+
+    projection.applyEvent(
+      log.push(SessionEventType.RewindTriggered, {
+        targetMessageId: "msg-a1",
+        scope: "conversation",
+        branchCutAfterMessageId: "msg-u1",
+        branchGeneration: 2,
+      }),
+    );
+    const emptied = projection.getSnapshot();
+    expect(emptied.usage.contextWindow?.usedTokens).toBe(0);
+    expect(emptied.usage.contextWindow?.breakdown).toBeUndefined();
+  });
+
   it("PV4-10 回归：首轮 edit rewind 后分页首行切换到新 active branch", () => {
     const log = new EventLog();
     log.push(SessionEventType.SessionCreated, { mode: "default", contextWindow: 200_000 });

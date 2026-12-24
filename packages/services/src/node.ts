@@ -2675,6 +2675,12 @@ export function createLocalServices(options: {
               toolSearchMode: settings.toolSearchMode ?? DEFAULT_APP_TOOL_SEARCH_MODE,
               totalTokensReminderEnabled: settings.totalTokensReminderEnabled === true,
               agentAlwaysBackgroundEnabled: settings.agentAlwaysBackgroundEnabled !== false,
+              titleGenerationEnabled: settings.sessionTitleGenerationEnabled !== false,
+              ...(settings.sessionTitleGenerationModelSelection
+                ? {
+                    titleGenerationModelSelection: settings.sessionTitleGenerationModelSelection,
+                  }
+                : {}),
               memoryEnabled: settings.memoryEnabled === true,
               modelContextBudgetStrategy,
               // user-execution 只消费 Shell；共享默认策略是统一 result schema 的兼容占位，

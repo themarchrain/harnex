@@ -3822,6 +3822,15 @@ const zhCN: Record<string, string> = {
   "settings.replyLanguageSaveError": "保存回复语言失败",
   "settings.replyLanguageLocalOnly":
     "回复语言仅支持在本地桌面端设置，请前往本地桌面端的“行为与工具”设置。",
+  "settings.sessionTitleGeneration": "自动生成会话标题",
+  "settings.sessionTitleGenerationDescription":
+    "首句满 10 字后立即在后台并发生成，不等待首轮结束；未生成或失败时将在后续轮次自动补生成，绝不覆盖手动重命名。",
+  "settings.sessionTitleGenerationModel": "标题生成模型",
+  "settings.sessionTitleGenerationModelDescription":
+    "未设置时使用当前会话默认模型；配置独立模型后若不可访问或重试失败，自动降级为触发轮次的会话主模型。",
+  "settings.sessionTitleGenerationModelFollowSession": "跟随当前会话模型（默认）",
+  "settings.sessionTitleCustomProvider": "自定义供应商",
+  "settings.sessionTitleGenerationSaveError": "保存会话标题设置失败",
   "settings.memory": "记忆",
   "settings.personalization.title": "个性化",
   "settings.personalization.description":
@@ -6366,6 +6375,11 @@ const zhCN: Record<string, string> = {
   "chat.contextUsage.title": "上下文容量",
   "chat.contextUsageDescription": "提示词、工具调用和回复都会共享上下文窗口。",
   "chat.contextUsage.cacheHitRate": "平均缓存命中率",
+  "chat.contextUsage.sessionTotalTokens": "本会话总用量",
+  "chat.contextUsage.sessionCacheHitTokens": "本会话缓存命中量",
+  "chat.sessionMetrics.outputSpeed": "输出速度：{value}",
+  "chat.sessionMetrics.firstTokenLatency": "首字延迟（TTFT）：{value}",
+  "chat.sessionMetrics.cacheHitRate": "本次缓存命中率：{value}",
   "chat.contextUsage.breakdown": "上下文来源",
   "chat.contextUsage.breakdown.messages": "消息",
   "chat.contextUsage.breakdown.systemPrompt": "系统提示词",

@@ -46,6 +46,7 @@ import {
 import type { ComposerModelOptions } from "@/chat-input-toolbar/ComposerModelMenu.js";
 import { Button } from "@/components/ui/button.js";
 import { HighspeedModelIndicator } from "@/highspeed/HighspeedModelIndicator.js";
+import { SessionMetricsStrip } from "@/v4/composer/SessionMetricsStrip.js";
 import { formatHighspeedRemainingTime } from "@/highspeed/highspeedTime.js";
 import { ChatContextUsage } from "@/chat-input-toolbar/display.js";
 import {
@@ -1168,6 +1169,14 @@ function V4ComposerModelControlsImpl({
       ...(contextWindow.breakdown ? { breakdown: contextWindow.breakdown } : {}),
     };
   }, [usage?.contextWindow]);
+  const sessionTotals = useMemo(() => {
+    const cumulative = usage?.cumulative;
+    if (!cumulative) return null;
+    return {
+      totalTokens: cumulative.inputTokens + cumulative.outputTokens,
+      cacheHitTokens: cumulative.cacheReadTokens,
+    };
+  }, [usage?.cumulative]);
   // 工具条热键已转正为命令表命令：tooltip 快捷键文案读生效表，
   // 改绑后按钮提示即时跟随（不能用硬编码文案）。
   const modelShortcutLabel = useShortcutCommandLabel("openModelMenu");
@@ -1300,11 +1309,17 @@ function V4ComposerModelControlsImpl({
         data-usage-max={usage?.contextWindow?.maxTokens ?? ""}
         className="hidden"
       />
+      <SessionMetricsStrip
+        workspacePath={workspacePath}
+        workspaceIdentity={workspaceIdentity}
+        sessionId={sessionId}
+      />
       {/* Highspeed 卡激活即锁定模型；不能等动效交接完成才隐藏，否则 usage 圈圈会短暂闪现。 */}
       {!modelLocked ? (
         <ChatContextUsage
           codingPlanUsageRemaining={codingPlanUsageRemaining}
           taskUsage={taskUsage}
+          sessionTotals={sessionTotals}
           startPlanBalance={contextStartPlanBalance}
           selectedProvider={displayProvider}
           intl={intl}

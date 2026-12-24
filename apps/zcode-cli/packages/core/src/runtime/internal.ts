@@ -231,6 +231,6 @@ export interface AgentRuntimeInternal
   pendingModelChangeTimeline?: PendingModelChangeTimeline;
   pendingWorktreeCreation?: import("@zcode/contracts").WorktreeCreationFact;
   sessionStartHookRan: boolean;
-  sessionTitleGenerationAttempted: boolean;
+  sessionTitleGenerationInFlight: boolean;
   agentTelemetry: RuntimeTelemetryFacade;
 }

@@ -4106,6 +4106,15 @@ const enUS: Record<string, string> = {
   "settings.replyLanguageSaveError": "Could not save the reply language",
   "settings.replyLanguageLocalOnly":
     "The reply language can only be set on the local desktop. Open Settings → Behavior and tools in the desktop app.",
+  "settings.sessionTitleGeneration": "Auto-generate session titles",
+  "settings.sessionTitleGenerationDescription":
+    "Once the first message reaches 10 characters, generate a title in the background without waiting for the first turn to finish. If it is not generated or fails, a later turn retries automatically; manual renames are never overwritten.",
+  "settings.sessionTitleGenerationModel": "Title generation model",
+  "settings.sessionTitleGenerationModelDescription":
+    "Uses the current session model by default. If a dedicated model is unavailable or retries fail, generation falls back to the session main model for that turn.",
+  "settings.sessionTitleGenerationModelFollowSession": "Follow current session model (default)",
+  "settings.sessionTitleCustomProvider": "Custom provider",
+  "settings.sessionTitleGenerationSaveError": "Could not save session title settings",
   "settings.memory": "Memory",
   "settings.personalization.title": "Personalization",
   "settings.personalization.description":
@@ -6839,6 +6848,11 @@ const enUS: Record<string, string> = {
   "chat.contextUsageDescription":
     "Prompt text, tool calls, and responses all share this context window.",
   "chat.contextUsage.cacheHitRate": "Average cache hit rate",
+  "chat.contextUsage.sessionTotalTokens": "Session total usage",
+  "chat.contextUsage.sessionCacheHitTokens": "Session cache hits",
+  "chat.sessionMetrics.outputSpeed": "Output speed: {value}",
+  "chat.sessionMetrics.firstTokenLatency": "Time to first token (TTFT): {value}",
+  "chat.sessionMetrics.cacheHitRate": "Cache hit rate for this request: {value}",
   "chat.contextUsage.breakdown": "Context sources",
   "chat.contextUsage.breakdown.messages": "Messages",
   "chat.contextUsage.breakdown.systemPrompt": "System prompt",

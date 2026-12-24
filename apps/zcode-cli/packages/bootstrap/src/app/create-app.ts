@@ -1384,6 +1384,12 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
         mcpPort?.refreshWorkspaceTrustAdmission?.() ?? Promise.resolve(),
       setModelIoFullRetentionEnabled: (enabled) =>
         modelAdapter.setModelIoFullRetentionEnabled(enabled),
+      setTitleGenerationConfig: ({ enabled, modelSelection }) => {
+        runtime.setTitleGenerationConfig({
+          enabled,
+          ...(modelSelection ? { modelSelection } : {}),
+        });
+      },
       readToolResultArtifact: (uri) =>
         artifactStore.readToolResultArtifact({ uri, trace: traceContext }),
       // wire/staging 全程是 decoded chunk；只有完整 checksum commit 后才在

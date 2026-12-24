@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { stripTerminalClearSequences } from "@zcode/shared";
 import { logger } from "@/logger.js";
 import { ScrollFadeViewport } from "@/components/ui/scroll-fade-viewport.js";
 
@@ -8,7 +9,7 @@ export function ExecuteOutput({ text, running }: { text: string; running: boolea
   const hasStreamed = useRef(running);
   const [frozen, setFrozen] = useState<string | null>(null);
   const following = frozen === null;
-  const display = frozen ?? text;
+  const display = frozen ?? stripTerminalClearSequences(text);
 
   useLayoutEffect(() => {
     if (running) hasStreamed.current = true;

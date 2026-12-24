@@ -811,6 +811,11 @@ export class SqliteSessionStore
     return sessionEntryRepository.sessionEntries(this.db, input);
   }
 
+  async deleteSessionEntry(input: { id: string; sessionID: SessionId }): Promise<void> {
+    this.throwBeforeWrite();
+    sessionEntryRepository.deleteSessionEntry(this.db, input);
+  }
+
   // ── session_input 账本──
 
   async saveSessionInput(input: {

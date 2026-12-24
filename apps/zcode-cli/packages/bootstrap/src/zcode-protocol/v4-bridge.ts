@@ -121,7 +121,7 @@ import {
   isLocalSessionDirectoryInWorkspace,
   listSessionSubagents,
   registerForkedSession,
-  readSessionContextUsage,
+  readSessionUsageFacts,
 } from "./server-operations.js";
 import type {
   ZCodeProtocolAgentServerContext,
@@ -140,6 +140,7 @@ function normalizeStoredTitleSource(
 function sessionUsageSeedFromRuntimeContextUsage(
   contextUsage: ZCodeSessionContextUsage | undefined,
   contextWindowOverride?: number,
+  cumulative?: SessionUsageSeed["cumulative"],
 ): SessionUsageSeed | null {
   if (!contextUsage || contextUsage.used <= 0) {
     return null;
@@ -152,6 +153,7 @@ function sessionUsageSeedFromRuntimeContextUsage(
       ...(contextUsage.cache ? { cache: contextUsage.cache } : {}),
       ...(contextUsage.breakdown ? { breakdown: contextUsage.breakdown } : {}),
     },
+    ...(cumulative ? { cumulative } : {}),
   };
 }
 
@@ -1938,12 +1940,13 @@ export function createConversationV4Gateway(
     getSessionUsageSeed: async (sessionId, persistedMessages) => {
       const record = context.sessions.get(sessionId);
       if (!record) return null;
-      const contextUsage = await readSessionContextUsage(context, sessionId, persistedMessages);
+      const usageFacts = await readSessionUsageFacts(context, sessionId, persistedMessages);
       // usage seed 会在 hydration 后再次覆盖首帧分母；必须与合成事件
       // 使用同一份当前模型 registry 真值，不能把旧 runtime projection 的窗口写回来。
       return sessionUsageSeedFromRuntimeContextUsage(
-        contextUsage,
+        usageFacts?.contextUsage,
         resolveSessionModelContextWindow(context, record),
+        usageFacts?.cumulative,
       );
     },
     // ── sessions-index hooks（workspace 分桶 + 冷启动 store 种子）──────────
@@ -2282,9 +2285,11 @@ export function createConversationV4Gateway(
       // 冷恢复 transcript 不保存模型能力，旧 hydration 自行填 20 万；
       // provider registry 已在 resume 前同步完成，应按恢复/退避后的当前模型精确取值。
       const contextWindow = resolveSessionModelContextWindow(context, record);
+      const usageFacts = await readSessionUsageFacts(context, sessionId, source.messages);
       const usageSeed = sessionUsageSeedFromRuntimeContextUsage(
-        await readSessionContextUsage(context, sessionId, source.messages),
+        usageFacts?.contextUsage,
         contextWindow,
+        usageFacts?.cumulative,
       );
       const merged = mergeColdConversationEvents({
         contextWindow,

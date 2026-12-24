@@ -160,7 +160,9 @@ export function useSettings(options: { cacheKey?: string; services?: IServiceAcc
       if (
         typeof patch.askUserQuestionAutoResolutionEnabled === "boolean" ||
         typeof patch.modelIoFullRetentionEnabled === "boolean" ||
-        typeof patch.pluginAutoRecommendationEnabled === "boolean"
+        typeof patch.pluginAutoRecommendationEnabled === "boolean" ||
+        typeof patch.sessionTitleGenerationEnabled === "boolean" ||
+        Object.hasOwn(patch, "sessionTitleGenerationModelSelection")
       ) {
         const currentSettings = getSettingsSnapshot(cacheKey).settings;
         const preferences = {
@@ -173,6 +175,15 @@ export function useSettings(options: { cacheKey?: string; services?: IServiceAcc
           modelIoFullRetentionEnabled:
             patch.modelIoFullRetentionEnabled ??
             currentSettings?.modelIoFullRetentionEnabled === true,
+          titleGenerationEnabled:
+            patch.sessionTitleGenerationEnabled ??
+            currentSettings?.sessionTitleGenerationEnabled !== false,
+          titleGenerationModelSelection: Object.hasOwn(
+            patch,
+            "sessionTitleGenerationModelSelection",
+          )
+            ? (patch.sessionTitleGenerationModelSelection ?? null)
+            : (currentSettings?.sessionTitleGenerationModelSelection ?? null),
         };
         const syncResults = await Promise.allSettled([
           zcodeAgentService.syncAppRuntimePreferences(preferences),

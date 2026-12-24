@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { modelSelectionSchema } from "./model-selection.js";
 
 export const appToolSearchModeSchema = z.enum(["auto", "local", "off"]);
 export type AppToolSearchMode = z.infer<typeof appToolSearchModeSchema>;
@@ -16,6 +17,8 @@ export const appRuntimePreferencesChangedBroadcastPayloadSchema = z
     askUserQuestionAutoResolutionEnabled: z.boolean(),
     modelIoFullRetentionEnabled: z.boolean().default(false),
     pluginAutoRecommendationEnabled: z.boolean().default(false),
+    titleGenerationEnabled: z.boolean().default(true),
+    titleGenerationModelSelection: modelSelectionSchema.nullish(),
   })
   .strict();
 

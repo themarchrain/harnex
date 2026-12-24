@@ -2108,6 +2108,19 @@ global:
   acceptedUpstreamSnapshot: scripts/architecture/upstream-snapshot.json
 
 exceptions:
+  - id: harnex-reliability-runtime-ui-files
+    rule: unmanaged-new-file
+    paths:
+      - packages/shared/src/session-debug.ts
+      - apps/zcode-cli/vitest.setup.ts
+      - apps/zcode-cli/packages/bootstrap/src/zcode-protocol/session-debug.ts
+      - apps/zcode-cli/packages/bootstrap/src/zcode-protocol/title-generation-preferences.ts
+      - apps/zcode-cli/packages/core/src/runtime/methods/context-usage-snapshot.ts
+      - packages/ui/src/hooks/useSessionDebug.ts
+      - packages/ui/src/v4/composer/SessionMetricsStrip.tsx
+      - packages/ui/src/settings/SessionTitleSettings.tsx
+      - packages/ui/src/ToolCallBlocks/renderers/ExecuteOutput.tsx
+    reason: 稳定性与核心交互加固需要新增测试环境隔离、标题生成偏好同步、上下文用量快照、会话调试协议与底部指标/输出渲染文件；它们分别挂载在既有未受管包内，不接管整个 shared、ui 或 zcode-cli 模块。
   - id: runtime-circuit-breaker-official-egress
     rule: unmanaged-new-file
     paths:

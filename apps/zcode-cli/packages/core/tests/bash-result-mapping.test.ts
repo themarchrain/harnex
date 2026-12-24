@@ -14,6 +14,7 @@ import { bashHandler, bashToolEntry } from "../src/tool/handlers/bash.js";
 import { formatBashTimeoutDuration } from "../src/tool/handlers/bash-output.js";
 import { isErrorForToolResult } from "../src/runtime/helpers/tool-result.js";
 import { formatPersistedOutputEnvelope } from "../src/tool/result-persistence-format.js";
+import { createBashResultDisplay } from "../src/tool/executor/bash-result-display.js";
 import { serializeOutput } from "../src/tool/executor/result-serialization.js";
 import type { ToolExecutorDeps } from "../src/tool/executor/types.js";
 import type { ToolExecutionContext } from "../src/tool/types.js";
@@ -608,6 +609,104 @@ describe("Bash result mapping", () => {
 
     expect(output.ghRateLimitHint).toBe(GH_RATE_LIMIT_HINT);
     expect(formatText(output)).toContain(GH_RATE_LIMIT_HINT);
+  });
+});
+
+describe("Bash terminal clear sequence sanitization", () => {
+  it("strips trailing clear sequences from stdout and stderr while keeping normal output", async () => {
+    const executionPort: ExecutionPort = {
+      async run() {
+        return executionResult({
+          status: "completed",
+          stdout: "line 1\nline 2\n\x1b[H\x1b[2J\x1b[3J",
+          stderr: "\x1b[1;1H\x1b[0J\x1b[Kwarn\n",
+        });
+      },
+    };
+
+    const output = (await bashHandler(
+      { command: "printf 'line 1\\nline 2\\n'" } satisfies BashInput,
+      contextWith(executionPort),
+    )) as BashOutput;
+
+    expect(output.stdout).toBe("line 1\nline 2\n");
+    expect(output.stderr).toBe("warn\n");
+    expect(formatText(output)).toBe("line 1\nline 2\nwarn");
+  });
+
+  it("preserves multiline output, ANSI colors, and empty output", async () => {
+    const colored = "\x1b[31mred\x1b[0m\nsecond line\n";
+    const executionPort: ExecutionPort = {
+      async run() {
+        return executionResult({
+          status: "completed",
+          stdout: colored,
+          stderr: "",
+        });
+      },
+    };
+
+    const output = (await bashHandler(
+      { command: "printf '\033[31mred\033[0m\nsecond line\n'" } satisfies BashInput,
+      contextWith(executionPort),
+    )) as BashOutput;
+
+    expect(output.stdout).toBe(colored);
+    expect(output.stderr).toBe("");
+  });
+
+  it("strips historical clear residue without ESC only at the end", async () => {
+    const executionPort: ExecutionPort = {
+      async run() {
+        return executionResult({
+          status: "completed",
+          stdout: "done\n[H[2J[3J",
+        });
+      },
+    };
+
+    const output = (await bashHandler(
+      { command: "echo done" } satisfies BashInput,
+      contextWith(executionPort),
+    )) as BashOutput;
+
+    expect(output.stdout).toBe("done\n");
+    expect(output.stdout).not.toContain("[H[2J[3J");
+  });
+
+  it("does not strip bracket-like text or code fragments", async () => {
+    const text = "const key = map[H];\nconst cell = grid[2J]\n";
+    const executionPort: ExecutionPort = {
+      async run() {
+        return executionResult({ status: "completed", stdout: text });
+      },
+    };
+
+    const output = (await bashHandler(
+      { command: "cat file.ts" } satisfies BashInput,
+      contextWith(executionPort),
+    )) as BashOutput;
+
+    expect(output.stdout).toBe(text);
+  });
+
+  it("cleans persisted bash display payloads", () => {
+    expect(
+      createBashResultDisplay({
+        ...bashOutput({
+          stdout: "ok\n\x1b[H\x1b[2J\x1b[3J",
+          stdoutBytes: 20,
+          stdoutTruncated: true,
+        }),
+        status: "completed",
+        exitCode: 0,
+        interrupted: false,
+      }),
+    ).toEqual({
+      kind: "bash_output",
+      output: "ok\n",
+      truncated: true,
+    });
   });
 });
 

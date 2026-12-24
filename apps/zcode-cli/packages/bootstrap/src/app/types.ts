@@ -769,6 +769,7 @@ export interface ZCodeApp {
     traceId: TraceContext["traceId"];
   }>;
   setModelIoFullRetentionEnabled?(enabled: boolean): void;
+  setTitleGenerationConfig?(config: { enabled: boolean; modelSelection?: ModelSelection }): void;
   setModel(
     modelId: string | ModelSelection,
     options?: {

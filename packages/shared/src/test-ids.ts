@@ -429,6 +429,11 @@ export const TID_SETTINGS_AGENT_ALWAYS_BACKGROUND_SWITCH =
   "settings-agent-always-background-switch";
 /** 行为与工具中的 Agent 回复语言输入框 */
 export const TID_SETTINGS_REPLY_LANGUAGE_INPUT = "settings-reply-language-input";
+/** 行为与工具中的自动生成会话标题开关 */
+export const TID_SETTINGS_SESSION_TITLE_AUTO_GENERATE_SWITCH =
+  "settings-session-title-auto-generate-switch";
+/** 行为与工具中的会话标题模型选择器 */
+export const TID_SETTINGS_SESSION_TITLE_MODEL_SELECT = "settings-session-title-model-select";
 /** 常规设置中的数据存储路径只读输入框 */
 export const TID_SETTINGS_DATA_BASE_DIR_INPUT = "settings-data-base-dir-input";
 /** 常规设置中的数据存储路径目录选择按钮 */

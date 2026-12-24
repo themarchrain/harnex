@@ -67,6 +67,7 @@ export async function buildSessionSnapshot(input: {
   messages: MessageWithParts[];
   modelAvailability?: "all" | "current";
   persistedGoalVerificationEvents?: SessionEvent[];
+  persistedContextUsageBreakdown?: ContextUsageBreakdownCandidate;
   persistedContextUsageBreakdownEvents?: SessionEvent[];
   session?: SessionInfo | null;
   stateRevision: number;
@@ -110,6 +111,7 @@ export async function buildSessionSnapshot(input: {
       deliveryKind: input.deliveryKind,
       eventSeq: input.eventSeq,
       messages: input.messages,
+      persistedContextUsageBreakdown: input.persistedContextUsageBreakdown,
       persistedContextUsageBreakdownEvents: input.persistedContextUsageBreakdownEvents,
       projection,
       stateRevision: input.stateRevision,
@@ -575,6 +577,7 @@ function mapRuntimeState(input: {
   deliveryKind?: ZCodeDeliveryKind;
   eventSeq: number;
   messages: MessageWithParts[];
+  persistedContextUsageBreakdown?: ContextUsageBreakdownCandidate;
   persistedContextUsageBreakdownEvents?: readonly SessionEvent[];
   projection: SessionProjection;
   stateRevision: number;
@@ -584,6 +587,7 @@ function mapRuntimeState(input: {
   const activeTurnId = input.activeTurn?.turnId;
   const contextUsage = resolveSessionContextUsage({
     messages: input.messages,
+    persistedContextUsageBreakdown: input.persistedContextUsageBreakdown,
     persistedContextUsageBreakdownEvents: input.persistedContextUsageBreakdownEvents,
     projection: input.projection,
   });
@@ -606,10 +610,32 @@ function mapRuntimeState(input: {
   };
 }
 
-interface ContextUsageBreakdownCandidate {
+export interface ContextUsageBreakdownCandidate {
   breakdown: ZCodeContextUsageBreakdownItem[];
   contextWindow?: number;
   used: number;
+}
+
+export function parseContextUsageBreakdownSnapshot(
+  data: unknown,
+): ContextUsageBreakdownCandidate | undefined {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return undefined;
+  const record = data as Record<string, unknown>;
+  const breakdown = zcodeContextUsageBreakdownSchema.safeParse(record.breakdown);
+  if (!breakdown.success || breakdown.data.length === 0) return undefined;
+  const used = record.used;
+  if (typeof used !== "number" || !Number.isInteger(used) || used < 0) return undefined;
+  const contextWindow =
+    typeof record.contextWindow === "number" &&
+    Number.isInteger(record.contextWindow) &&
+    record.contextWindow > 0
+      ? record.contextWindow
+      : undefined;
+  return {
+    breakdown: breakdown.data,
+    used,
+    ...(contextWindow !== undefined ? { contextWindow } : {}),
+  };
 }
 
 /**
@@ -618,8 +644,52 @@ interface ContextUsageBreakdownCandidate {
  * V4 冷恢复只需要 context usage，过去却通过 full legacy snapshot 间接读取。
  * 抽出纯投影后，两条路径继续共享 active-branch token/cache 与 breakdown 对齐规则。
  */
+export interface SessionCumulativeUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+}
+
+/**
+ * 冷恢复用：从当前有效分支的持久 assistant 消息还原本会话累计 token。
+ * 口径与 live ModelComplete 的 usage.cumulative 一致，输入与输出不区分。
+ */
+export function cumulativeUsageFromPersistedMessages(
+  messages: readonly MessageWithParts[],
+): SessionCumulativeUsage | undefined {
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let cacheReadTokens = 0;
+  let cacheWriteTokens = 0;
+  let hasUsage = false;
+  for (const message of messages) {
+    if (message.info.role !== "assistant" || message.info.summary) {
+      continue;
+    }
+    const tokens = message.info.tokens;
+    if (!tokens) {
+      continue;
+    }
+    const input = nonNegativeInteger(tokens.input) ?? 0;
+    const output = nonNegativeInteger(tokens.output) ?? 0;
+    const cacheRead = nonNegativeInteger(tokens.cache?.read) ?? 0;
+    const cacheWrite = nonNegativeInteger(tokens.cache?.write) ?? 0;
+    if (input <= 0 && output <= 0 && cacheRead <= 0 && cacheWrite <= 0) {
+      continue;
+    }
+    hasUsage = true;
+    inputTokens += input;
+    outputTokens += output;
+    cacheReadTokens += cacheRead;
+    cacheWriteTokens += cacheWrite;
+  }
+  return hasUsage ? { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens } : undefined;
+}
+
 export function resolveSessionContextUsage(input: {
   messages: readonly MessageWithParts[];
+  persistedContextUsageBreakdown?: ContextUsageBreakdownCandidate;
   persistedContextUsageBreakdownEvents?: readonly SessionEvent[];
   projection: SessionProjection;
 }): ZCodeSessionContextUsage | undefined {
@@ -627,6 +697,9 @@ export function resolveSessionContextUsage(input: {
     input.messages,
     input.projection.contextWindow,
   );
+  const candidate =
+    input.persistedContextUsageBreakdown ??
+    latestContextUsageBreakdownFromEvents(input.persistedContextUsageBreakdownEvents ?? []);
   return applyContextUsageBreakdown(
     contextUsageFromProjection(
       input.projection,
@@ -634,7 +707,7 @@ export function resolveSessionContextUsage(input: {
         ? persistedContextUsage.cache
         : undefined,
     ) ?? persistedContextUsage,
-    latestContextUsageBreakdownFromEvents(input.persistedContextUsageBreakdownEvents ?? []),
+    candidate,
   );
 }
 
@@ -665,7 +738,9 @@ function latestContextUsageBreakdownFromEvents(
 ): ContextUsageBreakdownCandidate | undefined {
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index];
-    if (!event || event.type !== SessionEventType.ModelComplete) {
+    if (!event) continue;
+    if (stopsContextUsageBreakdownScan(event)) return undefined;
+    if (event.type !== SessionEventType.ModelComplete) {
       continue;
     }
     const payload = event.payload as Partial<ModelCompletePayload>;
@@ -688,6 +763,29 @@ function latestContextUsageBreakdownFromEvents(
     };
   }
   return undefined;
+}
+
+function stopsContextUsageBreakdownScan(event: SessionEvent): boolean {
+  if (
+    event.type === SessionEventType.CompactBoundary ||
+    event.type === SessionEventType.SessionCompacted
+  ) {
+    return true;
+  }
+  if (event.type === SessionEventType.CompactCompleted) {
+    return (event.payload as { status?: string } | undefined)?.status === "completed";
+  }
+  if (event.type !== SessionEventType.RewindTriggered) return false;
+  const payload = event.payload as {
+    scope?: string;
+    branchGeneration?: number;
+    branchCutAfterMessageId?: string;
+    createdMessageId?: string;
+  };
+  const committedConversation =
+    (payload.branchGeneration !== undefined && payload.branchCutAfterMessageId !== undefined) ||
+    payload.createdMessageId !== undefined;
+  return (payload.scope === "conversation" || payload.scope === "both") && committedConversation;
 }
 
 function mapGoalVerifications(

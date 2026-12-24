@@ -1,0 +1,109 @@
+import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { TooltipProvider } from "@/components/ui/tooltip.js";
+import {
+  buildSessionMetricItems,
+  formatSessionMetricCacheHitRate,
+  formatSessionMetricSpeed,
+  formatSessionMetricTtft,
+  latestSessionMetricItems,
+  SessionMetricsStripView,
+} from "@/v4/composer/SessionMetricsStrip.js";
+
+const zhMessages: Record<string, string> = {
+  "chat.sessionMetrics.outputSpeed": "输出速度：{value}",
+  "chat.sessionMetrics.firstTokenLatency": "首字延迟（TTFT）：{value}",
+  "chat.sessionMetrics.cacheHitRate": "本次缓存命中率：{value}",
+};
+
+function formatZh(descriptor: { id: string }, values?: Record<string, string | number>): string {
+  let message = zhMessages[descriptor.id] ?? descriptor.id;
+  for (const [key, value] of Object.entries(values ?? {})) {
+    message = message.replaceAll(`{${key}}`, String(value));
+  }
+  return message;
+}
+
+const fullRound = {
+  eventKey: "event-1",
+  requestId: "request-1",
+  requestIndex: 1,
+  recordedAt: 10_000,
+  usage: { outputTokens: 120 },
+  hitRate: 0.423,
+  timeToFirstContentMs: 1180,
+  generationDurationMs: 3000,
+  tokensPerSecond: 68.4,
+};
+
+describe("session metrics strip", () => {
+  it("formats speed, TTFT and per-request cache hit values", () => {
+    expect(formatSessionMetricSpeed(68.4, "en-US")).toBe("68.4");
+    expect(formatSessionMetricTtft(1180, "en-US")).toBe("1.18s");
+    expect(formatSessionMetricCacheHitRate(0.423, "en-US")).toBe("42.3%");
+    expect(formatSessionMetricCacheHitRate(0.779, "en-US")).toBe("77.9%");
+    expect(formatSessionMetricCacheHitRate(0, "en-US")).toBe("0%");
+  });
+
+  it("uses the latest main-turn request and compact Chinese hover copy", () => {
+    const items = latestSessionMetricItems({
+      rounds: [
+        {
+          ...fullRound,
+          requestIndex: 1,
+          tokensPerSecond: 10,
+          timeToFirstContentMs: 900,
+          hitRate: 0.1,
+        },
+        fullRound,
+      ],
+      locale: "zh-CN",
+      formatMessage: formatZh,
+    });
+    expect(items.map((item) => item.key)).toEqual(["speed", "ttft", "cache"]);
+    expect(items.map((item) => item.tooltip)).toEqual([
+      "输出速度：68.4 tok/s",
+      "首字延迟（TTFT）：1.18s",
+      "本次缓存命中率：42.3%",
+    ]);
+  });
+
+  it("hides the strip when no request metrics exist", () => {
+    expect(
+      buildSessionMetricItems({ round: undefined, locale: "en-US", formatMessage: formatZh }),
+    ).toEqual([]);
+    expect(
+      buildSessionMetricItems({
+        round: { ...fullRound, tokensPerSecond: null, timeToFirstContentMs: null, hitRate: null },
+        locale: "en-US",
+        formatMessage: formatZh,
+      }),
+    ).toEqual([]);
+    expect(renderToStaticMarkup(<SessionMetricsStripView items={[]} />)).toBe("");
+  });
+
+  it("renders pure icons with full tooltips and three-tier container compression", () => {
+    const items = buildSessionMetricItems({
+      round: fullRound,
+      locale: "zh-CN",
+      formatMessage: formatZh,
+    });
+    const html = renderToStaticMarkup(
+      <TooltipProvider>
+        <SessionMetricsStripView items={items} />
+      </TooltipProvider>,
+    );
+    expect(html).toContain("输出速度：68.4 tok/s");
+    expect(html).toContain("首字延迟（TTFT）：1.18s");
+    expect(html).toContain("本次缓存命中率：42.3%");
+    expect(html).toContain("68.4");
+    expect(html).toContain(" tok/s");
+    expect(html).toContain("t/s");
+    expect(html).toContain("@max-2xl/composer:gap-[5px]");
+    expect(html).toContain("@max-xl/composer:hidden");
+    expect(html).toContain('data-session-metric="speed"');
+    expect(html).toContain('data-session-metric="ttft"');
+    expect(html).toContain('data-session-metric="cache"');
+    expect(html).not.toContain("输出速度：<");
+  });
+});

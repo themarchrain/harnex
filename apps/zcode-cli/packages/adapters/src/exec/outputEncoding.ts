@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import iconv from "iconv-lite";
+import { stripTerminalClearSequences } from "@zcode/shared";
 import { resolveWindowsComSpec } from "./windows-executable.js";
 
 const WINDOWS_OUTPUT_ENCODING_OVERRIDE_ENV = "ZCODE_WINDOWS_OUTPUT_ENCODING";
@@ -153,9 +154,9 @@ export function decodeExecutionOutputBuffer(
   if (buffer.length === 0) return "";
   const analysis = analyzeUtf8Buffer(buffer);
   if (!legacyOutputEncoding || (analysis.valid && !analysis.incomplete)) {
-    return buffer.toString("utf8");
+    return stripTerminalClearSequences(buffer.toString("utf8"));
   }
-  return iconv.decode(buffer, legacyOutputEncoding);
+  return stripTerminalClearSequences(iconv.decode(buffer, legacyOutputEncoding));
 }
 
 export function createExecutionOutputStreamDecoder(legacyOutputEncoding: string | null) {

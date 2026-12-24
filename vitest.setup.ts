@@ -22,7 +22,8 @@ process.env.GIT_CONFIG_KEY_1 = "core.eol";
 process.env.GIT_CONFIG_VALUE_1 = "lf";
 process.env.ZCODE_TEST_RELEASE_TARGET = process.env.ZCODE_TEST_RELEASE_TARGET ?? "darwin";
 process.env.ZCODE_TEST_RELEASE_ARCH = process.env.ZCODE_TEST_RELEASE_ARCH ?? "aarch64";
-process.env.ZCODE_TEST_CLIENT_CONFIG_PLATFORM = process.env.ZCODE_TEST_CLIENT_CONFIG_PLATFORM ?? "darwin-aarch64";
+process.env.ZCODE_TEST_CLIENT_CONFIG_PLATFORM =
+  process.env.ZCODE_TEST_CLIENT_CONFIG_PLATFORM ?? "darwin-aarch64";
 // Bugfix: 桌面端会把自定义 dataBaseDir 通过环境变量注入到 host/git 子进程。
 // 很多服务层单测只通过覆盖 HOME 来隔离临时目录；若保留该变量，路径解析会继续优先命中真实 dataBaseDir，
 // 从而导致“终端本地跑通过，但应用内 git push 触发 pre-push 时大量用例误写到同一目录”。
@@ -42,5 +43,33 @@ vi.mock("node:os", async (importOriginal) => {
       const envHome = process.env.HOME?.trim() || process.env.USERPROFILE?.trim();
       return envHome && envHome.length > 0 ? envHome : actual.homedir();
     },
+  };
+});
+
+// 测试进程默认使用合成凭据密钥并阻断真实原生钥匙串，避免工程测试触碰宿主机凭据存储。
+process.env.ZCODE_CREDENTIAL_SECRET =
+  process.env.ZCODE_CREDENTIAL_SECRET ?? "harnex-test-credential-secret-0123456789";
+
+vi.mock("@napi-rs/keyring", () => {
+  const values = new Map<string, string>();
+  class AsyncEntry {
+    readonly __harnexSyntheticKeyringEntry = true;
+    private readonly key: string;
+
+    constructor(service: string, account: string) {
+      this.key = `${service}\u0000${account}`;
+    }
+
+    async getPassword(): Promise<string | null> {
+      return values.get(this.key) ?? null;
+    }
+
+    async setPassword(password: string): Promise<void> {
+      values.set(this.key, password);
+    }
+  }
+  return {
+    AsyncEntry,
+    __harnexSyntheticKeyringMock: true,
   };
 });

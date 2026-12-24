@@ -2212,6 +2212,9 @@ export const zcodeSessionRuntimePreferencesResultSchema = z
     totalTokensReminderEnabled: z.boolean().default(false),
     // Agent 是否总在后台运行；旧 Host 缺席即按产品缺省开启。CLI 只在创建或冷恢复 runtime 时读取。
     agentAlwaysBackgroundEnabled: z.boolean().default(true),
+    // 自动生成会话标题与其模型选择；旧 Host 缺席即按默认开启、跟随会话模型处理。
+    titleGenerationEnabled: z.boolean().default(true),
+    titleGenerationModelSelection: modelSelectionSchema.optional(),
     subagentRuntimeConfigEnabled: z.boolean().optional(),
     // 旧 Host 缺席即不注册 App 控制工具；只由 Host 装配能力声明。
     appControlEnabled: z.boolean().optional(),
@@ -2780,6 +2783,35 @@ export const zcodeWorkspaceUpdateModelIoPreferencesResultSchema = z
   .strict();
 export type ZCodeWorkspaceUpdateModelIoPreferencesResult = z.infer<
   typeof zcodeWorkspaceUpdateModelIoPreferencesResultSchema
+>;
+
+export const zcodeTitleGenerationPreferencesSchema = z
+  .object({
+    enabled: z.boolean(),
+    modelSelection: modelSelectionSchema.optional(),
+  })
+  .strict();
+export type ZCodeTitleGenerationPreferences = z.infer<typeof zcodeTitleGenerationPreferencesSchema>;
+
+export const zcodeWorkspaceUpdateTitleGenerationPreferencesParamsSchema = z
+  .object({
+    workspace: zcodeWorkspaceRefSchema,
+    preferences: zcodeTitleGenerationPreferencesSchema,
+  })
+  .strict();
+export type ZCodeWorkspaceUpdateTitleGenerationPreferencesParams = z.infer<
+  typeof zcodeWorkspaceUpdateTitleGenerationPreferencesParamsSchema
+>;
+
+export const zcodeWorkspaceUpdateTitleGenerationPreferencesResultSchema = z
+  .object({
+    workspace: zcodeWorkspaceRefSchema,
+    enabled: z.boolean(),
+    updatedSessionCount: z.number().int().nonnegative(),
+  })
+  .strict();
+export type ZCodeWorkspaceUpdateTitleGenerationPreferencesResult = z.infer<
+  typeof zcodeWorkspaceUpdateTitleGenerationPreferencesResultSchema
 >;
 
 export const zcodeWorkspaceUpdateOffPeakToolPolicyParamsSchema = z
@@ -4474,6 +4506,7 @@ export const zcodeProtocolMethods = {
   providerRefreshRegistry: "provider/refreshRegistry",
   workspaceUpdateInteractionPreferences: "workspace/updateInteractionPreferences",
   workspaceUpdateModelIoPreferences: "workspace/updateModelIoPreferences",
+  workspaceUpdateTitleGenerationPreferences: "workspace/updateTitleGenerationPreferences",
   // Off-Peak 工具面门禁是 workspace 级事实（灰度 + 本地/远程），由 host 在 agent 就绪时同步；
   // CLI 对 legacy create/resume 与 v4 冷恢复统一读取。旧 CLI method-not-found → host 降级忽略。
   workspaceUpdateOffPeakToolPolicy: "workspace/updateOffPeakToolPolicy",

@@ -68,6 +68,7 @@ export {
   createToolCallId,
   createTurnId,
   createUnsupportedModelInputMediaText,
+  getModelUsageContextTokens,
   getModelUsageTotalTokens,
   getCurrentTraceContext,
   getCurrentModelInvocationContext,
@@ -109,11 +110,13 @@ export {
   READ_VIDEO_MAX_INPUT_BYTES,
   COMPLETED_TOOL_PART_METADATA_SCHEMA_VERSION,
   BROWSER_TURN_SCREENSHOT_SOURCE,
+  SESSION_ENTRY_CONTEXT_USAGE_BREAKDOWN,
   SESSION_ENTRY_MODEL_SELECTION,
   SESSION_ENTRY_TARGET_COMPLETION_VERIFICATION,
   SESSION_ENTRY_USER_INPUT_AUTO_RESOLUTION,
   SESSION_ENTRY_WORKSPACE_CHECKPOINT,
   SESSION_ENTRY_WORKSPACE_FILE_REWIND,
+  contextUsageBreakdownEntryId,
 } from "@zcode/contracts";
 export type {
   CollaborationMode,

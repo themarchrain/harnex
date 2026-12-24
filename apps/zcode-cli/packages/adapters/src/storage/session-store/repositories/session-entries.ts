@@ -77,3 +77,13 @@ export function sessionEntries(
 
   return (rows as unknown as SessionEntryRow[]).map(decodeSessionEntryRow);
 }
+
+export function deleteSessionEntry(
+  db: DatabaseSync,
+  input: { id: string; sessionID: SessionId },
+): void {
+  db.prepare("delete from session_entry where id = ? and session_id = ?").run(
+    input.id,
+    input.sessionID,
+  );
+}

@@ -308,6 +308,18 @@ export const SETTINGS_SEARCH_ITEMS = [
     visibility: "workflow",
   },
   {
+    id: "settings.sessionTitleGeneration",
+    section: "agentBehavior",
+    description: "settings.sessionTitleGenerationDescription",
+    visibility: "all",
+  },
+  {
+    id: "settings.sessionTitleGenerationModel",
+    section: "agentBehavior",
+    description: "settings.sessionTitleGenerationModelDescription",
+    visibility: "all",
+  },
+  {
     id: "chat.officeSuggestions.setting",
     section: "general",
     description: "chat.officeSuggestions.settingDescription",

@@ -7,6 +7,7 @@ import { access, mkdir, readdir, stat, unlink } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import { windowsPathToGitBashPath } from "@zcode/contracts";
+import { stripTerminalClearSequences } from "@zcode/shared";
 import type { ExecutionShellDialect } from "@zcode/contracts";
 import type { StartupShellDialect } from "./bash-startup-script.js";
 
@@ -184,7 +185,11 @@ export class ShellInitSnapshotManager {
         timeout: SNAPSHOT_TIMEOUT_MS,
         windowsHide: true,
       });
-      return withPreinstalledBinFirst(result.stdout.trim(), request.env) || request.env.PATH || "";
+      return (
+        withPreinstalledBinFirst(stripTerminalClearSequences(result.stdout).trim(), request.env) ||
+        request.env.PATH ||
+        ""
+      );
     } catch {
       return request.env.PATH ?? "";
     }

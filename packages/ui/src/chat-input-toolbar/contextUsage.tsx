@@ -80,7 +80,6 @@ const CONTEXT_PROGRESS_TONE_COLORS = [
   "color-mix(in oklab, var(--color-usage-chart-1) 28%, var(--color-surface))",
 ] as const;
 const PERCENT_MAX = 100;
-const CACHE_HIT_RATE_DISPLAY_THRESHOLD = 0.78;
 
 export function formatContextUsageTokenCount(
   value: number,
@@ -117,18 +116,8 @@ export function formatContextUsageSummary({
 export function formatContextCacheHitRateLabel(
   hitRate: number | null | undefined,
   locale: string,
-  options: { showBelowThreshold?: boolean } = {},
 ): string | null {
   if (hitRate === null || hitRate === undefined || !Number.isFinite(hitRate)) {
-    return null;
-  }
-
-  // 生产面板只露出明显缓存收益，避免低命中率分散对上下文容量的注意力；
-  // 开发环境需要观察 provider 的真实低命中值，因此允许绕过 78% 展示阈值。
-  if (
-    !options.showBelowThreshold &&
-    hitRate < CACHE_HIT_RATE_DISPLAY_THRESHOLD
-  ) {
     return null;
   }
 
@@ -136,6 +125,54 @@ export function formatContextCacheHitRateLabel(
     maximumFractionDigits: 1,
     style: "percent",
   }).format(Math.max(0, hitRate));
+}
+
+export type ContextUsageSessionRowKind =
+  | "sessionTotalTokens"
+  | "sessionCacheHitTokens"
+  | "cacheHitRate";
+
+export interface ContextUsageSessionRow {
+  kind: ContextUsageSessionRowKind;
+  labelId: string;
+  value: string;
+}
+
+export function buildContextUsageSessionRows({
+  locale,
+  sessionTotals,
+  cacheHitRate,
+}: {
+  locale: string;
+  sessionTotals?: { totalTokens: number; cacheHitTokens: number } | null;
+  cacheHitRate?: number | null;
+}): ContextUsageSessionRow[] {
+  const rows: ContextUsageSessionRow[] = [];
+  const totalTokens = sessionTotals?.totalTokens;
+  if (totalTokens !== undefined && Number.isFinite(totalTokens) && totalTokens >= 0) {
+    rows.push({
+      kind: "sessionTotalTokens",
+      labelId: "chat.contextUsage.sessionTotalTokens",
+      value: formatContextUsageTokenCount(totalTokens, locale),
+    });
+  }
+  const cacheHitTokens = sessionTotals?.cacheHitTokens;
+  if (cacheHitTokens !== undefined && Number.isFinite(cacheHitTokens) && cacheHitTokens >= 0) {
+    rows.push({
+      kind: "sessionCacheHitTokens",
+      labelId: "chat.contextUsage.sessionCacheHitTokens",
+      value: formatContextUsageTokenCount(cacheHitTokens, locale),
+    });
+  }
+  const cacheHitRateLabel = formatContextCacheHitRateLabel(cacheHitRate, locale);
+  if (cacheHitRateLabel !== null) {
+    rows.push({
+      kind: "cacheHitRate",
+      labelId: "chat.contextUsage.cacheHitRate",
+      value: cacheHitRateLabel,
+    });
+  }
+  return rows;
 }
 
 function getBreakdownToneStyle(index: number): CSSProperties {
@@ -262,6 +299,7 @@ export function ChatContextUsage({
   codingPlanUsageRemaining,
   startPlanBalance,
   taskUsage,
+  sessionTotals,
   selectedProvider: _selectedProvider,
   intl,
   locale,
@@ -273,6 +311,10 @@ export function ChatContextUsage({
     size: number;
     cache?: { hitRate: number | null };
     breakdown?: ZCodeContextUsageBreakdownItem[];
+  } | null;
+  sessionTotals?: {
+    totalTokens: number;
+    cacheHitTokens: number;
   } | null;
   selectedProvider: ZCodeProvider;
   intl: ReturnType<typeof useZCodeIntl>["intl"];
@@ -868,15 +910,15 @@ export function ChatContextUsage({
       },
     );
   }, [intl, numberFormatter, renderableTaskUsage]);
-  const cacheHitRateLabel = useMemo(() => {
-    return formatContextCacheHitRateLabel(
-      renderableTaskUsage?.cache?.hitRate,
-      locale,
-      {
-        showBelowThreshold: import.meta.env.DEV,
-      },
-    );
-  }, [locale, renderableTaskUsage]);
+  const sessionRows = useMemo(
+    () =>
+      buildContextUsageSessionRows({
+        locale,
+        sessionTotals,
+        cacheHitRate: renderableTaskUsage?.cache?.hitRate,
+      }),
+    [locale, renderableTaskUsage?.cache?.hitRate, sessionTotals],
+  );
   const breakdownSegments = useMemo(
     () => buildContextUsageBreakdownSegments(renderableTaskUsage?.breakdown),
     [renderableTaskUsage?.breakdown],
@@ -1019,7 +1061,7 @@ export function ChatContextUsage({
             </div>
           ) : null}
           {renderableTaskUsage &&
-          (breakdownSegments.length > 0 || cacheHitRateLabel) ? (
+          (breakdownSegments.length > 0 || sessionRows.length > 0) ? (
             <>
               {breakdownSegments.length > 0 ? (
                 <div
@@ -1053,22 +1095,31 @@ export function ChatContextUsage({
                   </div>
                 </div>
               ) : null}
-              {cacheHitRateLabel ? (
+              {sessionRows.length > 0 ? (
                 <div
                   className={cn(
-                    "flex items-center justify-between gap-3 text-ui-sm",
+                    "space-y-1.5",
                     breakdownSegments.length > 0 &&
                       "border-t border-border pt-3",
                   )}
                 >
-                  <span className="text-foreground-subtle">
-                    {intl.formatMessage({
-                      id: "chat.contextUsage.cacheHitRate",
-                    })}
-                  </span>
-                  <span className="font-mono text-ui-sm text-foreground">
-                    {cacheHitRateLabel}
-                  </span>
+                  {sessionRows.map((row) => (
+                    <div
+                      key={row.kind}
+                      data-context-usage-row={row.kind}
+                      className={cn(
+                        "flex items-center justify-between gap-3 text-ui-sm",
+                        row.kind !== "cacheHitRate" && "-mx-2 rounded-md bg-accent px-2 py-1",
+                      )}
+                    >
+                      <span className="text-foreground-subtle">
+                        {intl.formatMessage({ id: row.labelId })}
+                      </span>
+                      <span className="font-mono text-ui-sm tabular-nums text-foreground">
+                        {row.value}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               ) : null}
             </>

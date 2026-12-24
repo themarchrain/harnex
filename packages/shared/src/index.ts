@@ -382,7 +382,7 @@ export * from "./database-startup.js";
 export * from "./processResourceTelemetry.js";
 export * from "./execution-state.js";
 
-export { bashOutputDisplaySchema } from "./bash-output-display.js";
+export { bashOutputDisplaySchema, stripTerminalClearSequences } from "./bash-output-display.js";
 
 export * from "./subagent-runtime-config.js";
 

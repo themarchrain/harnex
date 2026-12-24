@@ -21,6 +21,7 @@ export const sessionDebugRoundSchema = z
     recordedAt: count,
     usage: debugUsageSchema,
     hitRate: count.nullable(),
+    timeToFirstContentMs: count.nullable().optional(),
     generationDurationMs: count.nullable(),
     tokensPerSecond: count.nullable(),
   })

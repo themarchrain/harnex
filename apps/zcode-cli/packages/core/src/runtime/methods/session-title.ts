@@ -21,9 +21,9 @@ import {
   type TitleModelContext,
 } from "./title-generation-sidecar.js";
 
-// 修复原因：这里曾包含 "generated"。turnNumber 和 sessionTitleGenerationAttempted 在冷恢复时重建，
+// 修复原因：这里曾包含 "generated"。turnNumber 和内存锁在冷恢复时重建，
 // compact 后 active 历史只剩摘要，两者都回到初始值，下一条消息又会生成一次标题并覆盖旧标题。
-// 标题每个会话只生成一次，以持久化的 titleSource 为唯一判据：请求前与写回 CAS 共用这份列表。
+// 标题覆盖范围以持久化的 titleSource 为唯一判据：请求前与写回 CAS 共用这份列表。
 const GENERATED_TITLE_EXPECTED_SOURCES: readonly SessionTitleSource[] = ["default", "first_input"];
 const MIN_GENERATED_TITLE_INPUT_CHARS = 10;
 
@@ -37,31 +37,15 @@ export function maybeStartSessionTitleGeneration(
   messageID: MessageId,
   traceContext: TraceContext,
   options?: {
-    deferIfProviderRuntimeHeadersRefresh?: boolean;
     goalSummaryTargetID?: string;
     offPeakExecutionId?: string;
   },
 ): boolean {
   return maybeStartSessionTitleGenerationFromSeed.call(this, input, {
-    deferIfProviderRuntimeHeadersRefresh: options?.deferIfProviderRuntimeHeadersRefresh,
     goalSummaryTargetID: options?.goalSummaryTargetID,
     offPeakExecutionId: options?.offPeakExecutionId,
     messageID,
     traceContext,
-  });
-}
-
-export function maybeStartDeferredSessionTitleGeneration(
-  this: AgentRuntimeInternal,
-  input: string,
-  messageID: MessageId,
-  traceContext: TraceContext,
-  offPeakExecutionId?: string,
-): boolean {
-  return maybeStartSessionTitleGenerationFromSeed.call(this, input, {
-    messageID,
-    traceContext,
-    offPeakExecutionId,
   });
 }
 
@@ -83,7 +67,6 @@ function maybeStartSessionTitleGenerationFromSeed(
   this: AgentRuntimeInternal,
   input: string,
   options: {
-    deferIfProviderRuntimeHeadersRefresh?: boolean;
     goalSummaryTargetID?: string;
     messageID?: MessageId;
     traceContext: TraceContext;
@@ -98,19 +81,17 @@ function maybeStartSessionTitleGenerationFromSeed(
   ) {
     return false;
   }
-  if (
-    options.deferIfProviderRuntimeHeadersRefresh &&
-    shouldDeferSessionTitleForRuntimeHeaders(this)
-  ) {
-    // 首条消息的 title generation 和主消息会共享同一个 runtimeModel。
-    // 需要刷新 runtime headers 的 provider 先让主 turn 发出去，再异步补标题。
-    return false;
-  }
-  this.sessionTitleGenerationAttempted = true;
+  this.sessionTitleGenerationInFlight = true;
   // 标题任务会越过当前 Turn 的生命周期。入队时冻结 causation，避免后续 await、
   // 调度器或实现重构使后台 Trace 静默丢失指向触发 Span 的 Link。
   const causation = this.agentTelemetry.captureCausation();
-  const modelContext = retainTitleModelContext(this, options.offPeakExecutionId);
+  let modelContext: TitleModelContext | undefined;
+  try {
+    modelContext = retainTitleModelContext(this, options.offPeakExecutionId);
+  } catch (error) {
+    this.sessionTitleGenerationInFlight = false;
+    throw error;
+  }
 
   const generation = generateAndPersistSessionTitle
     .call(this, input, options.messageID, options.traceContext, {
@@ -135,7 +116,10 @@ function maybeStartSessionTitleGenerationFromSeed(
         });
       }
     })
-    .finally(() => modelContext.release());
+    .finally(() => {
+      this.sessionTitleGenerationInFlight = false;
+      modelContext?.release();
+    });
   void this.trackResidencyBlockingWork(generation).catch((error) => {
     this.logger?.warn("Session title fallback persistence failed", {
       ...traceContextToLogContext(options.traceContext),
@@ -154,13 +138,12 @@ function shouldAttemptSessionTitleGeneration(
   options: { bypassShortInputGuard?: boolean } = {},
 ): boolean {
   if (runtime.shuttingDown) return false;
-  if (runtime.sessionTitleGenerationAttempted) return false;
+  if (runtime.sessionTitleGenerationInFlight) return false;
   if (runtime.config.titleGeneration?.enabled === false) return false;
   if (!runtime.config.titleGeneration) return false;
   if (!runtime.sessionStore) return false;
   if (runtime.config.parentSessionId) return false;
   if (runtime.config.taskType && runtime.config.taskType !== "interactive") return false;
-  if (runtime.turnNumber !== 0) return false;
   const normalizedInput = normalizeTitleInput(input);
   if (normalizedInput.length === 0) return false;
   // 短首发输入本身已经是可读标题，继续走 generated title sidecar
@@ -168,20 +151,6 @@ function shouldAttemptSessionTitleGeneration(
   return (
     options.bypassShortInputGuard ||
     Array.from(normalizedInput).length >= MIN_GENERATED_TITLE_INPUT_CHARS
-  );
-}
-
-function shouldDeferSessionTitleForRuntimeHeaders(runtime: AgentRuntimeInternal): boolean {
-  const runtimeHeadersPort = runtime.providerRuntimeHeadersPort;
-  if (!runtimeHeadersPort) return false;
-  const selection =
-    runtime.config.titleGeneration?.modelSelection ?? runtime.getSessionModelSelection();
-  if (!selection) return true;
-  return (
-    runtimeHeadersPort.shouldRefreshBeforeModelRequest?.({
-      providerId: selection.providerId,
-      modelId: selection.modelId,
-    }) ?? true
   );
 }
 
@@ -270,6 +239,25 @@ async function generateAndPersistSessionTitle(
       traceContext: generated.traceContext,
     });
   }
+}
+
+export function setTitleGenerationConfig(
+  this: AgentRuntimeInternal,
+  config: { enabled: boolean; modelSelection?: ModelSelection },
+): void {
+  const previous = this.config.titleGeneration;
+  const next: NonNullable<typeof previous> = {
+    ...(previous?.timeoutMs === undefined ? {} : { timeoutMs: previous.timeoutMs }),
+    enabled: config.enabled,
+  };
+  if (config.modelSelection) {
+    next.modelSelection = {
+      providerId: config.modelSelection.providerId,
+      modelId: config.modelSelection.modelId,
+      ...(config.modelSelection.options ? { options: { ...config.modelSelection.options } } : {}),
+    };
+  }
+  this.config.titleGeneration = next;
 }
 
 /**

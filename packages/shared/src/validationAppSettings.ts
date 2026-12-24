@@ -12,6 +12,7 @@ import { wslUserSchema } from "./wslUserValidation.js";
 import { ZCODE_ENABLED_AGENT_PROVIDERS } from "./zcode-agent-policy.js";
 import { DYNAMIC_WORKFLOW_MODES } from "./dynamic-workflow-feature.js";
 import { normalizeZCodeEndpointOrigin } from "./zcodeEndpoint.js";
+import { modelSelectionSchema } from "./model-selection.js";
 import {
   DEFAULT_EMBEDDED_BROWSER_VIEWPORT_PREFERENCE,
   embeddedBrowserViewportPreferenceSchema,
@@ -594,6 +595,8 @@ const appSettingsObjectSchema = z.object({
   toolSearchMode: appToolSearchModeSchema.default(DEFAULT_APP_TOOL_SEARCH_MODE),
   totalTokensReminderEnabled: z.boolean().default(false),
   agentAlwaysBackgroundEnabled: z.boolean().default(true),
+  sessionTitleGenerationEnabled: z.boolean().default(true),
+  sessionTitleGenerationModelSelection: modelSelectionSchema.nullish(),
   onboardingOccupation: appSettingsOccupationSchema.nullish(),
   proactiveSuggestionsEnabled: z.boolean().optional(),
   memoryEnabled: z.boolean().default(false),
@@ -698,6 +701,8 @@ export const appSettingsPatchSchema = z.object({
   toolSearchMode: appToolSearchModeSchema.optional(),
   totalTokensReminderEnabled: z.boolean().optional(),
   agentAlwaysBackgroundEnabled: z.boolean().optional(),
+  sessionTitleGenerationEnabled: z.boolean().optional(),
+  sessionTitleGenerationModelSelection: z.union([modelSelectionSchema, z.null()]).optional(),
   onboardingOccupation: z
     .enum([
       "office",

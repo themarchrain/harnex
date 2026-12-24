@@ -3465,6 +3465,12 @@ describe("v4 冷恢复（集成：真 sqlite + server + binder）", () => {
         maxTokens: 1_000_000,
         usedTokens: 2,
       });
+      expect(frame.payload.snapshot.usage.cumulative).toEqual({
+        inputTokens: 2,
+        outputTokens: 2,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      });
 
       const legacy = zcodeSessionStateSnapshotSchema.parse(
         await requestResult(server, {

@@ -35,7 +35,9 @@ import {
 } from "@zcode/core";
 import {
   CoreErrorType,
+  SESSION_ENTRY_CONTEXT_USAGE_BREAKDOWN,
   SESSION_ENTRY_TARGET_COMPLETION_VERIFICATION,
+  contextUsageBreakdownEntryId,
   createMessageId,
   createPartId,
   createSessionId,
@@ -118,8 +120,11 @@ import {
   mapSessionEventForProtocol,
   mapSessionInfo,
   mapSnapshotMessages,
+  parseContextUsageBreakdownSnapshot,
+  cumulativeUsageFromPersistedMessages,
   resolveSessionContextUsage,
   shouldExposeSessionEventToProtocol,
+  type ContextUsageBreakdownCandidate,
 } from "./mapper.js";
 import { optionalModelSelectionFromString } from "./model-mapper.js";
 import { resolveResumeWorkspaceRef } from "./workspace.js";
@@ -208,6 +213,8 @@ interface SessionStartupPreferences {
   toolSearchMode: AppToolSearchMode;
   totalTokensReminderEnabled: boolean;
   agentAlwaysBackgroundEnabled: boolean;
+  titleGenerationEnabled: boolean;
+  titleGenerationModelSelection?: ModelSelection;
   resolveInitialBashShellSelection: () => Promise<ExecutionShellSelection | undefined>;
 }
 
@@ -2147,18 +2154,20 @@ export async function readSession(context: ZCodeProtocolAgentServerContext, rawP
 /**
  * V4 冷恢复 usage 的窄读取：复用 legacy snapshot 的 meter 计算，但不映射完整协议快照。
  */
-export async function readSessionContextUsage(
+export async function readSessionUsageFacts(
   context: ZCodeProtocolAgentServerContext,
   sessionId: string,
   persistedMessages?: MessageWithParts[],
 ) {
   const record = context.sessions.get(sessionId);
   if (!record) return undefined;
-  const [resolvedPersistedMessages, session, events] = await Promise.all([
-    persistedMessages ?? readSessionMessages(context, record),
-    getPersistedSession(context, sessionId),
-    record.eventStore.getEvents(sessionId as SessionId),
-  ]);
+  const [resolvedPersistedMessages, session, persistedContextUsageBreakdown, events] =
+    await Promise.all([
+      persistedMessages ?? readSessionMessages(context, record),
+      getPersistedSession(context, sessionId),
+      readPersistedContextUsageBreakdownCandidate(context, sessionId),
+      readSessionMemoryEvents(record, sessionId as SessionId),
+    ]);
   // 保持 legacy buildSessionSnapshot 的取数顺序：先固定持久事实，再读取 runtime
   // projection。运行中首订阅若恰逢 ModelComplete/rewind，不能因窄读把 projection
   // 提前到并行阶段而制造新的跨水位组合。
@@ -2168,11 +2177,25 @@ export async function readSessionContextUsage(
     session,
     events.filter((event) => event.type === SessionEventType.RewindTriggered),
   );
-  return resolveSessionContextUsage({
+  const contextUsage = resolveSessionContextUsage({
     messages,
+    ...(persistedContextUsageBreakdown ? { persistedContextUsageBreakdown } : {}),
     persistedContextUsageBreakdownEvents: events,
     projection,
   });
+  const cumulative = cumulativeUsageFromPersistedMessages(messages);
+  return {
+    contextUsage,
+    ...(cumulative ? { cumulative } : {}),
+  };
+}
+
+export async function readSessionContextUsage(
+  context: ZCodeProtocolAgentServerContext,
+  sessionId: string,
+  persistedMessages?: MessageWithParts[],
+) {
+  return (await readSessionUsageFacts(context, sessionId, persistedMessages))?.contextUsage;
 }
 
 export async function readMessages(context: ZCodeProtocolAgentServerContext, rawParams: unknown) {
@@ -3743,6 +3766,7 @@ async function requestSessionRuntimePreferences(
         totalTokensReminderEnabled: false,
         // 旧 Host 不知道这个开关，按产品缺省开启。
         agentAlwaysBackgroundEnabled: true,
+        titleGenerationEnabled: true,
       };
     }
     throw error;
@@ -3768,6 +3792,10 @@ async function resolveSessionStartupPreferences(
       toolSearchMode: source.parent.toolSearchMode,
       totalTokensReminderEnabled: source.parent.totalTokensReminderEnabled,
       agentAlwaysBackgroundEnabled: source.parent.agentAlwaysBackgroundEnabled,
+      titleGenerationEnabled: source.parent.titleGenerationEnabled,
+      ...(source.parent.titleGenerationModelSelection
+        ? { titleGenerationModelSelection: source.parent.titleGenerationModelSelection }
+        : {}),
       resolveInitialBashShellSelection: async () => inheritedShellSelection,
     };
   }
@@ -3794,6 +3822,10 @@ async function resolveSessionStartupPreferences(
     toolSearchMode: runtimePreferences.toolSearchMode,
     totalTokensReminderEnabled: runtimePreferences.totalTokensReminderEnabled,
     agentAlwaysBackgroundEnabled: runtimePreferences.agentAlwaysBackgroundEnabled,
+    titleGenerationEnabled: runtimePreferences.titleGenerationEnabled,
+    ...(runtimePreferences.titleGenerationModelSelection
+      ? { titleGenerationModelSelection: runtimePreferences.titleGenerationModelSelection }
+      : {}),
     resolveInitialBashShellSelection: async () => {
       const executionPreferences = await requestSessionRuntimePreferences(
         context,
@@ -3874,6 +3906,13 @@ async function createRecord(
       ? (params.parentSessionId as SessionId)
       : undefined;
   const taskType = params.taskType ?? "interactive";
+  const titleGenerationExplicitlyDisabled = params.titleGenerationEnabled === false;
+  const titleGenerationEnabled = titleGenerationExplicitlyDisabled
+    ? false
+    : startupPreferences.titleGenerationEnabled !== false;
+  const titleGenerationModelSelection = titleGenerationEnabled
+    ? startupPreferences.titleGenerationModelSelection
+    : undefined;
   const runtimeMcp = protocolMcpServersToRuntimeMcpConfig(params.mcpServers);
   context.logger?.info("ZCode Protocol createRecord MCP config", {
     event: "zcode_protocol.create_record.mcp_config",
@@ -3929,13 +3968,14 @@ async function createRecord(
       // params.mcpServers 注入 runtimeConfig，导致日志里 runtimeHasMcpConfig=false，工具永远不启动。
       // MCP 是 runtime 启动期配置，因此必须在 session 创建/恢复边界一次性写入 runtimeConfig.mcp。
       ...(runtimeMcp ? { mcp: runtimeMcp } : {}),
-      // 之前只有 TUI 路径（tui-prompt-handler）注入 titleGeneration，
-      // ZCode Protocol app-server 创建的 session（desktop/web/mobile）没有传，导致
-      // shouldAttemptSessionTitleGeneration 的 `if (!config.titleGeneration) return false`
-      // 永远命中，模型生成 title 的请求从不触发，侧边栏标题一直停在 first_input 的用户 query。
-      // 这里补一份默认配置开启；具体是否生成仍由 runtime 按 parent/taskType/turnNumber 把关。
-      // automation 执行会话显式关闭二次命名，避免回答内容覆盖原始用户 query 标题。
-      titleGeneration: params.titleGenerationEnabled === false ? { enabled: false } : {},
+      // 标题配置来自 Host 同步的全局设置；automation 执行会话显式关闭二次命名，
+      // 避免回答内容覆盖原始用户 query 标题。
+      titleGeneration: {
+        enabled: titleGenerationEnabled,
+        ...(titleGenerationEnabled && titleGenerationModelSelection
+          ? { modelSelection: titleGenerationModelSelection }
+          : {}),
+      },
       workingDirectory: workspace.workspacePath,
       // 身份隔离与路径执行分开：core 只把 identity 写入 session.workspace_id，
       // workingDirectory 仍是远端机器上的实际路径；本地 workspace 保持 undefined。
@@ -4042,6 +4082,11 @@ async function createRecord(
     toolSearchMode: startupPreferences.toolSearchMode,
     totalTokensReminderEnabled: startupPreferences.totalTokensReminderEnabled,
     agentAlwaysBackgroundEnabled: startupPreferences.agentAlwaysBackgroundEnabled,
+    titleGenerationEnabled,
+    ...(titleGenerationModelSelection
+      ? { titleGenerationModelSelection: structuredClone(titleGenerationModelSelection) }
+      : {}),
+    ...(titleGenerationExplicitlyDisabled ? { titleGenerationExplicitlyDisabled: true } : {}),
     ...(parentSessionId ? { parentSessionId } : {}),
     persistence: "persistence" in params ? (params.persistence ?? "immediate") : "immediate",
     protocolEventSequences: new Map(),
@@ -4193,7 +4238,7 @@ async function snapshotWithDiagnostics(
     persistedTarget,
     persistedTodos,
     persistedGoalVerificationEvents,
-    persistedContextUsageBreakdownEvents,
+    contextUsageBreakdown,
   ] = await Promise.all([
     measureSnapshotPhase("eventSeq", () =>
       getProtocolEventSeq(context, record, record.deliveryKind),
@@ -4213,7 +4258,7 @@ async function snapshotWithDiagnostics(
       readSessionTargetCompletionVerificationEvents(context, record),
     ),
     measureSnapshotPhase("contextUsageBreakdownEvents", () =>
-      readSessionContextUsageBreakdownEvents(record),
+      readSnapshotContextUsageBreakdown(context, record),
     ),
   ]);
   const messages = projectActiveSessionMessages(persistedMessages, session, rewindEvents);
@@ -4227,7 +4272,12 @@ async function snapshotWithDiagnostics(
     lastError: record.restoreWarning,
     messages: limitMessages(messages, options.messageLimit),
     modelAvailability: options.modelAvailability,
-    persistedContextUsageBreakdownEvents,
+    ...(contextUsageBreakdown.persisted
+      ? { persistedContextUsageBreakdown: contextUsageBreakdown.persisted }
+      : {}),
+    ...(contextUsageBreakdown.events
+      ? { persistedContextUsageBreakdownEvents: contextUsageBreakdown.events }
+      : {}),
     persistedGoalVerificationEvents,
     session,
     slashCommandOptions: {
@@ -4434,11 +4484,59 @@ async function readSessionMessages(
   });
 }
 
-async function readSessionContextUsageBreakdownEvents(
+interface SnapshotContextUsageBreakdown {
+  persisted?: ContextUsageBreakdownCandidate;
+  events?: SessionEvent[];
+}
+
+async function readSnapshotContextUsageBreakdown(
+  context: ZCodeProtocolAgentServerContext,
   record: ZCodeProtocolSessionRecord,
+): Promise<SnapshotContextUsageBreakdown> {
+  const persisted = await readPersistedContextUsageBreakdownCandidate(
+    context,
+    record.app.sessionId,
+  );
+  if (persisted) return { persisted };
+  const events = await readSessionMemoryEvents(record, record.app.sessionId as SessionId);
+  if (events.length === 0) return {};
+  return {
+    events: events.filter((event) => event.type === SessionEventType.ModelComplete),
+  };
+}
+
+async function readPersistedContextUsageBreakdownCandidate(
+  context: ZCodeProtocolAgentServerContext,
+  sessionId: string,
+): Promise<ContextUsageBreakdownCandidate | undefined> {
+  const sessionStore = context.deps.sessionStore;
+  if (!sessionStore?.sessionEntries) return undefined;
+  try {
+    const entries = await sessionStore.sessionEntries({
+      sessionID: sessionId as SessionId,
+      type: SESSION_ENTRY_CONTEXT_USAGE_BREAKDOWN,
+    });
+    const entry = entries.find(
+      (candidate) => candidate.id === contextUsageBreakdownEntryId(sessionId),
+    );
+    return parseContextUsageBreakdownSnapshot(entry?.data);
+  } catch (error) {
+    context.logger?.warn("Failed to read persisted context usage breakdown snapshot", {
+      errorMessage: error instanceof Error ? error.message : String(error),
+      event: "zcode_protocol.snapshot.context_usage_breakdown_read_failed",
+      sessionId,
+    });
+    return undefined;
+  }
+}
+
+async function readSessionMemoryEvents(
+  record: ZCodeProtocolSessionRecord,
+  sessionId: SessionId,
 ): Promise<SessionEvent[]> {
-  const events = await record.eventStore.getEvents(record.app.sessionId as SessionId);
-  return events.filter((event) => event.type === SessionEventType.ModelComplete);
+  const latestSequenceNumber = await record.eventStore.getLatestSequenceNumber(sessionId);
+  if (latestSequenceNumber <= 0) return [];
+  return record.eventStore.getEvents(sessionId);
 }
 
 async function readActiveSessionMessages(
@@ -4456,7 +4554,7 @@ async function readActiveSessionMessages(
 async function readSessionRewindEvents(
   record: ZCodeProtocolSessionRecord,
 ): Promise<SessionEvent[]> {
-  const events = await record.eventStore.getEvents(record.app.sessionId as SessionId);
+  const events = await readSessionMemoryEvents(record, record.app.sessionId as SessionId);
   return events.filter((event) => event.type === SessionEventType.RewindTriggered);
 }
 
