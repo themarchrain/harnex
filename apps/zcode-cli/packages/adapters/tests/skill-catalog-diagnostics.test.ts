@@ -46,8 +46,8 @@ beforeEach(async () => {
   const home = join(root, "home");
   const workspace = join(root, "workspace");
   const userConfig = join(home, ".zcode", "cli", "config.json");
-  const plugins = join(home, ".zcode", "cli", "plugins");
-  const skills = join(home, ".zcode", "skills");
+  const plugins = join(home, ".harnex", "cli", "plugins");
+  const skills = join(home, ".harnex", "skills");
   await mkdir(plugins, { recursive: true });
   await mkdir(join(skills, "good"), { recursive: true });
   await writeFile(

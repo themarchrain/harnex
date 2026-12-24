@@ -51,7 +51,7 @@ fi
   );
 }
 
-function createReleaseApp(rootDir: string, productName = "ZCode") {
+function createReleaseApp(rootDir: string, productName = "Harnex") {
   const appPath = join(rootDir, `${productName}.app`);
 
   writeExecutable(join(appPath, "Contents", "MacOS", productName), "#!/bin/bash\n");
@@ -97,8 +97,8 @@ describe.skipIf(isWindows)("doctor-macos-release-app.sh", () => {
     const workspaceDir = makeTempDir("zcode-macos-preview-doctor-");
     const binDir = join(workspaceDir, "bin");
     const toolLog = join(workspaceDir, "tool.log");
-    const { appPath } = createReleaseApp(workspaceDir, "ZCode Preview");
-    const zcodeHome = join(workspaceDir, ".zcode");
+    const { appPath } = createReleaseApp(workspaceDir, "Harnex Preview");
+    const zcodeHome = join(workspaceDir, ".harnex");
     const helperAppPath = createZcodeHomeHelper(zcodeHome, "preview");
 
     mkdirSync(binDir, { recursive: true });
@@ -112,7 +112,7 @@ describe.skipIf(isWindows)("doctor-macos-release-app.sh", () => {
       ZCODE_HOME: zcodeHome,
     });
 
-    expect(output).toContain(`validating ZCode Preview.app: ${appPath}`);
+    expect(output).toContain(`validating Harnex Preview.app: ${appPath}`);
     const log = readFileSync(toolLog, "utf-8");
     expect(log).toContain(`codesign\t--verify\t--deep\t--strict\t${appPath}`);
     expect(log).toContain(`codesign\t--verify\t--deep\t--strict\t${helperAppPath}`);
@@ -123,7 +123,7 @@ describe.skipIf(isWindows)("doctor-macos-release-app.sh", () => {
     const binDir = join(workspaceDir, "bin");
     const toolLog = join(workspaceDir, "tool.log");
     const { appPath } = createReleaseApp(workspaceDir);
-    const zcodeHome = join(workspaceDir, ".zcode");
+    const zcodeHome = join(workspaceDir, ".harnex");
 
     mkdirSync(binDir, { recursive: true });
     writeFakeTool(binDir, "codesign", toolLog);
@@ -144,7 +144,7 @@ describe.skipIf(isWindows)("doctor-macos-release-app.sh", () => {
     const binDir = join(workspaceDir, "bin");
     const toolLog = join(workspaceDir, "tool.log");
     const { appPath } = createReleaseApp(workspaceDir);
-    const zcodeHome = join(workspaceDir, ".zcode");
+    const zcodeHome = join(workspaceDir, ".harnex");
     const helperAppPath = createZcodeHomeHelper(zcodeHome);
 
     mkdirSync(binDir, { recursive: true });
@@ -171,7 +171,7 @@ describe.skipIf(isWindows)("doctor-macos-release-app.sh", () => {
     const binDir = join(workspaceDir, "bin");
     const toolLog = join(workspaceDir, "tool.log");
     const { appPath } = createReleaseApp(workspaceDir);
-    const zcodeHome = join(workspaceDir, ".zcode");
+    const zcodeHome = join(workspaceDir, ".harnex");
     const helperAppPath = createZcodeHomeHelper(zcodeHome);
 
     mkdirSync(binDir, { recursive: true });
@@ -193,7 +193,7 @@ describe.skipIf(isWindows)("doctor-macos-release-app.sh", () => {
     const binDir = join(workspaceDir, "bin");
     const toolLog = join(workspaceDir, "tool.log");
     const { appPath } = createReleaseApp(workspaceDir);
-    const zcodeHome = join(workspaceDir, ".zcode");
+    const zcodeHome = join(workspaceDir, ".harnex");
 
     mkdirSync(binDir, { recursive: true });
     writeFakeTool(binDir, "codesign", toolLog);
@@ -231,7 +231,7 @@ describe.skipIf(isWindows)("doctor-macos-release-app.sh", () => {
     const binDir = join(workspaceDir, "bin");
     const toolLog = join(workspaceDir, "tool.log");
     const { appPath } = createReleaseApp(workspaceDir);
-    const zcodeHome = join(workspaceDir, ".zcode");
+    const zcodeHome = join(workspaceDir, ".harnex");
     const helperAppPath = createZcodeHomeHelper(zcodeHome);
 
     mkdirSync(binDir, { recursive: true });
@@ -256,7 +256,7 @@ describe.skipIf(isWindows)("doctor-macos-release-app.sh", () => {
     const binDir = join(workspaceDir, "bin");
     const toolLog = join(workspaceDir, "tool.log");
     const { appPath } = createReleaseApp(workspaceDir);
-    const zcodeHome = join(workspaceDir, ".zcode");
+    const zcodeHome = join(workspaceDir, ".harnex");
     const helperAppPath = createZcodeHomeHelper(zcodeHome);
     writeExecutable(join(helperAppPath, "Contents", "MacOS", HELPER_DISPLAY_NAME), "#!/bin/bash\n");
 

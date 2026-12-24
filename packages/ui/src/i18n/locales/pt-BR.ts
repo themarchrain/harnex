@@ -3484,7 +3484,7 @@ const ptBR: Record<string, string> = {
   "remote.connectingConfirmTitle": "Interromper a conexão atual?",
   "remote.sourceServerInstallTitle": "É necessário instalar o ZCode Server",
   "remote.sourceServerInstallDescription":
-    "O ZCode enviará a versão correspondente, fará a instalação em ~/.zcode/server e iniciará o serviço remoto. Os arquivos remotos legados existentes serão preservados.",
+    "O ZCode enviará a versão correspondente, fará a instalação em ~/.harnex/server e iniciará o serviço remoto. Os arquivos remotos legados existentes serão preservados.",
   "remote.sourceServerInstallConfirm": "Instalar e continuar",
   "remote.installTarget": "Conta de destino",
   "remote.installVersion": "Versão a instalar",
@@ -4291,7 +4291,7 @@ const ptBR: Record<string, string> = {
   "settings.taskAutoArchiveDays.option.30": "Arquivar após 30 dias",
   "settings.dataBaseDir": "Caminho de armazenamento de dados",
   "settings.dataBaseDirDescription":
-    "Diretório raiz dos dados do app (o padrão é o diretório pessoal do usuário). Os dados existentes serão copiados para o novo local. O sufixo .zcode/v2 não pode ser alterado.",
+    "Diretório raiz dos dados do app (o padrão é o diretório pessoal do usuário). Os dados existentes serão copiados para o novo local. O sufixo .harnex/v2 não pode ser alterado.",
   "settings.dataBaseDirPlaceholder": "Padrão: diretório pessoal do usuário",
   "settings.dataBaseDirBrowse": "Escolher pasta",
   "settings.dataBaseDirSave": "Salvar",
@@ -9316,7 +9316,7 @@ const ptBR: Record<string, string> = {
   "remoteSync.device.status.online": "Conectado",
   "remoteSync.empty.title": "Nenhum dispositivo conectado",
   "remoteSync.empty.description":
-    "Conecte um dispositivo SSH, WSL ou Docker para enviar a configuração deste dispositivo para o diretório ~/.zcode dele.",
+    "Conecte um dispositivo SSH, WSL ou Docker para enviar a configuração deste dispositivo para o diretório ~/.harnex dele.",
   "remoteSync.empty.connect": "Conectar dispositivo remoto",
   "remoteSync.device.neverSynced": "Ainda não sincronizado",
   "remoteSync.device.lastSynced.today": "Sincronizado hoje às {time}",
@@ -9383,7 +9383,7 @@ const ptBR: Record<string, string> = {
   "remoteSync.blocked.compatDirectory":
     "O item remoto está no diretório de compatibilidade ~/.agents e não pode ser substituído",
   "remoteSync.blocked.externalDirectory":
-    "O plugin remoto com o mesmo nome está fora de ~/.zcode/plugins (por exemplo, um checkout de desenvolvimento) e não pode ser atualizado",
+    "O plugin remoto com o mesmo nome está fora de ~/.harnex/plugins (por exemplo, um checkout de desenvolvimento) e não pode ser atualizado",
   "remoteSync.blocked.targetCompatConfig":
     "O dispositivo remoto usa a configuração de compatibilidade ~/.agents; enviar a desativaria",
   "remoteSync.blocked.sourceRemoved": "A origem foi removida e não pode ser sincronizada",

@@ -33,7 +33,7 @@ const COMPAT_CONFIG_ERROR =
 
 interface ResolvedUserMcp {
   byKey: Map<string, UserMcpRecord>;
-  /** `.zcode` 中没有任何 server，实际生效的是 `~/.agents/mcp.json`。 */
+  /** `.harnex` 中没有任何 server，实际生效的是 `~/.agents/mcp.json`。 */
   usesCompatConfig: boolean;
 }
 

@@ -1,4 +1,4 @@
-// 登录结局 pending（deep link）：浏览器唤起 zcode://oauth/callback 后由授权码兑换完成登录，
+// 登录结局 pending（deep link）：浏览器唤起 harnex://oauth/callback 后由授权码兑换完成登录，
 // app_login_result 记 flow=deep_link；成功后迟到的重复回调不补报。polling 路径见 login-result-telemetry.test.ts。
 // 复用合成 OAuth 控制面（oauth-completion-race-fixture）：查询一直 pending，兑换请求挂起到测试放行。
 import {
@@ -57,7 +57,7 @@ describe("登录结局：app_login_result（deep link）", () => {
       timeout: 10_000,
       timeoutMsg: "登录没有走全球区",
     });
-    await sendOAuthDeepLink("zcode://oauth/callback?state=e2e-race&authCode=e2e-deep-link");
+    await sendOAuthDeepLink("harnex://oauth/callback?state=e2e-race&authCode=e2e-deep-link");
     await browser.waitUntil(async () => (await fixtureStatus()).tokenRequests === 1, {
       timeout: 10_000,
       timeoutMsg: "deep link 没有发起授权码兑换",
@@ -70,7 +70,7 @@ describe("登录结局：app_login_result（deep link）", () => {
     expect(Number(success!.wait_ms)).toBeGreaterThan(0);
 
     // 同一 state 的迟到回调（浏览器重复唤起）既不重复兑换，也不补报结局。
-    await sendOAuthDeepLink("zcode://oauth/callback?state=e2e-race&authCode=e2e-deep-link-late");
+    await sendOAuthDeepLink("harnex://oauth/callback?state=e2e-race&authCode=e2e-deep-link-late");
     await expectNoFurtherLoginResults(1);
     expect((await fixtureStatus()).tokenRequests).toBe(1);
     expect(JSON.stringify(success)).not.toMatch(/OAuth flow|example\.com|state=|authCode/u);

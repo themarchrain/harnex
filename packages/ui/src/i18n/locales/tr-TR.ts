@@ -3465,7 +3465,7 @@ const trTR: Record<string, string> = {
   "remote.connectingConfirmTitle": "Geçerli bağlantı durdurulsun mu?",
   "remote.sourceServerInstallTitle": "ZCode Server kurulumu gerekiyor",
   "remote.sourceServerInstallDescription":
-    "ZCode, eşleşen sürüm paketini yükleyecek, ~/.zcode/server dizinine kuracak ve uzak hizmeti başlatacak. Uzak cihazda önceki sürümden kalan dosyalar korunacak.",
+    "ZCode, eşleşen sürüm paketini yükleyecek, ~/.harnex/server dizinine kuracak ve uzak hizmeti başlatacak. Uzak cihazda önceki sürümden kalan dosyalar korunacak.",
   "remote.sourceServerInstallConfirm": "Kur ve devam et",
   "remote.installTarget": "Hedef hesap",
   "remote.installVersion": "Kurulacak sürüm",
@@ -4264,7 +4264,7 @@ const trTR: Record<string, string> = {
   "settings.taskAutoArchiveDays.option.30": "30 gün sonra arşivle",
   "settings.dataBaseDir": "Veri depolama yolu",
   "settings.dataBaseDirDescription":
-    "Uygulama verilerinin kök dizinidir. Varsayılan olarak kullanıcının ev dizini kullanılır. Mevcut veriler yeni konuma kopyalanır. Yolun sonundaki .zcode/v2 değiştirilemez.",
+    "Uygulama verilerinin kök dizinidir. Varsayılan olarak kullanıcının ev dizini kullanılır. Mevcut veriler yeni konuma kopyalanır. Yolun sonundaki .harnex/v2 değiştirilemez.",
   "settings.dataBaseDirPlaceholder": "Varsayılan: kullanıcının ev dizini",
   "settings.dataBaseDirBrowse": "Klasör seç",
   "settings.dataBaseDirSave": "Kaydet",
@@ -9279,7 +9279,7 @@ const trTR: Record<string, string> = {
   "remoteSync.device.status.online": "Bağlı",
   "remoteSync.empty.title": "Bağlı cihaz yok",
   "remoteSync.empty.description":
-    "Bu cihazın yapılandırmasını uzak cihazın ~/.zcode dizinine göndermek için bir SSH, WSL veya Docker cihazı bağlayın.",
+    "Bu cihazın yapılandırmasını uzak cihazın ~/.harnex dizinine göndermek için bir SSH, WSL veya Docker cihazı bağlayın.",
   "remoteSync.empty.connect": "Uzak cihaz bağla",
   "remoteSync.device.neverSynced": "Henüz eşitlenmedi",
   "remoteSync.device.lastSynced.today": "Bugün eşitlendi (saat {time})",
@@ -9346,7 +9346,7 @@ const trTR: Record<string, string> = {
   "remoteSync.blocked.compatDirectory":
     "Uzak cihazdaki öğe ~/.agents uyumluluk dizininde olduğu için üzerine yazılamıyor",
   "remoteSync.blocked.externalDirectory":
-    "Uzak cihazdaki aynı adlı eklenti ~/.zcode/plugins dizininin dışında (örneğin geliştirme için alınmış bir çalışma kopyasında) olduğu için güncellenemiyor",
+    "Uzak cihazdaki aynı adlı eklenti ~/.harnex/plugins dizininin dışında (örneğin geliştirme için alınmış bir çalışma kopyasında) olduğu için güncellenemiyor",
   "remoteSync.blocked.targetCompatConfig":
     "Uzak cihaz ~/.agents uyumluluk yapılandırmasını kullanıyor. Gönderme işlemi bu yapılandırmayı devre dışı bırakır",
   "remoteSync.blocked.sourceRemoved": "Kaynak kaldırıldığı için eşitlenemiyor",

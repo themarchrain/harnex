@@ -1,6 +1,6 @@
 // 敏感插件选项私有存储（docs/design/v2/plugin-compat.md「Sensitive Option Storage」测试 1–7）。
 // 每个用例都用临时目录：插件存储目录在 <root>/plugins，私有文件因此落在 <root>/plugin-secrets.json；
-// 协议 handler 只认 ~/.zcode，下面把 homedir 重定向到一次性目录，绝不触碰真实 HOME。
+// 协议 handler 只认 ~/.harnex，下面把 homedir 重定向到一次性目录，绝不触碰真实 HOME。
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -256,8 +256,8 @@ describe("plugin sensitive option storage", () => {
 
   it("5. keeps plugins/list filtered and returns user values from plugins/readUserOptions", async () => {
     const root = await mkdtemp(join(tmpdir(), "zcode-plugin-secrets-protocol-"));
-    const userConfigPath = join(FAKE_HOME, ".zcode", "cli", "config.json");
-    const secretsPath = join(FAKE_HOME, ".zcode", "cli", SECRETS_FILE);
+    const userConfigPath = join(FAKE_HOME, ".harnex", "cli", "config.json");
+    const secretsPath = join(FAKE_HOME, ".harnex", "cli", SECRETS_FILE);
     const pluginRoot = join(root, PLUGIN_NAME);
     const context = {} as ZCodeProtocolAgentServerContext;
     const workspace = { workspacePath: root, workspaceKey: root };
@@ -290,7 +290,7 @@ describe("plugin sensitive option storage", () => {
         readPluginUserOptions(context, { pluginId: "missing@inline" }),
       ).rejects.toMatchObject({ code: -32602, data: { code: "plugin_not_found" } });
     } finally {
-      await rm(join(FAKE_HOME, ".zcode"), { force: true, recursive: true });
+      await rm(join(FAKE_HOME, ".harnex"), { force: true, recursive: true });
       await rm(root, { force: true, recursive: true });
     }
   });

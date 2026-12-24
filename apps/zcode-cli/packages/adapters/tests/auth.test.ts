@@ -198,7 +198,7 @@ describe("shared ZCode credentials", () => {
       });
 
       const raw = JSON.parse(await readFile(store.filePath, "utf-8")) as Record<string, string>;
-      expect(store.filePath).toBe(join(dir, ".zcode", "v2", "credentials.json"));
+      expect(store.filePath).toBe(join(dir, ".harnex", "v2", "credentials.json"));
       expect(raw[SHARED_ZCODE_CREDENTIAL_KEYS.zaiAccessToken]?.startsWith("enc:v2:")).toBe(true);
       expect(await store.load(SHARED_ZCODE_CREDENTIAL_KEYS.activeProvider)).toBe("zai");
       expect(await store.load(SHARED_ZCODE_CREDENTIAL_KEYS.zaiAccessToken)).toBe(
@@ -218,7 +218,7 @@ describe("shared ZCode credentials", () => {
 
   it("reads legacy plaintext credential values", async () => {
     const dir = await mkdtemp(join(tmpdir(), "zcode-auth-"));
-    const credentialsDir = join(dir, ".zcode", "v2");
+    const credentialsDir = join(dir, ".harnex", "v2");
     const credentialsPath = join(credentialsDir, "credentials.json");
 
     try {
@@ -405,7 +405,7 @@ describe("shared ZCode credentials path", () => {
     const filePath = join(tmpdir(), "explicit", "credentials.json");
     const env = { [credentialsFileEnv]: assigned };
     expect(resolveSharedZCodeCredentialsPath({ baseDir, env })).toBe(
-      join(baseDir, ".zcode", "v2", "credentials.json"),
+      join(baseDir, ".harnex", "v2", "credentials.json"),
     );
     expect(resolveSharedZCodeCredentialsPath({ baseDir, env, filePath })).toBe(filePath);
   });
@@ -416,7 +416,7 @@ describe("shared ZCode credentials path", () => {
       resolveSharedZCodeCredentialsPath({
         env: { [credentialsFileEnv]: "  ", ZCODE_DATA_BASE_DIR: dataBaseDir },
       }),
-    ).toBe(join(dataBaseDir, ".zcode", "v2", "credentials.json"));
+    ).toBe(join(dataBaseDir, ".harnex", "v2", "credentials.json"));
   });
 
   it("rejects a relative host-assigned file instead of resolving it against cwd", () => {
@@ -441,7 +441,7 @@ describe("shared ZCode credentials path", () => {
       );
       expect(JSON.parse(await readFile(assigned, "utf-8"))).toHaveProperty("zcodejwttoken");
       await expect(
-        stat(join(dataBaseDir, ".zcode", "v2", "credentials.json")),
+        stat(join(dataBaseDir, ".harnex", "v2", "credentials.json")),
       ).rejects.toMatchObject({ code: "ENOENT" });
     } finally {
       await rm(dir, { force: true, recursive: true });

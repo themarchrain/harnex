@@ -48,7 +48,7 @@ let pendingOpenWorkspaceRequest: {
   path: string;
   targetWebContentsId?: number;
 } | null = null;
-// 「用 ZCode 打开」的附件：目标窗口 renderer 未就绪时先存着，ready 后投递。
+// 「用 Harnex 打开」的附件：目标窗口 renderer 未就绪时先存着，ready 后投递。
 // 按目标窗口分开存：多个打开请求各自绑定事件到达时的窗口，不能合并成一个目标。
 const pendingOpenAttachmentRequests: { paths: string[]; targetWebContentsId?: number }[] = [];
 const pendingShareImports: { shareCode: string; targetWebContentsId?: number }[] = [];
@@ -148,16 +148,16 @@ export function resolveExternalWorkspaceOpenDialogCopy(
   if (locale === "zh-CN") {
     return {
       buttons: ["打开文件夹", "取消"],
-      title: "打开外部 ZCode 链接？",
-      message: "是否在 ZCode 中打开此文件夹？",
+      title: "打开外部 Harnex 链接？",
+      message: "是否在 Harnex 中打开此文件夹？",
       detail: (path) => `${path}\n\n只打开你信任来源的文件夹。项目设置可能影响 agent runtime。`,
     };
   }
 
   return {
     buttons: ["Open folder", "Cancel"],
-    title: "Open external ZCode link?",
-    message: "Open this folder in ZCode?",
+    title: "Open external Harnex link?",
+    message: "Open this folder in Harnex?",
     detail: (path) =>
       `${path}\n\nOnly open folders from sources you trust. Project settings may affect the agent runtime.`,
   };
@@ -256,7 +256,7 @@ function queueOpenAttachmentPaths(paths: string[], targetWebContentsId?: number)
 }
 
 /**
- * 系统「用 ZCode 打开」传来的文件：校验是本机普通文件后交给 renderer，
+ * 系统「用 Harnex 打开」传来的文件：校验是本机普通文件后交给 renderer，
  * 由当前聚焦会话的输入框按本地路径加成附件（不发送）。见 docs/desktop/open-file-with-zcode.md。
  */
 export async function handleOpenAttachmentPaths(
@@ -350,8 +350,8 @@ export function handleDeepLink(
     const targetWindow = options.resolveApplicationWindow
       ? options.resolveApplicationWindow()
       : (BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0] ?? null);
-    // zcode://workspace/open 来自浏览器/IM 等外部应用，不能等同于用户在
-    // ZCode 内部选择目录；确认必须发生在 statSync 之前，避免项目配置被静默信任。
+    // harnex://workspace/open 来自浏览器/IM 等外部应用，不能等同于用户在
+    // Harnex 内部选择目录；确认必须发生在 statSync 之前，避免项目配置被静默信任。
     if (
       !confirmExternalWorkspaceOpen(workspacePath, logger, targetWindow, options.confirmationCopy)
     ) {
@@ -474,7 +474,7 @@ export function registerDeepLinkProtocol(
   },
   options: { iconPath?: string } = {},
 ) {
-  const scheme = "zcode";
+  const scheme = "harnex";
 
   // 外部 URL 必须位于 -- 后；否则 Windows 引号拆分可把 URL 内容变成 Electron 启动参数。
   // Inspector 早于应用 JS 和单实例锁启动，不能依赖后续 handleDeepLink 校验拦截。

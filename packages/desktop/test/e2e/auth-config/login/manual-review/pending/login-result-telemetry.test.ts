@@ -114,7 +114,7 @@ describe("登录结局：app_login_result", () => {
     expect(results[8]).toMatchObject({ result: "success", reason: "", flow: "polling" });
     expect(results[8]!.login_provider).not.toBe("");
     // 已登录后迟到的 deep link 不再补报第二条结局。
-    await sendOAuthDeepLink("zcode://oauth/callback?code=cn-late-code&state=e2e-race");
+    await sendOAuthDeepLink("harnex://oauth/callback?code=cn-late-code&state=e2e-race");
     await expectNoFurtherLoginResults(9);
     // 结局里不带任何错误原文或授权地址。
     expect(JSON.stringify(results)).not.toMatch(/OAuth flow|e2e controlled|example\.com|state=/u);

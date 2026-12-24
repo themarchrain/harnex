@@ -298,9 +298,11 @@
         box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
       }
 
-      .brand-mark svg {
-        width: 11px;
-        height: auto;
+      .brand-mark img {
+        width: 100%;
+        height: 100%;
+        border-radius: inherit;
+        object-fit: contain;
       }
 
       .plan-name {
@@ -568,13 +570,14 @@
               <div class="ticket-heading">
                 <span class="brand">
                   <span class="brand-mark">
-                    <svg viewBox="0 0 256 218" fill="currentColor" aria-hidden="true">
-                      <path d="M134.4.13 116.48 25.6A15 15 0 0 1 104.06 32H6.4V0Z" />
-                      <path d="M256 .13 102.4 217.73H0L153.6.13Z" />
-                      <path d="m121.6 217.73 18.05-25.6a15 15 0 0 1 12.42-6.4h97.54v32Z" />
-                    </svg>
+                    <img
+                      src="data:image/png;base64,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"
+                      alt=""
+                      aria-hidden="true"
+                      draggable="false"
+                    />
                   </span>
-                  <span>ZCODE</span>
+                  <span>HARNEX</span>
                 </span>
                 <span id="plan-name" class="plan-name"></span>
               </div>

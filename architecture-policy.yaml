@@ -2116,6 +2116,14 @@ exceptions:
       - packages/desktop/src/main/localTtftExporter.ts
       - packages/desktop/src/main/rendererActionTraceExporter.ts
     reason: 集中式官方平台出口策略与启动期遥测导出、模型网关短路点需要新增或修改既有未受管文件；只做出口与遥测短路，不接管整个 shared、adapters 或 desktop 模块。
+  - id: harnex-runtime-root-brand-files
+    rule: unmanaged-new-file
+    paths:
+      - packages/desktop/src/main/windowsCuaOperationIndicatorContent.ts
+      - packages/desktop/src/main/workflowArtifactFile.ts
+      - packages/shared/src/onboardingRecord.ts
+      - packages/ui/src/components/workflow-timeline/workflowRunSave.ts
+    reason: 运行数据根与 Harnex 品牌收敛需要修改上游快照新增的既有未受管文件；只改路径文案与显示文本，不接管 desktop、shared 或 ui 模块。
   - id: official-glm54-model-id-catalog-edit
     rule: unmanaged-new-file
     paths: [packages/shared/src/official-glm-model-id.ts]

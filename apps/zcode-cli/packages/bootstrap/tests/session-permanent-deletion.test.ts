@@ -128,7 +128,7 @@ describe("归档永久删除执行面", () => {
   it.each([false, true])("worktree 归属、跨项目/设备拒绝和续删（旧记录=%s）", async (legacy) => {
     const { root, host, store, db } = await setup();
     const project = join(root, "repo");
-    const wt = join(root, ".zcode", "worktrees", "abcd", "repo");
+    const wt = join(root, ".harnex", "worktrees", "abcd", "repo");
     const git = (...args: string[]) => execFileSync("git", args, { cwd: root });
     git("init", "-q", project);
     git(

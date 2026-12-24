@@ -87,7 +87,7 @@ describe("telemetry network paths", () => {
 
       expect(fetchImpl).not.toHaveBeenCalled();
       const state = JSON.parse(
-        await readFile(join(homeDir, ".zcode", "v2", "telemetry-state.json"), "utf8"),
+        await readFile(join(homeDir, ".harnex", "v2", "telemetry-state.json"), "utf8"),
       ) as Record<string, unknown>;
       expect(state.deviceMid).toBe("11111111-1111-4111-8111-111111111111");
     } finally {

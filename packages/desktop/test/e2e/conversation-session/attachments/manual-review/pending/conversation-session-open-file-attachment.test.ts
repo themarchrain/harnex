@@ -311,7 +311,7 @@ describe("OFA：系统打开文件放进当前会话输入框", () => {
         }
         electron.app.emit("second-instance", {}, ["ZCode.exe", ...args], "", {});
       },
-      [PDF, "zcode://payment/callback?status=e2e-ofa05"],
+      [PDF, "harnex://payment/callback?status=e2e-ofa05"],
     );
     const cards = await waitForCards(1);
     expect(cards[0]?.kind).toBe("pdf");

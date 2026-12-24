@@ -1,34 +1,13 @@
-# ZCode
+# Harnex
 
 <div align="center">
-  <img src="public/logo/icons/1024x1024.png" alt="ZCode" width="128" height="128" />
+  <img src="public/logo/icons/1024x1024.png" alt="Harnex" width="128" height="128" />
 </div>
-<p align="center">
-  <a href="https://applink.feishu.cn/client/chat/chatter/add_by_link?link_token=47ag983c-8fcb-4d6d-814b-5395193a712c&amp;qr_code=true">Feishu community</a> ·
-  <a href="https://discord.gg/z9aBcQXZQ3">Discord</a>
-</p>
 <p align="center">
   <a href="README.md">简体中文</a> | English
 </p>
 
-ZCode is an AI coding workspace with desktop, browser, and terminal interfaces. This repository contains the clients, backend services, shared UI, and Agent CLI and runtime source code.
-
-## Updates
-
-- **2026-12-07**: Updated to ZCode v4.2.0.
-- 2026-12-07: Updated to ZCode v4.1.2.
-- 2026-11-23: Updated to ZCode v4.0.0.
-- 2026-11-12: Updated to ZCode v3.18.2.
-- 2026-11-12: Updated to ZCode v3.18.1.
-- 2026-11-11: Updated to ZCode v3.18.0.
-- 2026-11-03: Updated to ZCode v3.17.2.
-- 2026-10-30: Updated to ZCode v3.17.1.
-- 2026-10-29: Updated to ZCode v3.17.0.
-- 2026-10-19: Updated to ZCode v3.16.2.
-- 2026-10-16: Updated to ZCode v3.16.1.
-- 2026-10-16: Updated to ZCode v3.15.4.
-- 2026-10-10: Updated to ZCode v3.15.1.
-- 2026-9-23: Updated to ZCode v3.14.3.
+Harnex is an independent AI Agent Harness workbench currently synchronized with and aligned to the upstream [zai-org/ZCode](https://github.com/zai-org/ZCode) v4.2.0 baseline. It provides desktop, browser, and terminal interfaces; this repository contains the clients, backend services, shared UI, and Agent CLI and runtime source code.
 
 ## Setup
 
@@ -70,7 +49,7 @@ pnpm dev:desktop:test
 Set `ZCODE_DATA_BASE_DIR` to use a separate development data directory. For example, on macOS / Linux:
 
 ```bash
-ZCODE_DATA_BASE_DIR="$HOME/.zcode-dev-home" pnpm dev:desktop:test
+ZCODE_DATA_BASE_DIR="$HOME/.harnex-dev-home" pnpm dev:desktop:test
 ```
 
 ### Web Development
@@ -91,6 +70,8 @@ After changing Agent source code, run `pnpm --filter @zcode/cli... build` and re
 ### ZCode CLI distribution
 
 The command-line distribution includes the TUI, Web client, and Agent behind one `zcode` command. With no arguments it starts the TUI; a leading `--web` starts Web mode; all other arguments go to the existing Agent CLI. Both modes run locally without Electron.
+
+> The CLI entry command name will be updated in a later stage.
 
 ```bash
 # Start the terminal UI by default
@@ -134,15 +115,13 @@ This entry runs the Agent CLI directly and does not handle the distribution's `-
 
 See the [UI Plugin guide](UI_PLUGIN.en.md) for the Excalidraw workflow, supported APIs, plugin installation and updates, and host debugging.
 
-**Plugin PRs in `zcode-plugins` must declare whether they affect a UI Plugin and list the plugin names in the PR template.** See the [required plugin-type declaration](UI_PLUGIN.en.md#declare-the-plugin-type-in-pull-requests).
-
 ## Configuration
 
 The root [.env.example](.env.example) provides sample service URLs and build configuration. Copy it to `.env` as needed and place local overrides in `.env.local`. Select the Desktop development environment with `dev:desktop:test` or `dev:desktop:prod`.
 
 | Setting                              | Purpose                                                                                 |
 | ------------------------------------ | --------------------------------------------------------------------------------------- |
-| `ZCODE_DATA_BASE_DIR`                | Base directory for application data, stored under its `.zcode/` subdirectory            |
+| `ZCODE_DATA_BASE_DIR`                | Base directory for application data, stored under its `.harnex/` subdirectory           |
 | `ZCODE_SERVER_WORKSPACE`             | Workspace path for the Web backend                                                      |
 | `ZCODE_BUILTIN_PROVIDER_CONFIG_FILE` | Path to a local provider configuration file; uses the built-in configuration when unset |
 | `ZCODE_DIST_BASE_URL`                | Download base URL used by the CLI distribution installer                                |
@@ -193,8 +172,6 @@ The version defaults to the root `package.json` version. Output is written to `d
 
 Upload the entire directory to the configured download base URL. The installer downloads the runtime package from that URL, installs it to `~/.zcode/runtime` by default, and creates the `zcode` command in `~/.local/bin`. Override these directories with `ZCODE_DIST_HOME` and `ZCODE_DIST_BIN_DIR`, respectively.
 
-Existing Lite users should switch to the new build command, environment variables, and installer. Installation does not remove old Lite directories or migrate/delete session data.
-
 To test a packaged build locally, extract and run it directly without uploading or installing it:
 
 ```bash
@@ -229,4 +206,4 @@ Open `http://127.0.0.1:3030` to validate the complete flow, with one backend ser
 
 ## Project Notice
 
-See [NOTICE.md](NOTICE.md) for feature and promotion scope, maintenance policy, execution and data risks, licensing, and third-party copyright information.
+See [NOTICE.md](NOTICE.md) for feature boundaries, execution and data risks, licensing, and third-party copyright information.
