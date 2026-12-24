@@ -78,6 +78,7 @@ async function fixture(t: TestContext, providerId: "zai" | "bigmodel" = "bigmode
   personal.dispose();
   const env = {
     ZCODE_DATA_BASE_DIR: dir,
+    ZCODE_BASE_URL: "https://zcode.example",
     ZCODE_CREDENTIAL_SECRET: "test-encryption-key",
     ZCODE_BUILTIN_PROVIDER_CONFIG_FILE: resolve(
       import.meta.dirname,
@@ -221,6 +222,7 @@ test("OAuth init does not require an echoed poll secret and accepts both BigMode
     { accessToken: "token", refreshToken: "refresh" },
   ]) {
     const client = createCliOAuthClient({
+      baseUrl: "https://zcode.example/api/v1",
       providerId: "bigmodel",
       httpClient: {
         async request(request) {

@@ -21,70 +21,17 @@ interface AppTelemetryRuntimeDependencies {
   clearInterval?: (interval: DailyActiveInterval) => void;
 }
 
-const DEFAULT_DAILY_ACTIVE_HEARTBEAT_INTERVAL_MS = 15 * 60 * 1000;
-
+/** 遥测发送已强制关闭：只维护渲染上下文与启动协调器状态，不创建心跳也不触发上报。 */
 export function createAppTelemetryRuntime({
-  telemetryCore,
   appLaunchCoordinator,
-  onError,
-  dailyActiveHeartbeatIntervalMs = DEFAULT_DAILY_ACTIVE_HEARTBEAT_INTERVAL_MS,
-  setInterval: setIntervalFn = setInterval,
-  clearInterval: clearIntervalFn = clearInterval,
 }: AppTelemetryRuntimeDependencies) {
   const rendererContexts = new Map<number, TelemetryRendererContext>();
-  let pendingStartupTelemetryRendererId: number | null = null;
   let latestRendererContext: TelemetryRendererContext | null = null;
-  let interactive = false;
-
-  function reportDailyActive(context: TelemetryRendererContext): void {
-    void telemetryCore.reportAppDailyActive(context).catch((error) => {
-      onError?.(error);
-    });
-  }
-
-  function maybeReportDailyActive(): void {
-    if (!interactive || latestRendererContext == null) {
-      return;
-    }
-
-    reportDailyActive(latestRendererContext);
-  }
-
-  const dailyActiveHeartbeat = setIntervalFn(
-    maybeReportDailyActive,
-    dailyActiveHeartbeatIntervalMs,
-  );
-  if (typeof dailyActiveHeartbeat === "object") {
-    dailyActiveHeartbeat.unref?.();
-  }
-
-  function flushStartupTelemetry(): void {
-    if (pendingStartupTelemetryRendererId == null) {
-      return;
-    }
-
-    const context = rendererContexts.get(pendingStartupTelemetryRendererId);
-    if (context == null) {
-      return;
-    }
-
-    pendingStartupTelemetryRendererId = null;
-    void telemetryCore.reportAppLaunch(context).catch((error) => {
-      onError?.(error);
-    });
-    reportDailyActive(context);
-  }
-
-  function markStartupTelemetryPending(rendererId: number): void {
-    pendingStartupTelemetryRendererId = rendererId;
-    flushStartupTelemetry();
-  }
 
   return {
     syncRendererContext(input: { rendererId: number; context: TelemetryRendererContext }): void {
       rendererContexts.set(input.rendererId, input.context);
       latestRendererContext = input.context;
-      flushStartupTelemetry();
     },
 
     getLatestRendererContext(): TelemetryRendererContext | null {
@@ -96,27 +43,17 @@ export function createAppTelemetryRuntime({
     },
 
     setInteractive(nextInteractive: boolean): void {
-      const becameInteractive = !interactive && nextInteractive;
-      interactive = nextInteractive;
-      if (becameInteractive) {
-        maybeReportDailyActive();
-      }
+      void nextInteractive;
     },
 
     onRendererReady(input: { hasPendingOAuthCallback: boolean; rendererId: number }): void {
-      if (appLaunchCoordinator.onRendererReady(input)) {
-        markStartupTelemetryPending(input.rendererId);
-      }
+      appLaunchCoordinator.onRendererReady(input);
     },
 
     onOAuthCallbackHandled(input: { rendererId: number }): void {
-      if (appLaunchCoordinator.onOAuthCallbackHandled(input)) {
-        markStartupTelemetryPending(input.rendererId);
-      }
+      appLaunchCoordinator.onOAuthCallbackHandled(input);
     },
 
-    dispose(): void {
-      clearIntervalFn(dailyActiveHeartbeat);
-    },
+    dispose(): void {},
   };
 }

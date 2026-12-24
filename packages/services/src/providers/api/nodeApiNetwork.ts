@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { rootCertificates } from "node:tls";
 import { Agent, ProxyAgent, WebSocket, fetch as undiciFetch, type Dispatcher } from "undici";
+import { shouldBlockOfficialPlatformUrl } from "@zcode/shared";
 
 export interface HostApiNetworkOptions {
   httpProxy?: string;
@@ -204,6 +205,9 @@ export function createHostApiNetworkTransport(
 
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const requestUrl = input instanceof Request ? input.url : String(input);
+    if (shouldBlockOfficialPlatformUrl(requestUrl)) {
+      throw new Error("Official platform endpoint is disabled");
+    }
     const { dispatcher } = await resolveDispatcher(requestUrl);
     if (!dispatcher) {
       return globalThis.fetch(input as Parameters<typeof fetch>[0], init);
@@ -252,6 +256,9 @@ export function createHostApiNetworkTransport(
   // 修复原因：语音输入的 WebSocket 曾用 Node 全局 WebSocket 直连，绕过用户配置的代理和 CA，
   // 在只能经代理出网的环境里 ticket 能申请成功、音频连接却失败。改为与 fetch 共用选路和 dispatcher。
   const createWebSocket = async (url: string): Promise<HostWebSocketConnection> => {
+    if (shouldBlockOfficialPlatformUrl(url)) {
+      throw new Error("Official platform endpoint is disabled");
+    }
     const routeUrl = new URL(url);
     if (routeUrl.protocol === "ws:") routeUrl.protocol = "http:";
     else if (routeUrl.protocol === "wss:") routeUrl.protocol = "https:";

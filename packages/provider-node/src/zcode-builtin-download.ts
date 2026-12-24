@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   resolveClientConfigRefreshIntervalMs,
   resolveOptionalZCodeAuthorization,
+  shouldBlockOfficialPlatformUrl,
   type ZCodeJwtTokenResolver,
 } from "@zcode/shared";
 import { decodeZCodeBuiltinRelease, type ZCodeBuiltinRelease } from "./zcode-builtin-release.js";
@@ -59,6 +60,12 @@ export type ZCodeBuiltinDownloadResult =
 export async function downloadZCodeBuiltinRelease(
   options: ZCodeBuiltinDownloadOptions,
 ): Promise<ZCodeBuiltinDownloadResult> {
+  if (shouldBlockOfficialPlatformUrl(options.endpointOrigin)) {
+    return {
+      kind: "missing",
+      refreshIntervalMs: resolveClientConfigRefreshIntervalMs(undefined),
+    };
+  }
   const controller = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -80,6 +87,9 @@ export async function downloadZCodeBuiltinRelease(
     const refreshIntervalMs = resolveClientConfigRefreshIntervalMs(payload.data.configs);
     const downloadUrl = payload.data.configs.builtin_provider_config_json;
     if (downloadUrl === undefined) return { kind: "missing", refreshIntervalMs };
+    if (shouldBlockOfficialPlatformUrl(downloadUrl)) {
+      return { kind: "missing", refreshIntervalMs };
+    }
     if (downloadUrl === options.reuseUrl) {
       return { kind: "not-modified", url: downloadUrl, refreshIntervalMs };
     }

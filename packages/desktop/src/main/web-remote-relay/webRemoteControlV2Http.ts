@@ -7,6 +7,7 @@ import {
   type WebRemoteControlRelayV2HttpRequest,
   type WebRemoteControlRelayV2HttpResponse,
 } from "@zcode/shared/web-remote-relay";
+import { shouldBlockOfficialPlatformUrl } from "@zcode/shared";
 
 /**
  * Main 直接 Node fetch；不使用会触发全局登出的 services HTTP 客户端。
@@ -25,6 +26,9 @@ export function createWebRemoteControlV2Http(
     signal: AbortSignal,
   ): Promise<WebRemoteControlRelayV2HttpResponse<K>> {
     const { method, path } = WEB_REMOTE_CONTROL_RELAY_V2_HTTP[operation];
+    if (shouldBlockOfficialPlatformUrl(endpointOrigin)) {
+      throw new WebRemoteControlV2ConnectionError("relay-unavailable");
+    }
     try {
       const response = await fetcher(new URL(path, endpointOrigin), {
         method,
@@ -64,6 +68,9 @@ export function createWebRemoteControlV2Http(
       jwt: string,
       signal: AbortSignal,
     ): Promise<"accepted" | "ignored" | "rejected"> {
+      if (shouldBlockOfficialPlatformUrl(endpointOrigin)) {
+        throw new WebRemoteControlV2ConnectionError("relay-unavailable");
+      }
       try {
         const response = await fetcher(
           new URL("/api/v1/remote/notification/events", endpointOrigin),

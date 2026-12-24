@@ -3,6 +3,7 @@ import {
   DEFAULT_ZCODE_ENDPOINT_ORIGIN,
   normalizeZCodeEndpointOrigin,
   rewriteZCodeEndpointUrl,
+  shouldBlockOfficialPlatformUrl,
   type ApiClient,
   type ApiRequestInit,
 } from "@zcode/shared";
@@ -223,6 +224,7 @@ export class NodeApiClient implements ApiClient {
     if (signal?.aborted) return false;
     const check = await this.resolveBusinessCredentialValidationRequest?.(input, headers);
     if (!check || signal?.aborted) return false;
+    if (shouldBlockOfficialPlatformUrl(check.url)) return false;
     const requestUrl = new URL(input),
       identityUrl = new URL(check.url);
     if (requestUrl.origin === identityUrl.origin && requestUrl.pathname === identityUrl.pathname)
@@ -296,6 +298,13 @@ export class NodeApiClient implements ApiClient {
     const requestInput = rewriteZCodeEndpointUrl(input, activeEndpointOrigin);
     const url = resolveUrl(requestInput);
     const method = resolveMethod(init);
+    if (shouldBlockOfficialPlatformUrl(requestInput)) {
+      throw new ApiError({
+        message: "Official platform endpoint is disabled",
+        url,
+        method,
+      });
+    }
     const timeoutMs = init?.timeoutMs;
     const controller = timeoutMs && timeoutMs > 0 ? new AbortController() : null;
     let didTimeout = false;

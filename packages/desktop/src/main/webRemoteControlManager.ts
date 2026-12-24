@@ -45,6 +45,7 @@ import {
   type RemoteUsageRemoteKind,
   type TelemetryEventPayload,
   measureWebRemoteControlRpcRelayEnvelopeBytes,
+  shouldBlockOfficialPlatformUrl,
 } from "@zcode/shared";
 import { WebRemoteControlV2ConnectionError } from "@zcode/shared/web-remote-relay";
 import {
@@ -469,6 +470,7 @@ export function createWebRemoteControlManager(dependencies: WebRemoteControlMana
     signal.throwIfAborted();
     if (!login?.jwt || !login.userId || !dependencies.featureGate.isEnabled()) return null;
     const origin = new URL(endpoint?.origin ?? dependencies.mobileRemoteControlUrl).origin;
+    if (shouldBlockOfficialPlatformUrl(origin)) return null;
     const http = createWebRemoteControlV2Http(origin, fetch, dependencies.getClientLanguage);
     let supported = false,
       status: "available" | "unavailable" | "unknown" = "unknown";

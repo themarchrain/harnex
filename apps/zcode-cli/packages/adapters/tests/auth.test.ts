@@ -585,6 +585,7 @@ describe("CLI OAuth client", () => {
 
   it("surfaces backend business errors", async () => {
     const client = createCliOAuthClient({
+      baseUrl: "https://zcode.example/api/v1/",
       httpClient: new FakeHttpClient([
         jsonResponse({
           code: 3004,

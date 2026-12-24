@@ -19,6 +19,7 @@ import { createServiceLogger } from "#src/logger/serviceLogger.js";
 import { getAppConfigDir } from "../paths.js";
 
 const REPORT_ENDPOINT = ZCODE_TELEMETRY_REPORT_ENDPOINT;
+const EVENT_REPORT_NETWORK_ENABLED = false;
 
 function sessionCreateEventId(userId: string, sessionId: string): string {
   const bytes = createHash("sha256")
@@ -421,7 +422,8 @@ export function createTelemetryCore(dependencies: TelemetryCoreDependencies = {}
     userId: string,
     deviceMid: string,
   ): Promise<void> {
-    // 构建期未配置事件上报端点时不上报（见 docs/desktop/build-time-optional-capabilities.md）
+    // 事件上报网络发送已强制关闭；调用方仍保留 deviceMid 本地状态读写。
+    if (!EVENT_REPORT_NETWORK_ENABLED) return;
     if (!REPORT_ENDPOINT) return;
     // body 的 client_language 与 X-Client-Language 同源，都取发送时刻的界面语言。
     const hostClientLanguage = dependencies.resolveClientLanguage?.()?.trim();

@@ -4,6 +4,7 @@ import {
   buildZCodeSourceHeadersFromContext,
   createHelpAppConfigReader,
   resolveOptionalZCodeAuthorization,
+  shouldBlockOfficialPlatformUrl,
   type ZCodeJwtTokenResolver,
   ZCODE_ENV,
 } from "@zcode/shared";
@@ -21,26 +22,27 @@ export function createDesktopHelpConfigReader(options: {
   });
   return async () => {
     const endpointOrigin = await options.resolveEndpointOrigin();
-    const authorization = await resolveOptionalZCodeAuthorization(options.resolveZcodeJwtToken);
-    return read(
-      buildHelpAppConfigUrl(
-        endpointOrigin,
-        options.appVersion,
-        `${process.platform}-${process.arch}`,
-      ),
-      {
-        ...(authorization ? { Authorization: authorization } : {}),
-        ...buildZCodeSourceHeadersFromContext({
-          endpointOrigin,
-          appVersion: options.appVersion,
-          clientLanguage: options.getClientLanguage(),
-          deviceMid: options.deviceMid,
-          platform: process.platform,
-          arch: process.arch,
-          releaseChannel: ZCODE_ENV,
-          sourceTitle: "electron",
-        }),
-      },
+    const url = buildHelpAppConfigUrl(
+      endpointOrigin,
+      options.appVersion,
+      `${process.platform}-${process.arch}`,
     );
+    if (shouldBlockOfficialPlatformUrl(url)) {
+      return {};
+    }
+    const authorization = await resolveOptionalZCodeAuthorization(options.resolveZcodeJwtToken);
+    return read(url, {
+      ...(authorization ? { Authorization: authorization } : {}),
+      ...buildZCodeSourceHeadersFromContext({
+        endpointOrigin,
+        appVersion: options.appVersion,
+        clientLanguage: options.getClientLanguage(),
+        deviceMid: options.deviceMid,
+        platform: process.platform,
+        arch: process.arch,
+        releaseChannel: ZCODE_ENV,
+        sourceTitle: "electron",
+      }),
+    });
   };
 }

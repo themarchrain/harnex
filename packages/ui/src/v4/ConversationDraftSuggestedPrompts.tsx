@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { shouldBlockOfficialPlatformUrl } from "@zcode/shared";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -242,44 +243,54 @@ export function ConversationDraftSuggestedPrompts({
           </AlertDialogContent>
         </AlertDialog>
         <ul className="m-0 flex list-none flex-col p-0">
-          {items.map((item) => (
-            <Popover
-              key={item.id}
-              open={pluginActionPopover?.anchorItemId === item.id}
-              modal={false}
-            >
-              <li>
-                <PopoverAnchor asChild>
-                  <button
-                    type="button"
-                    data-draft-suggested-prompt={item.id}
-                    disabled={!onSelect || disabled}
-                    onClick={() => onSelect?.(item)}
-                    className="flex w-full items-center gap-3 rounded-xl p-3 text-left text-ui-base text-foreground hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused disabled:opacity-50"
-                  >
-                    <span className="flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface p-px">
-                      <img
-                        src={item.iconUrl}
-                        alt=""
-                        draggable={false}
-                        className={cn(
-                          "shrink-0 rounded-sm object-contain",
-                          // GitHub 素材自带白色方形底，再缩小一圈以露出与其他图标一致的外层留白。
-                          item.iconUrl?.includes("/github/icon.png") ? "size-4.5" : "size-full",
+          {items.map((item) => {
+            const iconSrc =
+              item.iconUrl && !shouldBlockOfficialPlatformUrl(item.iconUrl)
+                ? item.iconUrl
+                : undefined;
+            return (
+              <Popover
+                key={item.id}
+                open={pluginActionPopover?.anchorItemId === item.id}
+                modal={false}
+              >
+                <li>
+                  <PopoverAnchor asChild>
+                    <button
+                      type="button"
+                      data-draft-suggested-prompt={item.id}
+                      disabled={!onSelect || disabled}
+                      onClick={() => onSelect?.(item)}
+                      className="flex w-full items-center gap-3 rounded-xl p-3 text-left text-ui-base text-foreground hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused disabled:opacity-50"
+                    >
+                      <span className="flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface p-px">
+                        {iconSrc ? (
+                          <img
+                            src={iconSrc}
+                            alt=""
+                            draggable={false}
+                            className={cn(
+                              "shrink-0 rounded-sm object-contain",
+                              // GitHub 素材自带白色方形底，再缩小一圈以露出与其他图标一致的外层留白。
+                              iconSrc.includes("/github/icon.png") ? "size-4.5" : "size-full",
+                            )}
+                          />
+                        ) : (
+                          <DraftSuggestedPromptIcon name={item.iconName} />
                         )}
-                      />
-                    </span>
-                    <span className="min-w-0 flex-1 break-words">
-                      {resolveDraftSuggestedPromptText(item.label, locale)}
-                    </span>
-                  </button>
-                </PopoverAnchor>
-                {pluginActionPopover?.anchorItemId === item.id ? (
-                  <DraftSuggestedPluginActionPopoverContent state={pluginActionPopover} />
-                ) : null}
-              </li>
-            </Popover>
-          ))}
+                      </span>
+                      <span className="min-w-0 flex-1 break-words">
+                        {resolveDraftSuggestedPromptText(item.label, locale)}
+                      </span>
+                    </button>
+                  </PopoverAnchor>
+                  {pluginActionPopover?.anchorItemId === item.id ? (
+                    <DraftSuggestedPluginActionPopoverContent state={pluginActionPopover} />
+                  ) : null}
+                </li>
+              </Popover>
+            );
+          })}
         </ul>
       </div>
     );

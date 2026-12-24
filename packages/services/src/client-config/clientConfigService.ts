@@ -3,6 +3,7 @@ import {
   clientConfigReadOptionsSchema,
   parseClientConfigResponse,
   resolveOptionalZCodeAuthorization,
+  shouldBlockOfficialPlatformUrl,
   type ApiClient,
   type ClientConfigResponse,
   type ClientConfigSnapshot,
@@ -18,6 +19,10 @@ const STALE_READ_WAIT_MS = 3_000;
 const FAILURE_RETRY_MS = 60_000;
 
 const log = createServiceLogger("client-config");
+const EMPTY_CLIENT_CONFIG_SNAPSHOT = parseClientConfigResponse({
+  code: 0,
+  data: { configs: {} },
+}).snapshot;
 
 interface RequestContext {
   endpointOrigin: string;
@@ -123,15 +128,18 @@ export function createClientConfigService(dependencies: {
     async getSnapshot(options = {}) {
       const { forceRefresh } = clientConfigReadOptionsSchema.parse(options);
       const context = await dependencies.resolveRequestContext();
-      const authorization = await resolveOptionalZCodeAuthorization(
-        dependencies.resolveZcodeJwtToken,
-      );
       const url = new URL(
         "/api/v1/client/configs",
         buildZCodeEndpointUrls(context.endpointOrigin).origin,
       );
       url.searchParams.set("app_version", context.appVersion);
       url.searchParams.set("platform", context.platform);
+      if (shouldBlockOfficialPlatformUrl(url)) {
+        return structuredClone(EMPTY_CLIENT_CONFIG_SNAPSHOT);
+      }
+      const authorization = await resolveOptionalZCodeAuthorization(
+        dependencies.resolveZcodeJwtToken,
+      );
       // 登录、换号或退出后不能继续复用上一身份的配置响应。
       const key = JSON.stringify([url.toString(), authorization]);
       const now = Date.now();

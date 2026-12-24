@@ -8,6 +8,7 @@ import type {
   PreinstalledToolError,
   PreinstalledToolManifest,
 } from "@zcode/shared/preinstalled-tools";
+import { shouldBlockOfficialPlatformUrl } from "@zcode/shared";
 
 export class PreinstalledToolFailure extends Error {
   constructor(
@@ -68,6 +69,14 @@ export async function downloadPreinstalledTool(options: {
   try {
     for (const [candidate, url] of manifest.downloadUrls.entries()) {
       signal.throwIfAborted();
+      if (shouldBlockOfficialPlatformUrl(url)) {
+        options.log.info(undefined, "跳过已停用的官方下载资源", {
+          operationId: options.operationId,
+          resourceId: manifest.resourceId,
+          candidate: candidate + 1,
+        });
+        continue;
+      }
       options.phase("downloading");
       options.progress(0);
       let errorKind: PreinstalledToolError = "network";

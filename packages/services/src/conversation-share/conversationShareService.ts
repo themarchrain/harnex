@@ -26,6 +26,7 @@ import {
   localizeConversationShareUrl,
   resolveConversationShareTtlOptions,
   resolveRuntimeZCodeEndpointOrigin,
+  shouldBlockOfficialPlatformUrl,
   toZhOrEnLocale,
 } from "@zcode/shared";
 import {
@@ -1799,6 +1800,11 @@ export class ConversationShareService implements IConversationShareService {
       ...(extra?.actual === undefined ? {} : { actual: extra.actual }),
       ...(extra?.limit === undefined ? {} : { limit: extra.limit }),
     });
+    if (shouldBlockOfficialPlatformUrl(artifact.download_url)) {
+      throw new ConversationShareServiceError("network", "Conversation artifact download blocked", {
+        issues: [artifactIssue("unknown")],
+      });
+    }
     const controller = new AbortController();
     const abortTimer = setTimeout(() => controller.abort(), this.downloadTimeoutMs);
     try {

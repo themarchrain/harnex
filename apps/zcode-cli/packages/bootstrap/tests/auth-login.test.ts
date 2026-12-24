@@ -27,6 +27,7 @@ import {
 
 const TEST_ENV = {
   ZCODE_CREDENTIAL_SECRET: "bootstrap-test-secret",
+  ZCODE_BASE_URL: "https://zcode.example",
   ZCODE_BUILTIN_PROVIDER_CONFIG_FILE: fileURLToPath(
     new URL("../../../../../config/provider/zcode-builtin.json", import.meta.url),
   ),
@@ -48,39 +49,20 @@ describe("ZCode CLI login", () => {
     }
   });
 
-  it("uses the production ZCode endpoint by default for OAuth init", async () => {
+  it("blocks the production ZCode endpoint by default for OAuth init", async () => {
     const dir = await mkdtemp(join(tmpdir(), "zcode-login-endpoint-"));
     const filePath = join(dir, "credentials.json");
     // Bug 原因：未注入 store 时会访问真实用户目录，失败的登录也会先用测试密钥迁移旧凭据。
     // 显式绑定临时文件，避免只模拟 HTTP 却漏掉了持久化副作用。
     const credentialStore = createSharedZCodeCredentialStore({ filePath, env: TEST_ENV });
-    const httpClient = new FakeHttpClient([
-      jsonResponse({
-        code: 0,
-        msg: "",
-        data: {
-          flow_id: "flow-failed",
-          poll_token: "poll-token",
-          authorize_url: "https://chat.z.ai/oauth/authorize?state=failed",
-          expires_at: 9999999999,
-          poll_interval_sec: 2,
-        },
-      }),
-      jsonResponse({
-        code: 0,
-        msg: "",
-        data: {
-          status: "failed",
-        },
-      }),
-    ]);
+    const httpClient = new FakeHttpClient([]);
 
     try {
       await writeFile(filePath, JSON.stringify({ fixture: "existing-credential" }));
       await expect(
         loginZCodeCli({
           credentialStore,
-          env: TEST_ENV,
+          env: { ...TEST_ENV, ZCODE_BASE_URL: undefined },
           httpClient,
           noBrowser: true,
           now: () => 1_000,
@@ -88,13 +70,11 @@ describe("ZCode CLI login", () => {
           sleep: async () => undefined,
         }),
       ).rejects.toMatchObject({
-        code: "auth_failed",
+        message: "OAuth endpoint is disabled",
+        name: "CliOAuthError",
       });
 
-      expect(httpClient.requests[0]?.url).toBe("https://zcode.z.ai/api/v1/oauth/cli/init");
-      // 登录失败前也会读取并迁移凭据，必须确实使用此测试的临时文件。
-      const persisted = JSON.parse(await readFile(filePath, "utf8"));
-      expect(persisted.fixture).toMatch(/^enc:v2:env:/);
+      expect(httpClient.requests).toHaveLength(0);
       await expect(credentialStore.load("fixture")).resolves.toBe("existing-credential");
     } finally {
       await rm(dir, { force: true, recursive: true });

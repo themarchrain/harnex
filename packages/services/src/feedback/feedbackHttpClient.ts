@@ -1,4 +1,4 @@
-import { redactFeedbackText } from "@zcode/shared";
+import { redactFeedbackText, shouldBlockOfficialPlatformUrl } from "@zcode/shared";
 /* eslint-disable max-lines -- 反馈 HTTP 客户端集中维护新后端协议、鉴权头合并、OSS 表单直传和响应归一化。 */
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -982,6 +982,9 @@ async function uploadOssForm(
     signal?: AbortSignal;
   },
 ): Promise<void> {
+  if (shouldBlockOfficialPlatformUrl(credential.oss.host)) {
+    throw new Error("Official feedback upload endpoint is disabled");
+  }
   return new Promise((resolve, reject) => {
     const uploadUrl = new URL(credential.oss.host);
     const requestImpl = uploadUrl.protocol === "https:" ? httpsRequest : httpRequest;

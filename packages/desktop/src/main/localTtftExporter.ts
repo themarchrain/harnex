@@ -19,6 +19,8 @@ import {
 
 const MAX_QUEUE = 32;
 const EXPORT_TIMEOUT_MS = 3000;
+// 指标导出已强制关闭：残留 OTLP 环境变量不再创建周期导出器或发送计时指标。
+const REMOTE_METRICS_EXPORT_ENABLED = false;
 
 /** 只接收已冻结的观测事实；Main 不参与 session/command 状态裁决。 */
 export function createLocalTtftExporter(options: {
@@ -28,13 +30,14 @@ export function createLocalTtftExporter(options: {
   logger: { warn(...args: unknown[]): void };
 }) {
   const exporter = createRendererActionTraceExporter(options.env);
-  const endpoint =
-    validHttpUrl(options.env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT) ??
-    validHttpUrl(
-      options.env.OTEL_EXPORTER_OTLP_ENDPOINT
-        ? `${options.env.OTEL_EXPORTER_OTLP_ENDPOINT.replace(/\/$/, "")}/v1/metrics`
-        : undefined,
-    );
+  const endpoint = REMOTE_METRICS_EXPORT_ENABLED
+    ? (validHttpUrl(options.env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT) ??
+      validHttpUrl(
+        options.env.OTEL_EXPORTER_OTLP_ENDPOINT
+          ? `${options.env.OTEL_EXPORTER_OTLP_ENDPOINT.replace(/\/$/, "")}/v1/metrics`
+          : undefined,
+      ))
+    : undefined;
   const resource = resourceFromAttributes({
     "service.name": "zcode-local-ttft",
     "service.version": options.version,

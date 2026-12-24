@@ -314,6 +314,7 @@ describe("Built-in 远端刷新节奏", () => {
       env: { ZCODE_DATA_BASE_DIR: remote.root },
     });
     const env = {
+      ZCODE_BASE_URL: ENDPOINT,
       [ZCODE_BUILTIN_PROVIDER_CONFIG_FILE_ENV]: remote.active,
       [ZCODE_PERSONAL_PROVIDER_CONFIG_FILE_ENV]: join(remote.root, "personal.json"),
       [ZCODE_BUILTIN_PROVIDER_BUNDLED_CONFIG_FILE_ENV]: remote.bundled,

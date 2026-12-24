@@ -5,6 +5,7 @@ import {
   type ZCodeJwtTokenResolver,
   ZCODE_ENV,
   ZCODE_DESKTOP_CONTEXT_PROMPT_ENABLED_ENV,
+  shouldBlockOfficialPlatformUrl,
 } from "@zcode/shared";
 import {
   createSingleFeatureRollout,
@@ -91,8 +92,12 @@ export function createElectronDesktopContextPromptConfigFetcher(options: {
   resolveZcodeJwtToken?: ZCodeJwtTokenResolver;
 }): (signal: AbortSignal) => Promise<unknown> {
   return async (signal) => {
-    const { net } = await import("electron");
     const endpointOrigin = await options.resolveEndpointOrigin();
+    if (shouldBlockOfficialPlatformUrl(endpointOrigin)) {
+      signal.throwIfAborted();
+      return { code: 0, data: { configs: { desktopContextPrompt: { enabled: false } } } };
+    }
+    const { net } = await import("electron");
     const authorization = await resolveOptionalZCodeAuthorization(options.resolveZcodeJwtToken);
     signal.throwIfAborted();
     const url = new URL(`${buildZCodeEndpointUrls(endpointOrigin).origin}/api/v1/client/configs`);

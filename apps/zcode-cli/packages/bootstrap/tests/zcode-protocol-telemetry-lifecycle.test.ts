@@ -213,17 +213,12 @@ describe("ZCode Protocol telemetry lifecycle", () => {
   });
 
   it.each([
-    ["缺少注入时回退本地 Host", undefined, "desktop_local_host"],
-    ["保留远程 Host 注入", "remote_workspace_host", "remote_workspace_host"],
-  ] as const)("%s", async (_label, injectedSurface, expectedSurface) => {
+    ["缺少注入时", undefined],
+    ["保留远程 Host 注入时", "remote_workspace_host"],
+  ] as const)("遥测初始化已禁用，%s不准备 OTLP 导出器", async (_label, injectedSurface) => {
     await runProtocolAgent(injectedSurface);
 
-    expect(telemetryMocks.prepareModelTelemetryEnv).toHaveBeenCalledWith(
-      expect.any(Object),
-      expect.objectContaining({
-        runtimeSurface: expectedSurface,
-      }),
-    );
+    expect(telemetryMocks.prepareModelTelemetryEnv).not.toHaveBeenCalled();
     expect(telemetryMocks.shutdownPreparedModelTelemetry).toHaveBeenCalledOnce();
   });
 

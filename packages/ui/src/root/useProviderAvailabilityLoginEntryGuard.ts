@@ -54,9 +54,10 @@ export function useProviderAvailabilityLoginEntryGuard({
         : modelSelectionView;
       const availability = resolveProviderAvailabilityState({ modelSelectionView: refreshedView });
       const { hasUsableProvider, providerCount } = availability;
-      const shouldOpenLoginEntry = !providerFamilyDomain || (!user && !hasUsableProvider);
+      // 已有可用模型配置时不再强制打开登录入口，纯 API Key 用户无需官方账号即可进入工作台。
+      const shouldOpenLoginEntry = !hasUsableProvider && (!providerFamilyDomain || !user);
 
-      // 未登录且没有可用模型配置时必须引导用户连接账号或填写 API Key。
+      // 没有可用模型配置时必须引导用户连接账号或填写 API Key。
       // 启动检查、API Key 设置回流等入口统一走这里，避免各处复制判断后语义分叉。
       logger.info("[Root] provider 可用性登录入口守卫完成检查", {
         reason: options.reason,

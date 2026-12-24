@@ -14,6 +14,7 @@ import {
   type HttpClientResponse,
   type HttpClientRunOptions,
 } from "@zcode/contracts";
+import { shouldBlockOfficialPlatformUrl } from "@zcode/shared";
 import {
   loadTlsCaCertificates,
   resolveProxyForRequest,
@@ -55,6 +56,13 @@ export class NodeHttpClientAdapter implements HttpClientPort {
   ): Promise<HttpClientResponse> {
     const startedAt = Date.now();
     const url = normalizeUrl(request.url);
+    if (shouldBlockOfficialPlatformUrl(url)) {
+      throw createHttpClientError({
+        code: "egress_blocked",
+        url: url.toString(),
+        message: "Official platform endpoint is disabled",
+      });
+    }
     const timeoutMs = request.timeoutMs ?? this.options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const maxResponseBytes =
       request.maxResponseBytes ?? this.options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;

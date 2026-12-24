@@ -2108,6 +2108,14 @@ global:
   acceptedUpstreamSnapshot: scripts/architecture/upstream-snapshot.json
 
 exceptions:
+  - id: runtime-circuit-breaker-official-egress
+    rule: unmanaged-new-file
+    paths:
+      - packages/shared/src/officialPlatformPolicy.ts
+      - apps/zcode-cli/packages/adapters/src/model/official-coding-plan-gateway.ts
+      - packages/desktop/src/main/localTtftExporter.ts
+      - packages/desktop/src/main/rendererActionTraceExporter.ts
+    reason: 集中式官方平台出口策略与启动期遥测导出、模型网关短路点需要新增或修改既有未受管文件；只做出口与遥测短路，不接管整个 shared、adapters 或 desktop 模块。
   - id: official-glm54-model-id-catalog-edit
     rule: unmanaged-new-file
     paths: [packages/shared/src/official-glm-model-id.ts]

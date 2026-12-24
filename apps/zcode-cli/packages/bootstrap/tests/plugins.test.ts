@@ -179,7 +179,7 @@ describe("ZCode plugins", () => {
     }
   });
 
-  it("starts cached Claude icon migration without blocking overview callers", async () => {
+  it("starts cached Claude icon migration without blocking or fetching official icons", async () => {
     const root = await mkdtemp(join(tmpdir(), "zcode-bootstrap-icon-migration-"));
     const pluginStorageRoot = join(root, "plugins");
     const marketplaceRoot = join(pluginStorageRoot, "marketplaces", "claude-plugins-official");
@@ -192,16 +192,10 @@ describe("ZCode plugins", () => {
           plugins: [{ name: "figma", source: "./figma" }],
         }),
       );
-      let resolveFetch!: (response: Response) => void;
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(
-          () =>
-            new Promise<Response>((resolve) => {
-              resolveFetch = resolve;
-            }),
-        ),
-      );
+      const fetchMock = vi.fn(() => {
+        throw new Error("unexpected official icon fetch");
+      });
+      vi.stubGlobal("fetch", fetchMock);
 
       expect(
         enrichCachedClaudeMarketplaceIconsForOverview({
@@ -211,21 +205,14 @@ describe("ZCode plugins", () => {
           workingDirectory: root,
         }),
       ).toBeUndefined();
+      await new Promise((resolve) => setTimeout(resolve, 0));
 
-      resolveFetch(
-        new Response(
-          JSON.stringify([{ name: "figma", icon: "figma/icon.png", mimeType: "image/png" }]),
-          { status: 200 },
-        ),
-      );
-      await vi.waitFor(async () => {
-        const saved = JSON.parse(
-          await readFile(join(marketplaceRoot, "marketplace.json"), "utf8"),
-        ) as { plugins: Array<{ icon?: string }> };
-        expect(saved.plugins[0]?.icon).toBe(
-          "https://cdn-zcode.z.ai/zcode/official-plugin/assets/figma/icon.png",
-        );
-      });
+      expect(fetchMock).not.toHaveBeenCalled();
+      const saved = JSON.parse(
+        await readFile(join(marketplaceRoot, "marketplace.json"), "utf8"),
+      ) as { plugins: Array<{ name: string; icon?: string }> };
+      expect(saved.plugins[0]?.name).toBe("figma");
+      expect(saved.plugins[0]?.icon).toBeUndefined();
     } finally {
       vi.unstubAllGlobals();
       await rm(root, { force: true, recursive: true });

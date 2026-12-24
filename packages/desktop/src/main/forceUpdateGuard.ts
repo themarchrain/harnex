@@ -5,6 +5,7 @@ import {
   getForceUpdateMinimalVersionFromConfig,
   resolveForceUpdateRequirement,
   resolveOptionalZCodeAuthorization,
+  shouldBlockOfficialPlatformUrl,
   type ForceUpdateRequirement,
   type Locale,
   type ZCodeJwtTokenResolver,
@@ -85,6 +86,10 @@ async function fetchRemoteForceUpdateConfig(
     return fetchRemoteConfig();
   }
 
+  const url = resolveForceUpdateClientConfigUrl(endpointOrigin);
+  if (shouldBlockOfficialPlatformUrl(url)) {
+    throw new Error("Force update client config endpoint is disabled");
+  }
   const { net } = await import("electron");
   const authorization = await resolveOptionalZCodeAuthorization(resolveZcodeJwtToken);
   return new Promise<unknown>((resolve, reject) => {
@@ -118,7 +123,7 @@ async function fetchRemoteForceUpdateConfig(
     }, FORCE_UPDATE_CONFIG_REQUEST_TIMEOUT_MS);
     timer.unref?.();
 
-    request = net.request(resolveForceUpdateClientConfigUrl(endpointOrigin));
+    request = net.request(url);
     // 同一 URL 可返回不同身份的配置，不能由 Chromium 的匿名 HTTP 缓存绕过本次登录头。
     request.setHeader("Cache-Control", "no-cache");
     if (authorization) request.setHeader("Authorization", authorization);
@@ -176,6 +181,12 @@ export async function resolveDesktopForceUpdateRequirement(options: {
     });
 
   try {
+    if (
+      !options.fetchRemoteConfig &&
+      shouldBlockOfficialPlatformUrl(resolveForceUpdateClientConfigUrl(options.endpointOrigin))
+    ) {
+      return null;
+    }
     const remoteConfig = await fetchRemoteForceUpdateConfig(
       options.endpointOrigin,
       options.fetchRemoteConfig,

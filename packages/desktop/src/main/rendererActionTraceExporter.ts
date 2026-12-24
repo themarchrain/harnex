@@ -1,16 +1,11 @@
-import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
 import type { SpanExporter } from "@opentelemetry/sdk-trace-base";
 
 type EnvRecord = Record<string, string | undefined>;
 
+// 遥测导出已强制关闭：忽略残留的 OTLP 环境变量，避免重建远端导出器。
 export function resolveRendererActionTraceEndpoint(env: EnvRecord): string | undefined {
-  const traceEndpoint = validHttpUrl(env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT);
-  if (traceEndpoint) return traceEndpoint;
-  const commonEndpoint = validHttpUrl(env.OTEL_EXPORTER_OTLP_ENDPOINT);
-  if (!commonEndpoint) return undefined;
-  const parsed = new URL(commonEndpoint);
-  parsed.pathname = `${parsed.pathname.replace(/\/$/u, "")}/v1/traces`;
-  return parsed.toString();
+  void env;
+  return undefined;
 }
 
 export function parseRendererActionTraceHeaders(
@@ -29,15 +24,8 @@ export function parseRendererActionTraceHeaders(
 }
 
 export function createRendererActionTraceExporter(env: EnvRecord): SpanExporter | undefined {
-  const endpoint = resolveRendererActionTraceEndpoint(env);
-  if (!endpoint) return undefined;
-  return new OTLPTraceExporter({
-    url: endpoint,
-    headers: parseRendererActionTraceHeaders(
-      env.OTEL_EXPORTER_OTLP_TRACES_HEADERS ?? env.OTEL_EXPORTER_OTLP_HEADERS,
-    ),
-    timeoutMillis: 3_000,
-  });
+  void env;
+  return undefined;
 }
 
 export function validHttpUrl(value: string | undefined): string | undefined {

@@ -11,7 +11,11 @@ import type {
   PluginStoreRegion,
 } from "@zcode/contracts";
 import { isOfficialMarketplaceId, ZCODE_OFFICIAL_PLUGIN_MARKETPLACE } from "@zcode/contracts";
-import { DEFAULT_PLUGIN_MARKETPLACES, sanitizeZCodeRuntimeEnv } from "@zcode/shared";
+import {
+  DEFAULT_PLUGIN_MARKETPLACES,
+  sanitizeZCodeRuntimeEnv,
+  shouldBlockOfficialPlatformUrl,
+} from "@zcode/shared";
 import { loadPluginMcpServerDefinitions, resolvePluginMcpServers } from "./mcp.js";
 import {
   appendPluginSourceCleanupError,
@@ -665,6 +669,9 @@ async function requestMarketplaceJson(
   signal?: AbortSignal,
   timeoutMs = MARKETPLACE_JSON_TIMEOUT_MS,
 ): Promise<unknown> {
+  if (shouldBlockOfficialPlatformUrl(url)) {
+    throw new Error("Official marketplace endpoint is disabled");
+  }
   const client = createNodeWebFetchHttpClientAdapter({
     env: process.env,
     maxResponseBytes: MARKETPLACE_JSON_MAX_BYTES,
@@ -673,6 +680,9 @@ async function requestMarketplaceJson(
   let currentHeaders = headers;
   let currentUrl = url;
   for (let redirectCount = 0; redirectCount <= MARKETPLACE_JSON_MAX_REDIRECTS; redirectCount += 1) {
+    if (shouldBlockOfficialPlatformUrl(currentUrl)) {
+      throw new Error("Official marketplace endpoint is disabled");
+    }
     const response = await client.request(
       {
         ...(currentHeaders ? { headers: currentHeaders } : {}),

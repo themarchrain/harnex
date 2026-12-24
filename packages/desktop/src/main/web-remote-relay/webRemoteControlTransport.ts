@@ -7,6 +7,7 @@ import {
   WEB_REMOTE_CONTROL_RPC_TRANSPORT_LIMITS,
   parseWebRemoteControlAppPayload,
   type WebRemoteControlAppPayload,
+  shouldBlockOfficialPlatformUrl,
 } from "@zcode/shared";
 import {
   WEB_REMOTE_CONTROL_V2_HEARTBEAT_ACK_TIMEOUT_MS,
@@ -114,6 +115,10 @@ export class WebRemoteControlDeviceTransport {
       const deviceSid = this.deviceSid;
       const token = await this.options.getToken(signal);
       if (signal.aborted || generation !== this.generation) return;
+      if (shouldBlockOfficialPlatformUrl(this.options.relayWsUrl)) {
+        this.setState("idle");
+        return;
+      }
       const url = new URL(this.options.relayWsUrl);
       url.searchParams.set("token", token);
       url.searchParams.set("mid", this.options.deviceMid);

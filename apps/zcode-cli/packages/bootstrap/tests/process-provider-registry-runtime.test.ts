@@ -77,6 +77,7 @@ describe("process provider registry runtime", () => {
     });
     await credentialStore.save("zcodejwttoken", "fixture-cli-config");
     const env = {
+      ZCODE_BASE_URL: "https://zcode-control.example.com",
       [ZCODE_BUILTIN_PROVIDER_CONFIG_FILE_ENV]: active,
       [ZCODE_PERSONAL_PROVIDER_CONFIG_FILE_ENV]: join(root, "personal.json"),
       ZCODE_BUILTIN_PROVIDER_BUNDLED_CONFIG_FILE: bundled,
