@@ -114,14 +114,14 @@ export function SessionMetricsStripView({ items }: { items: readonly SessionMetr
   return (
     <div
       data-session-metrics-strip="true"
-      className="inline-flex h-7 shrink-0 items-center gap-2.5 whitespace-nowrap px-1 text-[12px] text-foreground-subtle @max-2xl/composer:gap-1.5 @max-xl/composer:gap-2"
+      className="inline-flex h-7 shrink-0 items-center gap-0.5 whitespace-nowrap px-0.5 text-[12px] text-foreground-subtle @max-2xl/composer:gap-0.5 @max-xl/composer:gap-0.5"
     >
       {items.map((item, index) => (
         <Fragment key={item.key}>
           {index > 0 ? (
             <span
               aria-hidden="true"
-              className="h-[11px] w-px shrink-0 bg-border @max-xl/composer:hidden"
+              className="mx-px h-[11px] w-px shrink-0 bg-border @max-xl/composer:hidden"
             />
           ) : null}
           <ControlHintTooltip title={item.tooltip}>
@@ -130,7 +130,7 @@ export function SessionMetricsStripView({ items }: { items: readonly SessionMetr
               tabIndex={0}
               aria-label={item.tooltip}
               data-session-metric={item.key}
-              className="group/metric inline-flex shrink-0 items-center gap-1 outline-none @max-2xl/composer:gap-[2.5px]"
+              className="group/metric inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-lg px-[7px] transition-colors outline-none hover:bg-hover focus-visible:bg-hover @max-2xl/composer:gap-[3px] @max-2xl/composer:px-[5px] @max-xl/composer:size-7 @max-xl/composer:px-0"
             >
               <SessionMetricIcon metricKey={item.key} />
               <span className="tabular-nums text-foreground-subtle transition-colors group-hover/metric:text-foreground group-focus-visible/metric:text-foreground @max-xl/composer:hidden">

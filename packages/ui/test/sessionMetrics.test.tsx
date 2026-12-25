@@ -101,20 +101,30 @@ describe("session metrics strip", () => {
     expect(html).toContain("t/s");
     expect(html).toContain("h-7");
     expect(html).toContain("shrink-0");
-    expect(html).toContain("gap-2.5");
-    expect(html).toContain("px-1");
+    expect(html).toContain("gap-0.5");
+    expect(html).toContain("px-0.5");
     expect(html).toContain("text-[12px]");
     expect(html).toContain("text-foreground-subtle");
-    expect(html).toContain("@max-2xl/composer:gap-1.5");
-    expect(html).toContain("@max-2xl/composer:gap-[2.5px]");
-    expect(html).toContain("@max-xl/composer:gap-2");
+    expect(html).toContain("@max-2xl/composer:gap-0.5");
+    expect(html).toContain("@max-2xl/composer:gap-[3px]");
+    expect(html).toContain("@max-2xl/composer:px-[5px]");
+    expect(html).toContain("@max-xl/composer:gap-0.5");
+    expect(html).toContain("@max-xl/composer:size-7");
+    expect(html).toContain("@max-xl/composer:px-0");
     expect(html).toContain("@max-xl/composer:hidden");
+    expect(html).toContain("justify-center");
+    expect(html).toContain("rounded-lg");
+    expect(html).toContain("px-[7px]");
+    expect(html).toContain("transition-colors");
+    expect(html).toContain("outline-none");
+    expect(html).toContain("hover:bg-hover");
+    expect(html).toContain("focus-visible:bg-hover");
     expect(html).not.toContain("bg-surface");
     expect(html).not.toContain("rounded-[7px]");
     expect(html).not.toContain("border border-border");
-    expect(html.match(/h-\[11px\] w-px shrink-0 bg-border @max-xl\/composer:hidden/g)).toHaveLength(
-      2,
-    );
+    expect(
+      html.match(/mx-px h-\[11px\] w-px shrink-0 bg-border @max-xl\/composer:hidden/g),
+    ).toHaveLength(2);
     expect(html).toContain("text-foreground-subtlest");
     expect(html).toContain("group/metric");
     expect(html).toContain("group-hover/metric:text-foreground");
