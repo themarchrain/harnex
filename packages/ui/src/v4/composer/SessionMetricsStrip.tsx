@@ -96,7 +96,8 @@ export function buildSessionMetricItems({
 }
 
 function SessionMetricIcon({ metricKey }: { metricKey: SessionMetricKey }) {
-  const className = "size-[13px] shrink-0 @max-xl/composer:size-3.5";
+  const className =
+    "size-[13px] shrink-0 text-foreground-subtlest transition-colors group-hover/metric:text-foreground group-focus-visible/metric:text-foreground @max-xl/composer:size-3.5";
   if (metricKey === "speed") {
     return <Zap aria-hidden="true" className={className} />;
   }
@@ -113,7 +114,7 @@ export function SessionMetricsStripView({ items }: { items: readonly SessionMetr
   return (
     <div
       data-session-metrics-strip="true"
-      className="inline-flex h-[26px] shrink-0 items-center gap-[9px] whitespace-nowrap rounded-[7px] border border-border bg-surface px-[9px] text-[11.5px] text-foreground-subtle @max-2xl/composer:gap-[5px] @max-2xl/composer:px-[6px] @max-xl/composer:gap-[6px] @max-xl/composer:px-[7px]"
+      className="inline-flex h-7 shrink-0 items-center gap-2.5 whitespace-nowrap px-1 text-[12px] text-foreground-subtle @max-2xl/composer:gap-1.5 @max-xl/composer:gap-2"
     >
       {items.map((item, index) => (
         <Fragment key={item.key}>
@@ -129,10 +130,10 @@ export function SessionMetricsStripView({ items }: { items: readonly SessionMetr
               tabIndex={0}
               aria-label={item.tooltip}
               data-session-metric={item.key}
-              className="inline-flex shrink-0 items-center gap-1 outline-none @max-2xl/composer:gap-[2.5px]"
+              className="group/metric inline-flex shrink-0 items-center gap-1 outline-none @max-2xl/composer:gap-[2.5px]"
             >
               <SessionMetricIcon metricKey={item.key} />
-              <span className="font-medium tabular-nums text-foreground @max-xl/composer:hidden">
+              <span className="tabular-nums text-foreground-subtle transition-colors group-hover/metric:text-foreground group-focus-visible/metric:text-foreground @max-xl/composer:hidden">
                 {item.valueText}
                 {item.unitFull ? (
                   <span className="inline @max-2xl/composer:hidden">{item.unitFull}</span>

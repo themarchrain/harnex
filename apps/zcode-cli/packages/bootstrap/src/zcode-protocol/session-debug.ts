@@ -1,23 +1,32 @@
 import {
+  RewindScope,
+  SESSION_ENTRY_LATEST_TURN_METRICS,
   SessionEventType,
+  latestTurnMetricsEntryId,
+  parseRewindTriggeredPayload,
   type ModelNetworkStatusPayload,
   type SessionEvent,
+  type SessionId,
 } from "@zcode/contracts";
 import {
   SESSION_DEBUG_LIMITS,
   calculateOutputTps,
   sessionDebugParamsSchema,
+  sessionDebugRoundSchema,
   zcodeTaskNetworkDebugStatusFromPayload,
   type SessionDebugSnapshot,
 } from "@zcode/shared";
 import { requireSession, type ZCodeProtocolAgentServerContext } from "./server-types.js";
 
 type SessionRecord = { app: { sessionId: string } };
+type SessionDebugRound = SessionDebugSnapshot["rounds"][number];
 interface Observation {
   snapshot: SessionDebugSnapshot;
   seenEvents: Set<string>;
   completedRequests: Set<string>;
   hasUnknownCacheUsage: boolean;
+  coldRead: boolean;
+  metricsVersion: number;
 }
 // 旁路记录跟随 CLI record 回收，不挂到聊天投影、轮次事实或已提交输入队列上。
 const observations = new WeakMap<SessionRecord, Observation>();
@@ -27,6 +36,21 @@ const MAX_MESSAGE_LENGTH = 2048;
 
 function emptySnapshot(sessionId: string): SessionDebugSnapshot {
   return { sessionId, rounds: [], networkEntries: [], cache: null };
+}
+function ensureObservation(record: SessionRecord): Observation {
+  let observation = observations.get(record);
+  if (!observation) {
+    observation = {
+      snapshot: emptySnapshot(record.app.sessionId),
+      seenEvents: new Set(),
+      completedRequests: new Set(),
+      hasUnknownCacheUsage: false,
+      coldRead: false,
+      metricsVersion: 0,
+    };
+    observations.set(record, observation);
+  }
+  return observation;
 }
 function remember(keys: Set<string>, key: string): boolean {
   if (keys.has(key)) return false;
@@ -48,13 +72,76 @@ function boundedHeaders(headers: Record<string, string>): Record<string, string>
 function token(value: number | undefined): number | undefined {
   return value !== undefined && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
+function isNonNegativeFinite(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+function clearsSessionMetricsRounds(event: SessionEvent): boolean {
+  if (
+    event.type === SessionEventType.CompactBoundary ||
+    event.type === SessionEventType.SessionCompacted
+  ) {
+    return true;
+  }
+  if (event.type === SessionEventType.CompactCompleted) {
+    return (event.payload as { status?: string } | undefined)?.status === "completed";
+  }
+  if (event.type !== SessionEventType.RewindTriggered) return false;
+  try {
+    const payload = parseRewindTriggeredPayload(event.payload);
+    const committedConversation =
+      (payload.branchGeneration !== undefined && payload.branchCutAfterMessageId !== undefined) ||
+      payload.createdMessageId !== undefined;
+    return (
+      (payload.scope === RewindScope.Conversation || payload.scope === RewindScope.Both) &&
+      committedConversation
+    );
+  } catch {
+    return false;
+  }
+}
+function parseLatestTurnMetricsRound(data: unknown): SessionDebugRound | undefined {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return undefined;
+  const record = data as Record<string, unknown>;
+  if (typeof record.eventKey !== "string" || typeof record.requestId !== "string") return undefined;
+  const nullableMetric = (value: unknown): value is number | null =>
+    value === null || isNonNegativeFinite(value);
+  const { tokensPerSecond, timeToFirstContentMs, generationDurationMs, hitRate } = record;
+  if (
+    !isNonNegativeFinite(record.recordedAt) ||
+    !nullableMetric(tokensPerSecond) ||
+    !nullableMetric(timeToFirstContentMs) ||
+    !nullableMetric(generationDurationMs) ||
+    !nullableMetric(hitRate)
+  ) {
+    return undefined;
+  }
+  if (tokensPerSecond === null && timeToFirstContentMs === null && hitRate === null) {
+    return undefined;
+  }
+  const parsed = sessionDebugRoundSchema.safeParse({
+    eventKey: record.eventKey,
+    requestId: record.requestId,
+    requestIndex: 1,
+    recordedAt: record.recordedAt,
+    usage: {},
+    hitRate,
+    timeToFirstContentMs,
+    generationDurationMs,
+    tokensPerSecond,
+  });
+  return parsed.success ? parsed.data : undefined;
+}
 
 export function observeSessionDebug(record: SessionRecord, event: SessionEvent): void {
-  if (
-    event.type !== SessionEventType.ModelNetworkStatus ||
-    String(event.sessionId) !== record.app.sessionId
-  )
+  if (String(event.sessionId) !== record.app.sessionId) return;
+  if (clearsSessionMetricsRounds(event)) {
+    const observation = ensureObservation(record);
+    observation.snapshot.rounds = [];
+    observation.coldRead = true;
+    observation.metricsVersion += 1;
     return;
+  }
+  if (event.type !== SessionEventType.ModelNetworkStatus) return;
   const payload = event.payload as ModelNetworkStatusPayload;
   const mapped = zcodeTaskNetworkDebugStatusFromPayload({
     taskId: record.app.sessionId,
@@ -63,16 +150,7 @@ export function observeSessionDebug(record: SessionRecord, event: SessionEvent):
     payload: { ...payload, model: { providerId: payload.providerId, modelId: payload.modelId } },
   });
   if (!mapped) return;
-  let observation = observations.get(record);
-  if (!observation) {
-    observation = {
-      snapshot: emptySnapshot(record.app.sessionId),
-      seenEvents: new Set(),
-      completedRequests: new Set(),
-      hasUnknownCacheUsage: false,
-    };
-    observations.set(record, observation);
-  }
+  const observation = ensureObservation(record);
   if (!remember(observation.seenEvents, String(event.id))) return;
   const { type: _type, taskId: _taskId, eventId: _eventId, inputId: _inputId, ...entry } = mapped;
   const parsedAt = Date.parse(payload.timestamp);
@@ -152,10 +230,52 @@ export function readSessionDebug(record: SessionRecord): SessionDebugSnapshot {
   return observations.get(record)?.snapshot ?? emptySnapshot(record.app.sessionId);
 }
 
-export function querySessionDebug(
+async function readPersistedLatestTurnMetrics(
+  context: ZCodeProtocolAgentServerContext,
+  sessionId: string,
+): Promise<SessionDebugRound | undefined> {
+  const store = context.deps?.sessionStore;
+  if (!store?.sessionEntries) return undefined;
+  try {
+    const entries = await store.sessionEntries({
+      sessionID: sessionId as SessionId,
+      type: SESSION_ENTRY_LATEST_TURN_METRICS,
+    });
+    const entry = entries.find((candidate) => candidate.id === latestTurnMetricsEntryId(sessionId));
+    return parseLatestTurnMetricsRound(entry?.data);
+  } catch (error) {
+    context.logger?.warn("Failed to read latest turn metrics snapshot", {
+      errorMessage: error instanceof Error ? error.message : String(error),
+      event: "zcode_protocol.session_debug.latest_turn_metrics_read_failed",
+      sessionId,
+    });
+    return undefined;
+  }
+}
+
+export async function querySessionDebug(
   context: ZCodeProtocolAgentServerContext,
   rawParams: unknown,
-): SessionDebugSnapshot {
+): Promise<SessionDebugSnapshot> {
   const params = sessionDebugParamsSchema.parse(rawParams);
-  return readSessionDebug(requireSession(context, params.sessionId));
+  const record = requireSession(context, params.sessionId);
+  let observation = observations.get(record);
+  if (observation && (observation.coldRead || observation.snapshot.rounds.length > 0)) {
+    return observation.snapshot;
+  }
+  if (!observation) {
+    observation = ensureObservation(record);
+  }
+  observation.coldRead = true;
+  const metricsVersion = observation.metricsVersion;
+  const restored = await readPersistedLatestTurnMetrics(context, record.app.sessionId);
+  // 只接受冷读期间未被实时事件改写过的结果。
+  if (
+    restored &&
+    observation.metricsVersion === metricsVersion &&
+    observation.snapshot.rounds.length === 0
+  ) {
+    observation.snapshot = { ...observation.snapshot, rounds: [restored] };
+  }
+  return observation.snapshot;
 }

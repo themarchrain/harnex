@@ -24,6 +24,7 @@ import type { AgentRuntimeInternal } from "../internal.js";
 import { buildPersistedConversationInputIntent } from "./input-intent-persistence.js";
 import { recordToolUsageFromEvent } from "./usage-observability.js";
 import { syncContextUsageBreakdownSnapshot } from "./context-usage-snapshot.js";
+import { syncLatestTurnMetricsSnapshot } from "./latest-turn-metrics-snapshot.js";
 import { persistRuntimeModelSelection } from "./turn-model.js";
 import { writeDynamicWorkflowActivationEntryIfActivated } from "./dynamic-workflow-activation.js";
 import { writeSessionFeaturesEntryAfterFirstPersist } from "../session-features/contract.js";
@@ -271,6 +272,7 @@ async function persistDurableSessionEvent(
   if (!this.sessionStore) return;
 
   await syncContextUsageBreakdownSnapshot.call(this, event, traceContext);
+  await syncLatestTurnMetricsSnapshot.call(this, event, traceContext);
 
   if (event.type === SessionEventType.TurnComplete || event.type === SessionEventType.TurnError) {
     const payload = event.payload as { resultType?: string };

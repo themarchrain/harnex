@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { SessionEventType, type SessionEvent } from "@zcode/contracts";
+import {
+  SESSION_ENTRY_LATEST_TURN_METRICS,
+  SessionEventType,
+  createSessionEvent,
+  latestTurnMetricsEntryId,
+  type SessionEvent,
+} from "@zcode/contracts";
 import { sessionDebugSnapshotSchema } from "@zcode/shared";
 import {
   observeSessionDebug,
@@ -117,12 +123,14 @@ describe("session debug observation", () => {
     ).toBeUndefined();
   });
 
-  it("querying cannot resume a cold session or alter activity", () => {
+  it("querying cannot resume a cold session or alter activity", async () => {
     const target = { ...record(), updatedAt: 123 };
     const context = { sessions: new Map([["session-1", target]]), deps: {} };
-    expect(querySessionDebug(context as never, { sessionId: "session-1" }).rounds).toEqual([]);
+    expect((await querySessionDebug(context as never, { sessionId: "session-1" })).rounds).toEqual(
+      [],
+    );
     expect(target.updatedAt).toBe(123);
-    expect(() => querySessionDebug(context as never, { sessionId: "cold" })).toThrow(
+    await expect(querySessionDebug(context as never, { sessionId: "cold" })).rejects.toThrow(
       "Session is not active",
     );
     expect(context.sessions.size).toBe(1);
@@ -143,5 +151,172 @@ describe("session debug observation", () => {
     expect(readSessionDebug(target).networkEntries).toHaveLength(100);
     expect(readSessionDebug(target).cache?.hitRateRequestCount).toBe(250);
     expect(readSessionDebug(target).rounds[0]?.requestIndex).toBe(51);
+  });
+});
+
+function persistedMetricsEntry(data: unknown, sessionId = "session-1") {
+  return {
+    id: latestTurnMetricsEntryId(sessionId),
+    sessionID: sessionId,
+    type: SESSION_ENTRY_LATEST_TURN_METRICS,
+    time: { created: 1, updated: 1 },
+    data,
+  };
+}
+
+function coldContext(target: { app: { sessionId: string } }, data: unknown) {
+  const sessionEntries = vi.fn(async () => [persistedMetricsEntry(data)]);
+  const context = {
+    sessions: new Map([[target.app.sessionId, target]]),
+    deps: { sessionStore: { sessionEntries } },
+    logger: { warn: vi.fn() },
+  };
+  return { context, sessionEntries };
+}
+
+describe("session debug persisted metrics", () => {
+  it("cold restores a valid snapshot once and caches it across repeated queries", async () => {
+    const target = record();
+    const snapshot = {
+      eventKey: "evt-cold",
+      requestId: "req-cold",
+      recordedAt: 123_456,
+      tokensPerSecond: 68.4,
+      timeToFirstContentMs: 1180,
+      generationDurationMs: 8820,
+      hitRate: 0.423,
+    };
+    const { context, sessionEntries } = coldContext(target, snapshot);
+    const first = await querySessionDebug(context as never, { sessionId: "session-1" });
+    expect(sessionEntries).toHaveBeenCalledTimes(1);
+    expect(sessionEntries).toHaveBeenCalledWith({
+      sessionID: "session-1",
+      type: SESSION_ENTRY_LATEST_TURN_METRICS,
+    });
+    expect(sessionDebugSnapshotSchema.parse(first).rounds).toEqual([
+      {
+        eventKey: "evt-cold",
+        requestId: "req-cold",
+        requestIndex: 1,
+        recordedAt: 123_456,
+        usage: {},
+        hitRate: 0.423,
+        timeToFirstContentMs: 1180,
+        generationDurationMs: 8820,
+        tokensPerSecond: 68.4,
+      },
+    ]);
+    const second = await querySessionDebug(context as never, { sessionId: "session-1" });
+    expect(sessionEntries).toHaveBeenCalledTimes(1);
+    expect(second.rounds).toEqual(first.rounds);
+    expect(readSessionDebug(target).rounds).toEqual(first.rounds);
+  });
+
+  it("ignores tombstones and malformed snapshots without querying again", async () => {
+    for (const data of [
+      {
+        tokensPerSecond: null,
+        timeToFirstContentMs: null,
+        generationDurationMs: null,
+        hitRate: null,
+      },
+      { eventKey: "evt-only" },
+      {
+        eventKey: "evt-empty",
+        requestId: "req-empty",
+        recordedAt: 1,
+        tokensPerSecond: null,
+        timeToFirstContentMs: null,
+        generationDurationMs: null,
+        hitRate: null,
+      },
+    ]) {
+      const target = record();
+      const { context, sessionEntries } = coldContext(target, data);
+      expect(
+        (await querySessionDebug(context as never, { sessionId: "session-1" })).rounds,
+      ).toEqual([]);
+      expect(
+        (await querySessionDebug(context as never, { sessionId: "session-1" })).rounds,
+      ).toEqual([]);
+      expect(sessionEntries).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("clears live rounds on successful compact and committed conversation rewind", async () => {
+    const target = record();
+    observeSessionDebug(target, event(1));
+    expect(readSessionDebug(target).rounds).toHaveLength(1);
+
+    const compact = createSessionEvent(SessionEventType.CompactCompleted, "session-1" as never, {
+      operationId: "op-1",
+      messageId: "msg-1",
+      status: "completed",
+      trigger: "manual",
+    });
+    observeSessionDebug(target, compact);
+    expect(readSessionDebug(target).rounds).toEqual([]);
+
+    const snapshot = {
+      eventKey: "evt-stale",
+      requestId: "req-stale",
+      recordedAt: 123_456,
+      tokensPerSecond: 68.4,
+      timeToFirstContentMs: 1180,
+      generationDurationMs: 8820,
+      hitRate: 0.423,
+    };
+    const { context, sessionEntries } = coldContext(target, snapshot);
+    expect((await querySessionDebug(context as never, { sessionId: "session-1" })).rounds).toEqual(
+      [],
+    );
+    expect(sessionEntries).not.toHaveBeenCalled();
+
+    observeSessionDebug(target, event(2));
+    expect(readSessionDebug(target).rounds).toHaveLength(1);
+
+    const rewind = createSessionEvent(SessionEventType.RewindTriggered, "session-1" as never, {
+      rewindId: "rewind-1",
+      scope: "conversation",
+      strategy: "active_chain",
+      targetMessageId: "msg-1",
+      branchCutAfterMessageId: "msg-root",
+      branchGeneration: 1,
+    });
+    observeSessionDebug(target, rewind);
+    expect(readSessionDebug(target).rounds).toEqual([]);
+  });
+
+  it("preserves live rounds on workspace rewind and non-committed conversation rewind", () => {
+    const target = record();
+    observeSessionDebug(target, event(1));
+    observeSessionDebug(
+      target,
+      createSessionEvent(SessionEventType.RewindTriggered, "session-1" as never, {
+        rewindId: "rewind-workspace",
+        scope: "workspace",
+        strategy: "active_chain",
+        targetMessageId: "msg-1",
+      }),
+    );
+    observeSessionDebug(
+      target,
+      createSessionEvent(SessionEventType.RewindTriggered, "session-1" as never, {
+        rewindId: "rewind-uncommitted",
+        scope: "conversation",
+        strategy: "active_chain",
+        targetMessageId: "msg-1",
+      }),
+    );
+    observeSessionDebug(
+      target,
+      createSessionEvent(SessionEventType.CompactCompleted, "session-1" as never, {
+        operationId: "op-failed",
+        messageId: "msg-1",
+        status: "failed",
+        trigger: "auto",
+      }),
+    );
+    expect(readSessionDebug(target).rounds).toHaveLength(1);
   });
 });

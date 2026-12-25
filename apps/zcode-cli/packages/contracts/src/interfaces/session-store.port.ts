@@ -920,9 +920,14 @@ export const SESSION_ENTRY_SESSION_FEATURES = "runtime/session_features" as cons
 /** 主会话发出的 system 与它对应的模型；不含工具定义（docs/design/v2/loop/prompt-snapshot.md）。 */
 export const SESSION_ENTRY_PROMPT_SNAPSHOT = "runtime/prompt_snapshot" as const;
 export const SESSION_ENTRY_CONTEXT_USAGE_BREAKDOWN = "runtime/context_usage_breakdown" as const;
+export const SESSION_ENTRY_LATEST_TURN_METRICS = "runtime/latest_turn_metrics" as const;
 
 export function contextUsageBreakdownEntryId(sessionID: SessionId | string): string {
   return `context-usage-breakdown:${String(sessionID)}`;
+}
+
+export function latestTurnMetricsEntryId(sessionID: SessionId | string): string {
+  return `latest-turn-metrics:${String(sessionID)}`;
 }
 
 export const SESSION_ENTRY_TYPES = [
@@ -937,6 +942,7 @@ export const SESSION_ENTRY_TYPES = [
   SESSION_ENTRY_SESSION_FEATURES,
   SESSION_ENTRY_PROMPT_SNAPSHOT,
   SESSION_ENTRY_CONTEXT_USAGE_BREAKDOWN,
+  SESSION_ENTRY_LATEST_TURN_METRICS,
 ] as const;
 
 export type SessionEntryType = (typeof SESSION_ENTRY_TYPES)[number];

@@ -82,7 +82,7 @@ describe("session metrics strip", () => {
     expect(renderToStaticMarkup(<SessionMetricsStripView items={[]} />)).toBe("");
   });
 
-  it("renders pure icons with full tooltips and three-tier container compression", () => {
+  it("renders borderless flat metrics with subtle dividers and three-tier compression", () => {
     const items = buildSessionMetricItems({
       round: fullRound,
       locale: "zh-CN",
@@ -99,8 +99,27 @@ describe("session metrics strip", () => {
     expect(html).toContain("68.4");
     expect(html).toContain(" tok/s");
     expect(html).toContain("t/s");
-    expect(html).toContain("@max-2xl/composer:gap-[5px]");
+    expect(html).toContain("h-7");
+    expect(html).toContain("shrink-0");
+    expect(html).toContain("gap-2.5");
+    expect(html).toContain("px-1");
+    expect(html).toContain("text-[12px]");
+    expect(html).toContain("text-foreground-subtle");
+    expect(html).toContain("@max-2xl/composer:gap-1.5");
+    expect(html).toContain("@max-2xl/composer:gap-[2.5px]");
+    expect(html).toContain("@max-xl/composer:gap-2");
     expect(html).toContain("@max-xl/composer:hidden");
+    expect(html).not.toContain("bg-surface");
+    expect(html).not.toContain("rounded-[7px]");
+    expect(html).not.toContain("border border-border");
+    expect(html.match(/h-\[11px\] w-px shrink-0 bg-border @max-xl\/composer:hidden/g)).toHaveLength(
+      2,
+    );
+    expect(html).toContain("text-foreground-subtlest");
+    expect(html).toContain("group/metric");
+    expect(html).toContain("group-hover/metric:text-foreground");
+    expect(html).toContain("group-focus-visible/metric:text-foreground");
+    expect(html).toContain("tabular-nums");
     expect(html).toContain('data-session-metric="speed"');
     expect(html).toContain('data-session-metric="ttft"');
     expect(html).toContain('data-session-metric="cache"');

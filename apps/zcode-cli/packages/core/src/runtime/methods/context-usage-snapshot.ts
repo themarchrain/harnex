@@ -73,7 +73,7 @@ async function persistContextUsageBreakdownSnapshot(
   }
 }
 
-function shouldClearContextUsageSnapshot(event: SessionEvent): boolean {
+export function shouldClearContextUsageSnapshot(event: SessionEvent): boolean {
   if (
     event.type === SessionEventType.CompactBoundary ||
     event.type === SessionEventType.SessionCompacted

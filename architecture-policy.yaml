@@ -2116,6 +2116,7 @@ exceptions:
       - apps/zcode-cli/packages/bootstrap/src/zcode-protocol/session-debug.ts
       - apps/zcode-cli/packages/bootstrap/src/zcode-protocol/title-generation-preferences.ts
       - apps/zcode-cli/packages/core/src/runtime/methods/context-usage-snapshot.ts
+      - apps/zcode-cli/packages/core/src/runtime/methods/latest-turn-metrics-snapshot.ts
       - packages/ui/src/hooks/useSessionDebug.ts
       - packages/ui/src/v4/composer/SessionMetricsStrip.tsx
       - packages/ui/src/settings/SessionTitleSettings.tsx
