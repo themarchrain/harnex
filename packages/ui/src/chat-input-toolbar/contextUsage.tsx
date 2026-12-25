@@ -1107,10 +1107,7 @@ export function ChatContextUsage({
                     <div
                       key={row.kind}
                       data-context-usage-row={row.kind}
-                      className={cn(
-                        "flex items-center justify-between gap-3 text-ui-sm",
-                        row.kind !== "cacheHitRate" && "-mx-2 rounded-md bg-accent px-2 py-1",
-                      )}
+                      className="flex items-center justify-between gap-3 text-ui-sm"
                     >
                       <span className="text-foreground-subtle">
                         {intl.formatMessage({ id: row.labelId })}

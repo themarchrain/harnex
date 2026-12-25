@@ -49,6 +49,8 @@ function createTitleRuntime(
       modelSelection?: ModelSelection;
       timeoutMs?: number;
     };
+    mainSelection?: ModelSelection;
+    reasoningLevels?: readonly string[] | null;
     generateText: (
       request: Parameters<Parameters<typeof createTestModelFactory>[0]["generateText"]>[0],
       observation: TestModelExecutionObservation,
@@ -66,7 +68,7 @@ function createTitleRuntime(
     createSessionId(sessionId),
     {
       mode: "plan",
-      modelSelection: createTestModelSelection(MAIN_SELECTION),
+      modelSelection: createTestModelSelection(options.mainSelection ?? MAIN_SELECTION),
       titleGeneration: options.titleGeneration ?? { timeoutMs: 1_000 },
       workingDirectory: "/workspace",
     },
@@ -75,6 +77,9 @@ function createTitleRuntime(
       sessionStore: store,
       modelFactory: createTestModelFactory({
         generateText: options.generateText,
+        ...(options.reasoningLevels !== undefined
+          ? { reasoningLevels: options.reasoningLevels }
+          : {}),
       } as never),
     },
   );
@@ -630,5 +635,176 @@ describe("session title generation concurrency and retry policy", () => {
     );
     await waitFor(() => !runtime.hasResidencyBlockingWork());
     expect(internal.sessionTitleGenerationInFlight).toBe(false);
+  });
+});
+
+describe("session title model reasoning level", () => {
+  it("passes an explicit title model reasoning level and keeps the auxiliary output cap", async () => {
+    const titleRequests: Array<{
+      providerId: string;
+      reasoningLevel: string | undefined;
+      maxOutputTokens: number | undefined;
+    }> = [];
+    const { runtime, store } = createTitleRuntime("title-explicit-reasoning", {
+      titleGeneration: {
+        modelSelection: {
+          providerId: "title-provider",
+          modelId: "title-model",
+          options: { reasoningLevel: "high" },
+        },
+        timeoutMs: 1_000,
+      },
+      reasoningLevels: ["low", "medium", "high"],
+      generateText: async (_request, observation) => {
+        if (isTitleGeneration(observation)) {
+          titleRequests.push({
+            providerId: String(observation.model.providerId),
+            reasoningLevel: observation.model.options.reasoningLevel,
+            maxOutputTokens: observation.model.options.maxOutputTokens,
+          });
+          return {
+            finishReason: "stop",
+            text: '{"title":"Explicit reasoning title"}',
+            usage: { inputTokens: 3, outputTokens: 2, totalTokens: 5 },
+          };
+        }
+        return {
+          finishReason: "stop",
+          text: "main done",
+          usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+        };
+      },
+    });
+
+    await runtime.executeTurn("explain how the explicit title reasoning level reaches the model");
+    await waitFor(
+      async () => (await store.getSession(runtime.sessionId))?.title === "Explicit reasoning title",
+    );
+    expect(titleRequests).toEqual([
+      {
+        providerId: "title-provider",
+        reasoningLevel: "high",
+        maxOutputTokens: 5_000,
+      },
+    ]);
+  });
+
+  it.each([
+    ["absent", undefined],
+    ["unsupported", "ultra"],
+  ])(
+    "uses the lowest supported reasoning level when the explicit option is %s",
+    async (label, reasoningLevel) => {
+      const titleRequests: Array<string | undefined> = [];
+      const { runtime, store } = createTitleRuntime(`title-lowest-reasoning-${label}`, {
+        titleGeneration: {
+          modelSelection: {
+            providerId: "title-provider",
+            modelId: "title-model",
+            ...(reasoningLevel ? { options: { reasoningLevel } } : {}),
+          },
+          timeoutMs: 1_000,
+        },
+        reasoningLevels: ["minimal", "low", "high"],
+        generateText: async (_request, observation) => {
+          if (isTitleGeneration(observation)) {
+            titleRequests.push(observation.model.options.reasoningLevel);
+            return {
+              finishReason: "stop",
+              text: '{"title":"Lowest reasoning title"}',
+              usage: { inputTokens: 3, outputTokens: 2, totalTokens: 5 },
+            };
+          }
+          return {
+            finishReason: "stop",
+            text: "main done",
+            usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+          };
+        },
+      });
+
+      await runtime.executeTurn("explain how the lowest title reasoning level is selected");
+      await waitFor(
+        async () => (await store.getSession(runtime.sessionId))?.title === "Lowest reasoning title",
+      );
+      expect(titleRequests).toEqual(["minimal"]);
+    },
+  );
+
+  it("uses the lowest reasoning level when following the session model", async () => {
+    const titleRequests: Array<string | undefined> = [];
+    const { runtime, store } = createTitleRuntime("title-follow-lowest-reasoning", {
+      mainSelection: createTestModelSelection(MAIN_SELECTION, { reasoningLevel: "high" }),
+      titleGeneration: { timeoutMs: 1_000 },
+      reasoningLevels: ["low", "high"],
+      generateText: async (_request, observation) => {
+        if (isTitleGeneration(observation)) {
+          titleRequests.push(observation.model.options.reasoningLevel);
+          return {
+            finishReason: "stop",
+            text: '{"title":"Follow session title"}',
+            usage: { inputTokens: 3, outputTokens: 2, totalTokens: 5 },
+          };
+        }
+        return {
+          finishReason: "stop",
+          text: "main done",
+          usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+        };
+      },
+    });
+
+    await runtime.executeTurn("explain how following the session model picks the lowest level");
+    await waitFor(
+      async () => (await store.getSession(runtime.sessionId))?.title === "Follow session title",
+    );
+    expect(titleRequests).toEqual(["low"]);
+  });
+
+  it("uses the lowest reasoning level when falling back to the session main model", async () => {
+    const titleRequests: Array<{ providerId: string; reasoningLevel: string | undefined }> = [];
+    const { runtime, store } = createTitleRuntime("title-fallback-lowest-reasoning", {
+      mainSelection: createTestModelSelection(MAIN_SELECTION, { reasoningLevel: "high" }),
+      titleGeneration: {
+        modelSelection: {
+          providerId: "title-provider",
+          modelId: "title-model",
+          options: { reasoningLevel: "high" },
+        },
+        timeoutMs: 1_000,
+      },
+      reasoningLevels: ["low", "high"],
+      generateText: async (_request, observation) => {
+        if (isTitleGeneration(observation)) {
+          const providerId = String(observation.model.providerId);
+          titleRequests.push({
+            providerId,
+            reasoningLevel: observation.model.options.reasoningLevel,
+          });
+          if (providerId === "title-provider") {
+            throw Object.assign(new Error("title model missing"), { code: "model_not_found" });
+          }
+          return {
+            finishReason: "stop",
+            text: '{"title":"Fallback lowest title"}',
+            usage: { inputTokens: 3, outputTokens: 2, totalTokens: 5 },
+          };
+        }
+        return {
+          finishReason: "stop",
+          text: "main done",
+          usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+        };
+      },
+    });
+
+    await runtime.executeTurn("explain how fallback title generation picks the lowest level");
+    await waitFor(
+      async () => (await store.getSession(runtime.sessionId))?.title === "Fallback lowest title",
+    );
+    expect(titleRequests).toEqual([
+      { providerId: "title-provider", reasoningLevel: "high" },
+      { providerId: "main-provider", reasoningLevel: "low" },
+    ]);
   });
 });

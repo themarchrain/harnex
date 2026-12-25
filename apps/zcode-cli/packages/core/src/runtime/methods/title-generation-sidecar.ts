@@ -32,6 +32,8 @@ export interface TitleModelContext {
   selection: ModelSelection | undefined;
   fallbackSelection?: ModelSelection;
   requestDependencies?: ModelRequestDependencies;
+  /** 只有用户显式配置的标题模型才沿用 Selection 里的思考档位，跟随会话与降级走辅助调用最低档。 */
+  usesExplicitSelection?: boolean;
   release(): void;
 }
 
@@ -64,6 +66,7 @@ export function retainTitleModelContext(
   return {
     selection: selection && cloneModelSelection(selection),
     ...(fallbackSelection ? { fallbackSelection } : {}),
+    ...(explicitSelection ? { usesExplicitSelection: true } : {}),
     release() {},
   };
 }
@@ -200,6 +203,7 @@ async function generateTitleCandidateImpl(
           input,
           options,
           primarySelection,
+          context.usesExplicitSelection === true,
           context.requestDependencies,
           attemptSignal,
         );
@@ -233,6 +237,7 @@ async function generateTitleCandidateImpl(
           input,
           options,
           fallbackSelection,
+          false,
           undefined,
           fallbackSignal,
         );
@@ -257,6 +262,7 @@ async function generateTitleCandidateForSelection(
     traceContext: TraceContext;
   },
   requestedModelSelection: ModelSelection,
+  useExplicitReasoningLevel: boolean,
   requestDependencies: ModelRequestDependencies | undefined,
   titleAbortSignal: AbortSignal,
 ): Promise<{ modelSelection: ModelSelection; title: string; traceContext: TraceContext } | null> {
@@ -266,7 +272,15 @@ async function generateTitleCandidateForSelection(
     // 外层统一控制标题总尝试次数，适配层每轮只允许一次物理请求，避免重试预算相乘。
     retryBudget: ModelRetryBudget.SingleAttempt,
   });
-  const model = baseModel.bind(auxiliaryModelOptions(baseModel));
+  const auxiliaryOptions = auxiliaryModelOptions(baseModel);
+  const requestedReasoningLevel = requestedModelSelection.options?.reasoningLevel;
+  const reasoningLevel =
+    useExplicitReasoningLevel &&
+    requestedReasoningLevel !== undefined &&
+    baseModel.optionSpecs.reasoningLevel.values.includes(requestedReasoningLevel)
+      ? requestedReasoningLevel
+      : auxiliaryOptions.reasoningLevel;
+  const model = baseModel.bind({ ...auxiliaryOptions, reasoningLevel });
   const modelSelection = cloneModelSelection(requestedModelSelection);
   const modelTraceContext = createChildTraceContext(options.traceContext, {
     attributes: {

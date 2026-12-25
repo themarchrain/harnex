@@ -6,6 +6,9 @@ import {
   isUuidLikeProviderId,
   resolveSessionTitleModelSelectionPatch,
   resolveSessionTitleModelTriggerLabel,
+  resolveSessionTitleReasoningLevelPatch,
+  resolveSessionTitleReasoningLevels,
+  resolveSessionTitleThoughtLevelState,
   SESSION_TITLE_FOLLOW_MODEL_VALUE,
 } from "@/settings/SessionTitleSettings.js";
 
@@ -21,7 +24,10 @@ const view = {
       models: [
         {
           modelId: "custom-model",
-          config: { properties: { inputFormat: { supportsImage: false } } },
+          config: {
+            properties: { inputFormat: { supportsImage: false } },
+            optionSpecs: { reasoningLevel: { values: ["low", "medium", "high"] } },
+          },
         },
       ],
     },
@@ -32,7 +38,24 @@ const view = {
       models: [
         {
           modelId: "team-model",
-          config: { properties: { inputFormat: { supportsImage: false } } },
+          config: {
+            properties: { inputFormat: { supportsImage: false } },
+            optionSpecs: { reasoningLevel: { values: ["low"] } },
+          },
+        },
+      ],
+    },
+    {
+      providerId: "plain-provider",
+      providerName: "Plain Provider",
+      config: { api: { type: "openai-compatible" } },
+      models: [
+        {
+          modelId: "plain-model",
+          config: {
+            properties: { inputFormat: { supportsImage: false } },
+            optionSpecs: { reasoningLevel: { values: [] } },
+          },
         },
       ],
     },
@@ -49,10 +72,15 @@ describe("session title settings model picker", () => {
 
   it("lists all configured models and hides UUID-like provider labels", () => {
     const groups = buildSessionTitleModelSelectGroups(view, "自定义供应商");
-    expect(groups.map((group) => group.label)).toEqual(["Custom Provider", "自定义供应商"]);
+    expect(groups.map((group) => group.label)).toEqual([
+      "Custom Provider",
+      "自定义供应商",
+      "Plain Provider",
+    ]);
     expect(groups.flatMap((group) => group.items.map((item) => item.name))).toEqual([
       "custom-model",
       "team-model",
+      "plain-model",
     ]);
     expect(
       groups.flatMap((group) => group.items).every((item) => !item.value.includes("team-model/")),
@@ -95,5 +123,133 @@ describe("session title settings model picker", () => {
       },
     });
     expect(resolveSessionTitleModelSelectionPatch("custom:custom-provider")).toBeNull();
+  });
+});
+
+describe("session title settings reasoning level", () => {
+  const modelGroups = buildSessionTitleModelSelectGroups(view, "自定义供应商");
+
+  it("selects the lowest reasoning level and echoes it when choosing a concrete model", () => {
+    const patch = resolveSessionTitleModelSelectionPatch(
+      "custom:custom-provider:custom-model",
+      view,
+    );
+    expect(patch).toEqual({
+      sessionTitleGenerationModelSelection: {
+        providerId: "custom-provider",
+        modelId: "custom-model",
+        options: { reasoningLevel: "low" },
+      },
+    });
+    const selection = patch!.sessionTitleGenerationModelSelection;
+    const state = resolveSessionTitleThoughtLevelState({
+      selection,
+      modelGroups,
+      modelSelectionView: view,
+      modelCatalogStatus: "ready",
+    });
+    expect(state.kind).toBe("supported");
+    if (state.kind !== "supported") throw new Error("expected supported state");
+    expect(state.option.currentValue).toBe("low");
+    expect(state.option.options?.map((option) => option.value)).toEqual(["low", "medium", "high"]);
+
+    const legacyState = resolveSessionTitleThoughtLevelState({
+      selection: { providerId: "custom-provider", modelId: "custom-model" },
+      modelGroups,
+      modelSelectionView: view,
+      modelCatalogStatus: "ready",
+    });
+    expect(legacyState.kind).toBe("supported");
+    if (legacyState.kind === "supported") {
+      expect(legacyState.option.currentValue).toBe("low");
+    }
+  });
+
+  it("persists a manually changed reasoning level and reflects it back", () => {
+    const patch = resolveSessionTitleReasoningLevelPatch(
+      {
+        providerId: "custom-provider",
+        modelId: "custom-model",
+        options: { reasoningLevel: "low" },
+      },
+      "high",
+    );
+    expect(patch).toEqual({
+      sessionTitleGenerationModelSelection: {
+        providerId: "custom-provider",
+        modelId: "custom-model",
+        options: { reasoningLevel: "high" },
+      },
+    });
+    const state = resolveSessionTitleThoughtLevelState({
+      selection: patch!.sessionTitleGenerationModelSelection,
+      modelGroups,
+      modelSelectionView: view,
+      modelCatalogStatus: "ready",
+    });
+    expect(state.kind).toBe("supported");
+    if (state.kind === "supported") {
+      expect(state.option.currentValue).toBe("high");
+    }
+    expect(resolveSessionTitleReasoningLevelPatch(null, "high")).toBeNull();
+    expect(
+      resolveSessionTitleReasoningLevelPatch(patch!.sessionTitleGenerationModelSelection, " "),
+    ).toBeNull();
+  });
+
+  it("clears the model selection and hides reasoning when switching back to follow session", () => {
+    const patch = resolveSessionTitleModelSelectionPatch(SESSION_TITLE_FOLLOW_MODEL_VALUE, view);
+    expect(patch).toEqual({ sessionTitleGenerationModelSelection: null });
+    const state = resolveSessionTitleThoughtLevelState({
+      selection: null,
+      modelGroups,
+      modelSelectionView: view,
+      modelCatalogStatus: "ready",
+    });
+    expect(state).toEqual({ kind: "not-applicable" });
+  });
+
+  it("handles single-level and no-reasoning models", () => {
+    expect(resolveSessionTitleReasoningLevels(view, "plain-provider", "plain-model")).toEqual([]);
+    const singlePatch = resolveSessionTitleModelSelectionPatch(
+      `custom:${uuidProviderId}:team-model`,
+      view,
+    );
+    expect(singlePatch).toEqual({
+      sessionTitleGenerationModelSelection: {
+        providerId: uuidProviderId,
+        modelId: "team-model",
+        options: { reasoningLevel: "low" },
+      },
+    });
+    const singleState = resolveSessionTitleThoughtLevelState({
+      selection: singlePatch!.sessionTitleGenerationModelSelection,
+      modelGroups,
+      modelSelectionView: view,
+      modelCatalogStatus: "ready",
+    });
+    expect(singleState.kind).toBe("supported");
+    if (singleState.kind === "supported") {
+      expect(singleState.option.currentValue).toBe("low");
+      expect(singleState.option.options?.map((option) => option.value)).toEqual(["low"]);
+    }
+
+    const plainPatch = resolveSessionTitleModelSelectionPatch(
+      "custom:plain-provider:plain-model",
+      view,
+    );
+    expect(plainPatch).toEqual({
+      sessionTitleGenerationModelSelection: {
+        providerId: "plain-provider",
+        modelId: "plain-model",
+      },
+    });
+    const plainState = resolveSessionTitleThoughtLevelState({
+      selection: plainPatch!.sessionTitleGenerationModelSelection,
+      modelGroups,
+      modelSelectionView: view,
+      modelCatalogStatus: "ready",
+    });
+    expect(plainState).toEqual({ kind: "unsupported" });
   });
 });
