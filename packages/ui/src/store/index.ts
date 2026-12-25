@@ -22,7 +22,26 @@ import {
   type CodingPlanQuotaResetAutoPlayReservationAttempt,
   type CodingPlanQuotaResetAutoPlayedSlot,
 } from "@/store/codingPlanQuotaResetState.js";
-import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/lib/codePreviewSettings.js";
+import {
+  CODE_PREVIEW_SETTINGS_STORAGE_KEY,
+  applyCodePreviewFontSettings,
+  loadCodePreviewSettings,
+  normalizeCodePreviewSettings,
+} from "@/lib/codePreviewSettings.js";
+import {
+  applyAppearancePreferences,
+  loadAppearancePreferences,
+  normalizeAppearancePreferences,
+  writeAppearancePreferences,
+  type AppearancePreferences,
+} from "@/lib/appearancePreferences.js";
+import {
+  applyConversationWidthPreference,
+  loadConversationWidthPreference,
+  normalizeConversationWidthPreference,
+  writeConversationWidthPreference,
+  type ConversationWidthPreference,
+} from "@/lib/conversationWidth.js";
 import { readSafeLocalStorage, writeSafeLocalStorage } from "@/lib/browserEnvironment.js";
 import {
   applyUiFontSizePx,
@@ -67,7 +86,6 @@ export interface LoginEntryAttempt {
   status: LoginEntryAttemptStatus;
 }
 
-const CODE_PREVIEW_SETTINGS_KEY = "zcode-code-preview-settings";
 const FONT_SMOOTHING_STORAGE_KEY = "zcode-macos-font-smoothing";
 
 function applyFontSmoothing(enabled: boolean): void {
@@ -98,27 +116,6 @@ function loadFileManagerNavigationPreferences(): Record<string, boolean> {
   }
 }
 
-function loadCodePreviewSettings(): CodePreviewSettings {
-  try {
-    const raw = readSafeLocalStorage(CODE_PREVIEW_SETTINGS_KEY);
-    if (!raw) {
-      return DEFAULT_CODE_PREVIEW_SETTINGS;
-    }
-
-    const parsed = JSON.parse(raw) as Partial<CodePreviewSettings>;
-    return {
-      ...DEFAULT_CODE_PREVIEW_SETTINGS,
-      ...parsed,
-      fontSizePx:
-        typeof parsed.fontSizePx === "number"
-          ? Math.min(20, Math.max(12, Math.round(parsed.fontSizePx)))
-          : DEFAULT_CODE_PREVIEW_SETTINGS.fontSizePx,
-    };
-  } catch {
-    return DEFAULT_CODE_PREVIEW_SETTINGS;
-  }
-}
-
 function loadPerformanceMode(): boolean {
   return readSafeLocalStorage(PERFORMANCE_MODE_STORAGE_KEY) === "true";
 }
@@ -135,6 +132,16 @@ export interface ZCodeState {
   /** 当前主题 */
   theme: Theme;
   setTheme: (theme: Theme) => void;
+
+  /** 主题预设、三色覆盖与三层字体偏好 */
+  appearancePreferences: AppearancePreferences;
+  setAppearancePreferences: (
+    next: AppearancePreferences | ((current: AppearancePreferences) => AppearancePreferences),
+  ) => void;
+
+  /** 对话阅读宽度偏好 */
+  conversationWidth: ConversationWidthPreference;
+  setConversationWidth: (preference: ConversationWidthPreference) => void;
 
   /** 当前语言 */
   locale: string;
@@ -259,6 +266,9 @@ const BROADCAST_FIELDS = new Set([
   "interfaceMode",
   "notificationEnabled",
   "hideProjectDeviceNames",
+  "appearancePreferences",
+  "conversationWidth",
+  "codePreviewSettings",
 ]);
 
 type BroadcastField =
@@ -268,6 +278,9 @@ type BroadcastField =
   | "fontSmoothingEnabled"
   | "interfaceMode"
   | "hideProjectDeviceNames"
+  | "appearancePreferences"
+  | "conversationWidth"
+  | "codePreviewSettings"
   // 任务通知开关跨窗口同步：角标是应用级表面，A 窗口关通知而 B 窗口仍上报未读时，
   // 主进程 max 聚合会让任务栏/托盘继续亮，设置与提醒状态错位。
   | "notificationEnabled";
@@ -321,6 +334,26 @@ export function createZCodeStore(
       set({ theme: normalizedTheme });
     },
 
+    appearancePreferences: loadAppearancePreferences(),
+    setAppearancePreferences: (next) =>
+      set((state) => {
+        const resolved = normalizeAppearancePreferences(
+          typeof next === "function" ? next(state.appearancePreferences) : next,
+        );
+        writeAppearancePreferences(resolved);
+        applyAppearancePreferences(resolved);
+        return { appearancePreferences: resolved };
+      }),
+
+    conversationWidth: loadConversationWidthPreference(),
+    setConversationWidth: (preference) =>
+      set(() => {
+        const normalized = normalizeConversationWidthPreference(preference);
+        writeConversationWidthPreference(normalized);
+        applyConversationWidthPreference(normalized);
+        return { conversationWidth: normalized };
+      }),
+
     locale: readSafeLocalStorage("zcode-locale") || "zh-CN",
     setLocale: (locale: string) => {
       writeSafeLocalStorage("zcode-locale", locale);
@@ -330,15 +363,9 @@ export function createZCodeStore(
     codePreviewSettings: loadCodePreviewSettings(),
     setCodePreviewSettings: (patch: Partial<CodePreviewSettings>) =>
       set((state) => {
-        const next = {
-          ...state.codePreviewSettings,
-          ...patch,
-          fontSizePx:
-            typeof patch.fontSizePx === "number"
-              ? Math.min(20, Math.max(12, Math.round(patch.fontSizePx)))
-              : state.codePreviewSettings.fontSizePx,
-        };
-        writeSafeLocalStorage(CODE_PREVIEW_SETTINGS_KEY, JSON.stringify(next));
+        const next = normalizeCodePreviewSettings({ ...state.codePreviewSettings, ...patch });
+        writeSafeLocalStorage(CODE_PREVIEW_SETTINGS_STORAGE_KEY, JSON.stringify(next));
+        applyCodePreviewFontSettings(next);
         return { codePreviewSettings: next };
       }),
 
@@ -571,6 +598,20 @@ export function createZCodeStore(
         state.setFontSmoothingEnabled(msg.payload);
       } else if (field === "uiFontSizePx" && typeof msg.payload === "number") {
         state.setUiFontSizePx(msg.payload);
+      } else if (
+        field === "appearancePreferences" &&
+        msg.payload &&
+        typeof msg.payload === "object"
+      ) {
+        state.setAppearancePreferences(msg.payload as AppearancePreferences);
+      } else if (field === "conversationWidth" && msg.payload && typeof msg.payload === "object") {
+        state.setConversationWidth(msg.payload as ConversationWidthPreference);
+      } else if (
+        field === "codePreviewSettings" &&
+        msg.payload &&
+        typeof msg.payload === "object"
+      ) {
+        state.setCodePreviewSettings(msg.payload as Partial<CodePreviewSettings>);
       } else if (field === "notificationEnabled" && typeof msg.payload === "boolean") {
         state.setNotificationEnabled(msg.payload);
       } else if (field === "hideProjectDeviceNames" && typeof msg.payload === "boolean") {
@@ -583,6 +624,9 @@ export function createZCodeStore(
 
   syncSystemThemeListener(useStore.getState().theme);
   applyTheme(useStore.getState().theme);
+  applyAppearancePreferences(useStore.getState().appearancePreferences);
+  applyConversationWidthPreference(useStore.getState().conversationWidth);
+  applyCodePreviewFontSettings(useStore.getState().codePreviewSettings);
   applyUiFontSizePx(useStore.getState().uiFontSizePx);
   applyFontSmoothing(useStore.getState().fontSmoothingEnabled);
   document.documentElement.classList.toggle(

@@ -4057,9 +4057,86 @@ const enUS: Record<string, string> = {
   "settings.shortcuts.command.resetZoom": "Reset Zoom",
   "settings.appearance.interfaceTitle": "Interface Setting",
   "settings.appearance.interfaceDescription": "Choose the app theme and interface text size.",
-  "settings.appearance.codeTitle": "Code settings",
+  "settings.appearance.themeTitle": "Interface & theme",
+  "settings.appearance.themeDescription":
+    "Configure light and dark modes, built-in interface themes, and accent, background, and foreground overrides. Interface colors do not affect code syntax highlighting.",
+  "settings.appearance.colorMode": "Color mode",
+  "settings.appearance.colorModeDescription":
+    "Choose light, dark, or follow the system appearance automatically.",
+  "settings.separateModePresets": "Choose separate presets for light and dark",
+  "settings.separateModePresetsDescription":
+    "Mix different themes for light and dark modes, such as Notion by day and VSCode Plus at night.",
+  "settings.themePreset": "Interface theme",
+  "settings.themePresetDescription":
+    "Pick a theme to apply its matching light and dark variants automatically.",
+  "settings.lightThemePreset": "Light interface theme",
+  "settings.darkThemePreset": "Dark interface theme",
+  "settings.themePreset.harnex": "Harnex Default",
+  "settings.themePreset.chatgpt": "ChatGPT",
+  "settings.themePreset.vscode-plus": "VSCode Plus",
+  "settings.themePreset.notion": "Notion",
+  "settings.themePreset.absolutely": "Absolutely",
+  "settings.modePill.light": "Applies in Light mode",
+  "settings.modePill.dark": "Applies in Dark mode",
+  "settings.modePill.currentLight": "Current: Light mode",
+  "settings.modePill.currentDark": "Current: Dark mode",
+  "settings.accentColor": "Accent color",
+  "settings.accentColorDescription":
+    "Drives selected controls, switches, sliders, links, and context progress bars. Harnex keeps black and white primary buttons until the accent is changed.",
+  "settings.backgroundColor": "Background color",
+  "settings.backgroundColorDescription":
+    "Sets the main content background. Sidebar, cards, and borders derive automatically for light and dark modes.",
+  "settings.foregroundColor": "Foreground color",
+  "settings.foregroundColorDescription":
+    "Sets primary text color. Secondary and muted text fade proportionally.",
+  "settings.resetPresetColors": "Restore preset colors",
+  "settings.appearance.fontsTitle": "Typography & conversation width",
+  "settings.appearance.fontsDescription":
+    "Configure interface and conversation fonts independently without affecting code blocks. Conversation width applies to the main chat, new draft page, and side chat.",
+  "settings.uiFontFamily": "Interface font (menus and controls)",
+  "settings.uiFontFamilyDescription":
+    "Choose from curated cross-platform fonts, installed fonts (Electron), or enter a font name manually.",
+  "settings.uiFontWeight": "Interface font weight",
+  "settings.uiFontWeightDescription":
+    "Adjust the base weight tier for menus, labels, and control text.",
+  "settings.uiFontWeight.300": "Light · 300",
+  "settings.uiFontWeight.400": "Regular · 400",
+  "settings.uiFontWeight.500": "Medium · 500",
+  "settings.contentFontFamily": "Conversation font",
+  "settings.contentFontFamilyDescription":
+    "Set a dedicated reading font for chat messages. Follows the interface font by default.",
+  "settings.contentFontSize": "Conversation font size",
+  "settings.contentFontSizeDescription":
+    "Adjust chat body text size (12–20 px). Follows the interface font size by default.",
+  "settings.conversationWidthPct": "Conversation reading width ratio",
+  "settings.conversationWidthPctDescription":
+    "Center content by a percentage of the current panel width (default 100%, cap 840px). Applies to new drafts and side chats.",
+  "settings.conversationWidthReset": "Reset to default",
+  "settings.conversationWidthBounds": "Reading width min and max",
+  "settings.conversationWidthBoundsDescription":
+    "Defaults to 480–840 px (minimum 320 px). Narrow windows expand to fill and keep the two-stage sidebar auto-collapse.",
+  "settings.conversationWidthMin": "Min",
+  "settings.conversationWidthMax": "Max",
+  "settings.conversationWidthMinAria": "Reading width minimum",
+  "settings.conversationWidthMaxAria": "Reading width maximum",
+  "settings.font.family.system": "System default",
+  "settings.font.family.same": "Follow interface font",
+  "settings.font.family.inter": "Inter",
+  "settings.font.family.msYahei": "Microsoft YaHei / PingFang",
+  "settings.font.family.serif": "Serif reading",
+  "settings.font.family.curated": "Recommended",
+  "settings.font.family.curatedMono": "Monospace picks",
+  "settings.font.family.local": "Installed on this device",
+  "settings.font.family.custom": "Custom input…",
+  "settings.font.family.systemMono": "System monospace",
+  "settings.font.family.customPlaceholder": "Enter a font name, e.g. PingFang SC",
+  "settings.font.family.customMonoPlaceholder": "Enter a monospace font name",
+  "settings.appearance.codeTitle": "Code display & preview",
   "settings.appearance.codeDescription":
-    "Choose code themes, font size, and display options independently from the interface font size.",
+    "Control colors and fonts for reply code blocks, inline code, and sidebar code/diff files independently from interface themes.",
+  "settings.codeFontFamily": "Code font",
+  "settings.codeFontFamilyDescription":
+    "Applies to reply code blocks, inline code, and sidebar file/diff viewers while keeping the CJK sans-serif fallback.",
   "settings.fontSmoothing": "Font smoothing",
   "settings.fontSmoothingDescription":
     "Use grayscale smoothing. Text may look thinner; results vary by display.",

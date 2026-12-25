@@ -7059,7 +7059,7 @@ export function SessionPane({
               {/* 错误面板替换了时间线和它的底部区域；原因横幅要跟过来，否则重连失败时说明就没了。
                   仍放在窗格底部：顶部右侧是浮动的状态胶囊，会盖住横幅的关闭按钮。 */}
               {runtimeExitBanner ? (
-                <div className="mx-auto w-full max-w-2xl shrink-0 px-4">{runtimeExitBanner}</div>
+                <div className="harnex-conversation-width mx-auto shrink-0 px-4">{runtimeExitBanner}</div>
               ) : null}
             </>
           ) : (

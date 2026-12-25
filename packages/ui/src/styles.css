@@ -96,11 +96,66 @@ body,
   --color-remote-continuity-panel-surface: #2c2d30;
   --color-remote-continuity-panel-foreground: #f8f8f8;
   --color-remote-continuity-panel-subtle: #a7a7ad;
+  --harnex-chat-width-pct: 100%;
+  --harnex-chat-min-width: 480px;
+  --harnex-chat-max-width: 840px;
+  --harnex-chat-content-width: min(
+    100%,
+    clamp(
+      var(--harnex-chat-min-width, 480px),
+      var(--harnex-chat-width-pct, 100%),
+      var(--harnex-chat-max-width, 840px)
+    )
+  );
+  --harnex-ui-font-weight: 400;
+  --harnex-code-viewer-bg: var(--color-background);
+  --harnex-code-block-bg: var(--color-card);
 }
 
 body {
   margin: 0;
   overflow: hidden;
+  font-family: var(--font-sans);
+  font-weight: var(--harnex-ui-font-weight, 400);
+}
+
+.harnex-conversation-width {
+  width: var(--harnex-chat-content-width);
+  max-width: 100%;
+  min-width: 0;
+  margin-inline: auto;
+}
+
+.harnex-content-font {
+  font-family: var(--harnex-content-font-family, var(--font-sans));
+  font-size: var(--harnex-content-font-size, var(--ui-font-size));
+  font-weight: 400;
+}
+
+.harnex-content-font :is(pre, code, kbd, samp) {
+  font-family: var(--font-mono);
+}
+
+.harnex-content-font :not(pre) > code,
+.harnex-inline-code {
+  font-size: var(--harnex-code-font-size, calc(var(--ui-font-size) - 2px));
+}
+
+.harnex-content-font [data-harnex-code-block="true"] {
+  font-family: var(--font-sans);
+  font-size: var(--ui-font-size);
+}
+
+.harnex-code-block-surface {
+  background-color: var(--harnex-code-block-bg, var(--color-card));
+}
+
+.harnex-markdown-link {
+  color: var(--harnex-link-color, var(--color-icon-blue));
+}
+
+.harnex-accent-range {
+  accent-color: var(--color-primary);
 }
 
 /* 本机 macOS 专属偏好：关闭时不覆盖系统默认，Web/远控不继承桌面渲染策略。 */
@@ -228,10 +283,33 @@ body {
     U+2E80-2FDF, U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF;
 }
 
+:root {
+  --font-sans: var(
+    --harnex-ui-font-family,
+    ui-sans-serif,
+    system-ui,
+    sans-serif,
+    "Apple Color Emoji",
+    "Segoe UI Emoji",
+    "Segoe UI Symbol",
+    "Noto Color Emoji"
+  );
+  --default-font-family: var(--font-sans);
+}
+
 :root:lang(ja) {
-  --font-sans:
-    "ZCode Han JP", "ZCode Han SC", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji",
-    "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --font-sans: var(
+    --harnex-ui-font-family,
+    "ZCode Han JP",
+    "ZCode Han SC",
+    ui-sans-serif,
+    system-ui,
+    sans-serif,
+    "Apple Color Emoji",
+    "Segoe UI Emoji",
+    "Segoe UI Symbol",
+    "Noto Color Emoji"
+  );
   --default-font-family: var(--font-sans);
 }
 
@@ -636,6 +714,8 @@ body {
 }
 
 .theme-zai-light {
+  --harnex-code-viewer-bg: #f8f8f8;
+  --harnex-code-block-bg: #ffffff;
   --shadow-composer-soft: 0 1px 3px rgb(0 0 0 / 4%), 0 6px 18px rgb(0 0 0 / 4%);
   --animated-gradient-text-strong: rgba(13, 13, 13, 1);
   --animated-gradient-text-soft: rgba(13, 13, 13, 0.22);
@@ -802,6 +882,8 @@ body {
 }
 
 .theme-zai-dark {
+  --harnex-code-viewer-bg: #161616;
+  --harnex-code-block-bg: #2b2b2b;
   --animated-gradient-text-strong: rgba(255, 255, 255, 1);
   --animated-gradient-text-soft: rgba(255, 255, 255, 0.22);
   --color-background: #161616;

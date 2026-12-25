@@ -462,6 +462,10 @@ export function SettingsPage({
   const setInterfaceMode = useSetInterfaceModeWithTelemetry(platform, "app.setting");
   const theme = useZCodeStore((state) => state.theme);
   const setTheme = useZCodeStore((state) => state.setTheme);
+  const appearancePreferences = useZCodeStore((state) => state.appearancePreferences);
+  const setAppearancePreferences = useZCodeStore((state) => state.setAppearancePreferences);
+  const conversationWidth = useZCodeStore((state) => state.conversationWidth);
+  const setConversationWidth = useZCodeStore((state) => state.setConversationWidth);
   const codePreviewSettings = useZCodeStore((state) => state.codePreviewSettings);
   const setCodePreviewSettings = useZCodeStore((state) => state.setCodePreviewSettings);
   const fontSmoothingEnabled = useZCodeStore((state) => state.fontSmoothingEnabled);
@@ -2095,6 +2099,10 @@ export function SettingsPage({
                               setCodePreviewSettings={handleCodePreviewSettingsChange}
                               theme={theme}
                               setTheme={(nextTheme) => handleFooterThemeChange(nextTheme)}
+                              appearancePreferences={appearancePreferences}
+                              setAppearancePreferences={setAppearancePreferences}
+                              conversationWidth={conversationWidth}
+                              setConversationWidth={setConversationWidth}
                               uiFontSizePx={uiFontSizePx}
                               setUiFontSizePx={(fontSizePx) =>
                                 runUserAction({

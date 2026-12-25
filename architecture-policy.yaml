@@ -2108,6 +2108,15 @@ global:
   acceptedUpstreamSnapshot: scripts/architecture/upstream-snapshot.json
 
 exceptions:
+  - id: appearance-theme-typography-ui-files
+    rule: unmanaged-new-file
+    paths:
+      - packages/ui/src/lib/appearancePresets.ts
+      - packages/ui/src/lib/appearancePreferences.ts
+      - packages/ui/src/lib/conversationWidth.ts
+      - packages/ui/src/lib/localFonts.ts
+      - packages/ui/src/settings/AppearanceSettingsParts.tsx
+    reason: 主题预设、三色覆盖、三层字体与对话阅读宽度需要新增独立偏好模块和设置控件文件；它们挂载在既有 UI 设置与 lib 目录内，只负责外观偏好与本地字体枚举，不接管整个 ui 模块。
   - id: harnex-reliability-runtime-ui-files
     rule: unmanaged-new-file
     paths:

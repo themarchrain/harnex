@@ -2067,7 +2067,7 @@ function ConversationTimelineImpl({
             <div
               className={cn(
                 centeredEmptyLayout
-                  ? "flex w-full max-w-2xl shrink-0 items-center justify-center"
+                  ? cn("flex shrink-0 items-center justify-center", contentWidthClassName)
                   : "min-h-0 flex-1",
               )}
             >
@@ -2087,7 +2087,7 @@ function ConversationTimelineImpl({
                   ref={headerSlotRef}
                   data-v4-timeline-header-slot="true"
                   data-v4-timeline-content-column="true"
-                  className={cn("relative mx-auto w-full shrink-0", contentWidthClassName)}
+                  className={cn("relative mx-auto shrink-0", contentWidthClassName)}
                 >
                   {headerSlot}
                 </div>
@@ -2099,7 +2099,7 @@ function ConversationTimelineImpl({
                 className={cn(
                   // 宽度过渡会让打开对话时的输入框逐帧伸缩，并反复触发消息测高。
                   // 消息历史、活动轮和输入区直接采用同一套 CSS 布局，不对尺寸或偏移做动画。
-                  "relative mx-auto w-full shrink-0",
+                  "relative mx-auto shrink-0",
                   contentWidthClassName,
                 )}
                 style={{ height: totalSize }}
@@ -2143,7 +2143,7 @@ function ConversationTimelineImpl({
                   data-v4-turn-unit="true"
                   data-turn-id={liveUnit.turnId}
                   data-v4-timeline-content-column="true"
-                  className={cn("relative mx-auto w-full shrink-0", contentWidthClassName)}
+                  className={cn("relative mx-auto shrink-0", contentWidthClassName)}
                 >
                   <ConversationTurnGroup
                     unit={liveUnit}
@@ -2160,7 +2160,7 @@ function ConversationTimelineImpl({
               {pendingGuides.length > 0 ? (
                 <div
                   data-v4-timeline-content-column="true"
-                  className={cn("relative mx-auto w-full shrink-0", contentWidthClassName)}
+                  className={cn("relative mx-auto shrink-0", contentWidthClassName)}
                 >
                   <ConversationPendingGuideList
                     context={rowContext}
@@ -2203,7 +2203,7 @@ function ConversationTimelineImpl({
                 data-v4-composer-dock-content="true"
                 className={cn(
                   // 草稿内层会立即收窄，外层也必须直接定位，避免输入框从左侧滑向中间。
-                  "pointer-events-auto relative z-10 w-full shrink-0",
+                  "pointer-events-auto relative z-10 shrink-0",
                   contentWidthClassName,
                   // 浮窗形态下输入框外壳就是浮窗最外层，不留内边距。
                   !centeredEmptyLayout &&

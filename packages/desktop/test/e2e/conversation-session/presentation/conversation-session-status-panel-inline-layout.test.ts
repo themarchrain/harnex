@@ -26,7 +26,7 @@ let completedTaskId: string;
 
 const WIDE_VIEWPORT = { width: 1800, height: 1000 };
 const NARROW_VIEWPORT = { width: 1200, height: 900 };
-const DRAFT_WIDTH_CLASS = "max-w-2xl";
+const DRAFT_WIDTH_CLASS = "harnex-conversation-width";
 
 describe("会话区 status panel inline layout E2E", () => {
   after(async () => {
@@ -295,7 +295,7 @@ async function expectCapsuleLayout(timeoutMsg: string) {
 }
 
 function hasNormalColumnLayout(snapshot: ChatLayoutSnapshot) {
-  // 旧断点扣宽类已移除；按“填满可用宽度、上限 72rem、居中”的几何合同验收。
+  // 按“填满可用宽度、默认上限 840px、居中”的几何合同检查。
   return (
     snapshot.expectedColumnWidth > 0 &&
     Math.abs(snapshot.contentWidth - snapshot.expectedColumnWidth) <= 1 &&
@@ -382,10 +382,7 @@ function getChatLayoutSnapshot(): Promise<ChatLayoutSnapshot> {
         : 0,
       dockBottomPadding: dockStyle?.paddingBottom ?? "",
       messageMask: message ? getComputedStyle(message).maskImage : "none",
-      expectedColumnWidth: Math.min(
-        contentParentRect?.width ?? 0,
-        72 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
-      ),
+      expectedColumnWidth: Math.min(contentParentRect?.width ?? 0, 840),
       contentWidth: contentRect?.width ?? 0,
       dockWidth: dockRect?.width ?? 0,
       contentCenterOffset:

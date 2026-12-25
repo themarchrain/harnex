@@ -1,5 +1,5 @@
 import { FileTextIcon, GlobeIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { MessageFileLinkTarget } from "@/components/ai-elements/message.js";
 import { useWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
@@ -182,6 +182,33 @@ export function useAssistantPreviewCardValidation(
   };
 }
 
+export const ASSISTANT_PREVIEW_CARDS_CONTAINER_CLASS_NAME = "@container/preview-cards w-full";
+
+export function getAssistantPreviewCardsGridClassName(cardCount: number): string {
+  return cardCount >= 2
+    ? "grid grid-cols-1 gap-3 @min-[600px]/preview-cards:grid-cols-2"
+    : "grid grid-cols-1 gap-3";
+}
+
+export function AssistantPreviewCardsGrid({
+  cardCount,
+  children,
+}: {
+  cardCount: number;
+  children: ReactNode;
+}) {
+  return (
+    <div className={ASSISTANT_PREVIEW_CARDS_CONTAINER_CLASS_NAME}>
+      <div
+        className={getAssistantPreviewCardsGridClassName(cardCount)}
+        data-preview-cards-layout={cardCount >= 2 ? "grid" : "single"}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export function AssistantPreviewCards({
   cards,
   workspacePath,
@@ -229,23 +256,24 @@ export function AssistantPreviewCards({
   }
 
   return (
-    <div className="flex w-full flex-col gap-3">
+    <AssistantPreviewCardsGrid cardCount={visibleCards.length}>
       {visibleCards.map((card, index) => (
-        <AssistantPreviewCardRow
-          key={card.id}
-          card={card}
-          animationDelayMs={Math.min(index * 36, 240)}
-          subtitle={intl.formatMessage({ id: card.subtitleId })}
-          workspacePath={workspacePath}
-          workspaceIdentity={workspaceIdentity}
-          workspaceRemoteSessionId={workspaceRemoteSessionId}
-          onOpenBrowserUrl={onOpenBrowserUrl}
-          onOpenFileLink={onOpenFileLink}
-          onOpenCodeViewer={onOpenCodeViewer}
-          compactForRemoteControl={compactForRemoteControl}
-        />
+        <div key={card.id} className="min-w-0">
+          <AssistantPreviewCardRow
+            card={card}
+            animationDelayMs={Math.min(index * 36, 240)}
+            subtitle={intl.formatMessage({ id: card.subtitleId })}
+            workspacePath={workspacePath}
+            workspaceIdentity={workspaceIdentity}
+            workspaceRemoteSessionId={workspaceRemoteSessionId}
+            onOpenBrowserUrl={onOpenBrowserUrl}
+            onOpenFileLink={onOpenFileLink}
+            onOpenCodeViewer={onOpenCodeViewer}
+            compactForRemoteControl={compactForRemoteControl}
+          />
+        </div>
       ))}
-    </div>
+    </AssistantPreviewCardsGrid>
   );
 }
 

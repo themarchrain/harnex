@@ -36,6 +36,7 @@ export function PurposeSections({
   hasExpandedProjects,
   canToggleProjects,
   onToggleProjects,
+  onProjectsExpandedChange,
   revealSection,
 }: {
   projects: ReactNode;
@@ -45,6 +46,7 @@ export function PurposeSections({
   hasExpandedProjects: boolean;
   canToggleProjects: boolean;
   onToggleProjects(): void;
+  onProjectsExpandedChange?(open: boolean): void;
   revealSection?: "projects" | "conversations";
 }) {
   const { intl } = useZCodeIntl();
@@ -101,12 +103,13 @@ export function PurposeSections({
                 )}
                 testId={isProject ? "project-section" : "conversation-section"}
                 open={isProject ? preferences.projectsExpanded : preferences.conversationsExpanded}
-                onOpenChange={(open) =>
+                onOpenChange={(open) => {
                   update({
                     ...preferences,
                     [isProject ? "projectsExpanded" : "conversationsExpanded"]: open,
-                  })
-                }
+                  });
+                  if (isProject) onProjectsExpandedChange?.(open);
+                }}
                 action={
                   <>
                     {isProject && (

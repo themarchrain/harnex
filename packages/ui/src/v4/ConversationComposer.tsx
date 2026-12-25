@@ -431,7 +431,7 @@ export interface ConversationComposerProps {
    * 仅草稿态由宿主下发；会话建立后为空。
    */
   contextHeader?: ReactNode;
-  /** 居中草稿布局（旧 shouldUseCenteredDraftChatLayout）：收窄 max-w-2xl、去 sticky。 */
+  /** 居中草稿布局（旧 shouldUseCenteredDraftChatLayout）：与正文共用阅读宽度、去 sticky。 */
   centered?: boolean;
   /** 输入框布局，见 ChatPromptEditor；inline 是 Side Pane 完整视图浮窗的单行形态。 */
   layout?: "stacked" | "inline";
@@ -3007,8 +3007,7 @@ function ConversationComposerImpl({
 
   return (
     // 外层 bottom dock 负责 sticky 与横向主列宽度；composer 自身组织错误提示与输入壳。
-    // centered（居中草稿布局，m5）：收窄 max-w-2xl（旧
-    // getChatViewComposerWidthClassName 的 draft 档），由宿主的居中容器摆位。
+    // centered（居中草稿布局，m5）：与正文共用阅读宽度变量，由宿主的居中容器摆位。
     // 有 contextHeader（草稿态）时，内层输入 surface 套旧 ChatViewComposer 同款卡：
     // rounded-2xl bg-surface shadow-xl/5；会话态回落不透明页面底色。
     // 错误横幅虽然排在 contextHeader 前面，但不能与输入区共用同一个圆角 surface，
@@ -3019,10 +3018,7 @@ function ConversationComposerImpl({
       data-input-routing={mode}
       aria-hidden={isBlockedByInteraction ? true : undefined}
       style={isBlockedByInteraction ? { display: "none" } : undefined}
-      className={cn(
-        "chat-composer-region z-20 w-full shrink-0 @container/composer",
-        centered && "max-w-2xl",
-      )}
+      className="chat-composer-region z-20 w-full shrink-0 @container/composer"
     >
       {/* 旧 ChatViewComposer 同款隐藏 file input（web/无 native picker 平台回退）。 */}
       <input

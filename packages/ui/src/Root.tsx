@@ -136,6 +136,32 @@ import type {
   RemoteConnectionOpenPreference,
 } from "@/app-shell/types.js";
 import { DEFAULT_LUCIDE_STROKE_WIDTH } from "@/components/icons/windowIcons.js";
+import {
+  applyAppearancePreferences,
+  loadAppearancePreferences,
+} from "@/lib/appearancePreferences.js";
+import {
+  applyConversationWidthPreference,
+  loadConversationWidthPreference,
+} from "@/lib/conversationWidth.js";
+import {
+  applyCodePreviewFontSettings,
+  loadCodePreviewSettings,
+} from "@/lib/codePreviewSettings.js";
+
+let startupAppearanceApplied = false;
+
+function applyStoredAppearanceOnStartup(): void {
+  if (startupAppearanceApplied || typeof document === "undefined") {
+    return;
+  }
+  startupAppearanceApplied = true;
+  applyAppearancePreferences(loadAppearancePreferences());
+  applyConversationWidthPreference(loadConversationWidthPreference());
+  applyCodePreviewFontSettings(loadCodePreviewSettings());
+}
+
+applyStoredAppearanceOnStartup();
 
 type WelcomeScreenOpenReason =
   | "startup-provider-required"

@@ -269,6 +269,7 @@ export const ProjectNodeContent = memo(function ProjectNodeContent({
                         ) : (
                           <ProjectFolderIcon
                             rootCount={project.roots.length}
+                            expanded={isOpen}
                             className="size-4 shrink-0 text-foreground-subtle"
                           />
                         )}

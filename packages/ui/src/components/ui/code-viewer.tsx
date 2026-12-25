@@ -841,9 +841,9 @@ export function CodeViewer({
       // @pierre/diffs 的 token 颜色依赖 color-scheme/light-dark()，必须跟随代码主题显式指定，
       // 否则 text 代码块会在深色卡片上渲染成浅色主题的深色文字，看起来像正文丢失。
       colorScheme: resolveCodeViewerColorScheme(theme),
-      "--diffs-bg": "var(--color-background)",
-      "--diffs-light-bg": "var(--color-background)",
-      "--diffs-dark-bg": "var(--color-background)",
+      "--diffs-bg": "var(--harnex-code-viewer-bg, var(--color-background))",
+      "--diffs-light-bg": "var(--harnex-code-viewer-bg, var(--color-background))",
+      "--diffs-dark-bg": "var(--harnex-code-viewer-bg, var(--color-background))",
       // @pierre/diffs 在 Shadow DOM 内使用自己的等宽 fallback，Windows 中文会落到宋体。
       // 显式透传应用 token，让 Markdown code block、文件预览和 inline code 使用同一 CJK fallback。
       "--diffs-font-family": "var(--font-mono)",

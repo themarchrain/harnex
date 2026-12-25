@@ -70,6 +70,7 @@ export function ThemePreviewCard({
     "--color-background": mode === "light" ? "#f8f8f8" : "#161616",
     "--color-card": mode === "light" ? "#f8f8f8" : "#161616",
     "--color-foreground": mode === "light" ? "#0d0d0d" : "#ffffff",
+    "--harnex-code-block-bg": mode === "light" ? "#f8f8f8" : "#161616",
   } as CSSProperties;
 
   return (
@@ -114,6 +115,7 @@ export function SettingsRow({
   control,
   detail,
   controlLayout = "default",
+  stacked = false,
 }: {
   searchId?: SettingsSearchId;
   label: ReactNode;
@@ -121,6 +123,7 @@ export function SettingsRow({
   control: ReactNode;
   detail?: ReactNode;
   controlLayout?: "default" | "wide";
+  stacked?: boolean;
 }) {
   const { ref, highlighted } = useSettingsSearchTarget(searchId);
   return (
@@ -137,34 +140,52 @@ export function SettingsRow({
       {/* 手机窄屏下固定 192px 控件列会把文字压到约 60px 宽。compact-web 下改为可换行 flex：
           文字列至少 10rem 且优先占满；控件放不下时整体换到文字下方。桌面与宽屏 Web 仍用原 grid。
           spec：docs/settings-narrow-layout.md */}
-      <div
-        className={cn(
-          "grid items-center gap-4",
-          controlLayout === "wide"
-            ? "grid-cols-1 sm:grid-cols-[minmax(0,1fr)_280px]"
-            : "grid-cols-[minmax(0,1fr)_192px] compact-web:flex compact-web:flex-wrap compact-web:gap-x-4 compact-web:gap-y-3",
-        )}
-      >
-        <div
-          className={cn("min-w-0", controlLayout !== "wide" && "compact-web:flex-[999_1_10rem]")}
-        >
+      {stacked ? (
+        <div className="min-w-0">
           <div className="text-ui-base font-medium text-foreground">{label}</div>
           {description ? (
             <div className="mt-1 text-ui-base leading-6 text-foreground-subtle">{description}</div>
           ) : null}
+          <div className="mt-3">{control}</div>
+          {detail ? <div className="mt-3">{detail}</div> : null}
         </div>
-        <div
-          className={cn(
-            "flex w-full flex-nowrap items-center justify-end gap-2",
-            controlLayout !== "wide" &&
-              "compact-web:w-auto compact-web:max-w-full compact-web:flex-auto",
-          )}
-        >
-          {controlLayout === "wide" ? detail : null}
-          {control}
-        </div>
-      </div>
-      {detail && controlLayout !== "wide" ? <div className="mt-3">{detail}</div> : null}
+      ) : (
+        <>
+          <div
+            className={cn(
+              "grid items-center gap-4",
+              controlLayout === "wide"
+                ? "grid-cols-1 sm:grid-cols-[minmax(0,1fr)_280px]"
+                : "grid-cols-[minmax(0,1fr)_192px] compact-web:flex compact-web:flex-wrap compact-web:gap-x-4 compact-web:gap-y-3",
+            )}
+          >
+            <div
+              className={cn(
+                "min-w-0",
+                controlLayout !== "wide" && "compact-web:flex-[999_1_10rem]",
+              )}
+            >
+              <div className="text-ui-base font-medium text-foreground">{label}</div>
+              {description ? (
+                <div className="mt-1 text-ui-base leading-6 text-foreground-subtle">
+                  {description}
+                </div>
+              ) : null}
+            </div>
+            <div
+              className={cn(
+                "flex w-full flex-nowrap items-center justify-end gap-2",
+                controlLayout !== "wide" &&
+                  "compact-web:w-auto compact-web:max-w-full compact-web:flex-auto",
+              )}
+            >
+              {controlLayout === "wide" ? detail : null}
+              {control}
+            </div>
+          </div>
+          {detail && controlLayout !== "wide" ? <div className="mt-3">{detail}</div> : null}
+        </>
+      )}
     </div>
   );
 }

@@ -187,5 +187,10 @@
   "packages/ui/test/sessionMetrics.test.tsx",
   "packages/ui/test/contextUsage.test.tsx",
   "packages/ui/test/sessionDebugHook.test.ts",
-  "packages/ui/test/sessionTitleSettings.test.ts"
+  "packages/ui/test/sessionTitleSettings.test.ts",
+  "packages/ui/test/conversationWidth.test.ts",
+  "packages/ui/test/appearancePreferences.test.ts",
+  "packages/ui/test/assistantPreviewCardsLayout.test.tsx",
+  "packages/ui/test/projectSidebarPagination.test.tsx",
+  "packages/ui/test/settingsAppearance.test.tsx"
 ]

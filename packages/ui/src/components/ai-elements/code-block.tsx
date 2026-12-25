@@ -154,10 +154,11 @@ export const CodeBlockContainer = ({
 }: HTMLAttributes<HTMLDivElement> & { language: string }) => (
   <div
     className={cn(
-      "group relative w-full overflow-hidden rounded-xl bg-background text-foreground",
+      "harnex-code-block-surface group relative w-full overflow-hidden rounded-xl bg-background text-foreground",
       className,
     )}
     data-language={language}
+    data-harnex-code-block="true"
     style={{
       containIntrinsicSize: "auto 200px",
       contentVisibility: "auto",
@@ -374,9 +375,9 @@ export const CodeBlock = ({
               // 这里仅覆盖 markdown CodeBlock 入口，避免侧边栏文件预览的背景层级被一起改掉。
               style={
                 {
-                  "--diffs-bg": "var(--color-card)",
-                  "--diffs-light-bg": "var(--color-card)",
-                  "--diffs-dark-bg": "var(--color-card)",
+                  "--diffs-bg": "var(--harnex-code-block-bg, var(--color-card))",
+                  "--diffs-light-bg": "var(--harnex-code-block-bg, var(--color-card))",
+                  "--diffs-dark-bg": "var(--harnex-code-block-bg, var(--color-card))",
                   "--diffs-gap-block": "0px",
                 } as CSSProperties
               }

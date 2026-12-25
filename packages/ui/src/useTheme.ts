@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import {
+  applyAppearancePreferences,
+  loadAppearancePreferences,
+} from "@/lib/appearancePreferences.js";
 
 export type Theme = "light" | "dark" | "zai-light" | "zai-dark" | "system";
 export type ResolvedTheme = "light" | "dark";
@@ -118,6 +122,7 @@ export function applyTheme(theme: Theme) {
   document.documentElement.classList.toggle("dark", resolved === "dark");
   document.documentElement.classList.toggle("theme-zai-light", appliedTheme === "zai-light");
   document.documentElement.classList.toggle("theme-zai-dark", appliedTheme === "zai-dark");
+  applyAppearancePreferences(loadAppearancePreferences(), { mode: resolved });
   syncBrowserThemeSurface(resolved);
 }
 
