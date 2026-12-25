@@ -1,6 +1,6 @@
 import type { Theme } from "@/useTheme.js";
 import { useState } from "react";
-import { resolveTheme } from "@/useTheme.js";
+import { useResolvedTheme } from "@/useTheme.js";
 import { Button } from "@/components/ui/button.js";
 import { Card, CardContent } from "@/components/ui/card.js";
 import { Input } from "@/components/ui/input.js";
@@ -157,7 +157,7 @@ export function AppearanceSectionContent({
   setConversationWidth?: (preference: ConversationWidthPreference) => void;
 }) {
   const { intl } = useZCodeIntl();
-  const activePreviewMode = resolveTheme(theme);
+  const activePreviewMode = useResolvedTheme(theme);
   const preferences = appearancePreferences ?? DEFAULT_APPEARANCE_PREFERENCES;
   const widthPreference = conversationWidth ?? DEFAULT_CONVERSATION_WIDTH_PREFERENCE;
   const effectiveColors = resolveEffectiveAppearanceColors(preferences, activePreviewMode);

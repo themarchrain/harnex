@@ -85,6 +85,15 @@ describe("built-in theme presets", () => {
     expect(resolveActivePresetId(mixed, "dark")).toBe("vscode-plus");
   });
 
+  it("keeps the unified preset when enabling separate light and dark presets", () => {
+    const unified = withThemePreset(DEFAULT_APPEARANCE_PREFERENCES, "chatgpt");
+    expect(unified.lightPreset).toBe("chatgpt");
+    expect(unified.darkPreset).toBe("chatgpt");
+    const separated = withSeparateModePresets(unified, true);
+    expect(resolveActivePresetId(separated, "light")).toBe("chatgpt");
+    expect(resolveActivePresetId(separated, "dark")).toBe("chatgpt");
+  });
+
   it("keeps light and dark color overrides separate and clears them per scope", () => {
     const base = normalizeAppearancePreferences({
       preset: "harnex",

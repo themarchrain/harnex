@@ -168,4 +168,46 @@ describe("appearance settings layout", () => {
     expect(onChange).toHaveBeenCalledWith("MiSans");
     act(() => root.unmount());
   });
+
+  it("echoes a saved custom font and keeps it unchanged after focus and blur", async () => {
+    const onChange = vi.fn();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <ZCodeIntlProvider initialLocale="zh-CN">
+          <FontFamilyPicker
+            kind="ui"
+            value="LXGW WenKai"
+            onChange={onChange}
+            ariaLabel="界面字体"
+          />
+        </ZCodeIntlProvider>,
+      );
+      await Promise.resolve();
+    });
+    const input = container.querySelector<HTMLInputElement>('input[data-font-picker-custom="ui"]');
+    expect(input).not.toBeNull();
+    expect(input?.value).toBe("LXGW WenKai");
+    await act(async () => {
+      input?.focus();
+    });
+    await act(async () => {
+      input?.blur();
+    });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalledWith("system");
+
+    const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await act(async () => {
+      valueSetter?.call(input, "");
+      input?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      input?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(onChange).toHaveBeenCalledWith("system");
+    act(() => root.unmount());
+  });
 });

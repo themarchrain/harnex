@@ -205,6 +205,8 @@ export function withThemePreset(
   return {
     ...preferences,
     preset,
+    lightPreset: preset,
+    darkPreset: preset,
     colorOverrides: { ...preferences.colorOverrides, light: {}, dark: {} },
   };
 }
@@ -690,18 +692,4 @@ export function applyAppearancePreferences(
   const resolution = applyAppearanceTheme(preferences, options);
   applyAppearanceFonts(preferences, options);
   return resolution;
-}
-
-export function subscribeToAppearancePreferencesStorageChanges(): () => void {
-  if (typeof window === "undefined") {
-    return () => {};
-  }
-  const handleStorage = (event: StorageEvent) => {
-    if (event.key !== APPEARANCE_PREFERENCES_STORAGE_KEY) {
-      return;
-    }
-    applyAppearancePreferences(loadAppearancePreferences());
-  };
-  window.addEventListener("storage", handleStorage);
-  return () => window.removeEventListener("storage", handleStorage);
 }

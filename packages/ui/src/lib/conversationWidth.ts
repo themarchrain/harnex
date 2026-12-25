@@ -103,14 +103,3 @@ export function applyConversationWidthPreference(preference: ConversationWidthPr
   rootStyle.setProperty("--harnex-chat-max-width", `${normalized.maxWidthPx}px`);
   rootStyle.setProperty("--harnex-chat-content-width", formatConversationContentWidth(normalized));
 }
-
-export function subscribeToConversationWidthStorageChanges(): () => void {
-  const handleStorage = (event: StorageEvent) => {
-    if (event.key !== CONVERSATION_WIDTH_STORAGE_KEY) {
-      return;
-    }
-    applyConversationWidthPreference(loadConversationWidthPreference());
-  };
-  window.addEventListener("storage", handleStorage);
-  return () => window.removeEventListener("storage", handleStorage);
-}

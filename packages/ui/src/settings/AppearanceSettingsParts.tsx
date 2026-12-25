@@ -62,6 +62,19 @@ export const ACCENT_COLOR_SWATCHES = [
 
 const CUSTOM_FONT_VALUE = "__custom__";
 
+function isKnownFontValue(
+  value: string,
+  presets: readonly FontPresetOption[],
+  defaultValue: string,
+  localFonts: readonly string[],
+): boolean {
+  return (
+    value === defaultValue ||
+    presets.some((option) => option.value === value) ||
+    localFonts.includes(value)
+  );
+}
+
 function getFontKindDefaults(kind: FontFamilyPickerKind): {
   presets: readonly FontPresetOption[];
   defaultValue: string;
@@ -108,7 +121,9 @@ export function FontFamilyPicker({
     getFontKindDefaults(kind);
   const [localFonts, setLocalFonts] = useState<readonly string[]>([]);
   const [customMode, setCustomMode] = useState(false);
-  const [customDraft, setCustomDraft] = useState("");
+  const [customDraft, setCustomDraft] = useState(() =>
+    isKnownFontValue(value, presets, defaultValue, []) ? "" : value,
+  );
   const previousValueRef = useRef(value);
 
   useEffect(() => {
@@ -124,26 +139,36 @@ export function FontFamilyPicker({
   }, []);
 
   useEffect(() => {
-    if (previousValueRef.current !== value && customMode) {
-      const trimmedDraft = customDraft.trim();
-      if (value !== trimmedDraft) {
-        setCustomMode(false);
-        setCustomDraft("");
-      }
+    if (previousValueRef.current === value) {
+      return;
     }
     previousValueRef.current = value;
-  }, [value, customMode, customDraft]);
+    if (!isKnownFontValue(value, presets, defaultValue, localFonts)) {
+      if (customDraft.trim() !== value) {
+        setCustomMode(false);
+        setCustomDraft(value);
+      }
+      return;
+    }
+    if (customMode) {
+      if (customDraft.trim() === value) {
+        return;
+      }
+      setCustomMode(false);
+      setCustomDraft("");
+      return;
+    }
+    if (customDraft !== "") {
+      setCustomDraft("");
+    }
+  }, [value, customMode, customDraft, presets, defaultValue, localFonts]);
 
   const presetValues = useMemo(() => new Set(presets.map((option) => option.value)), [presets]);
   const localOptions = useMemo(
     () => localFonts.filter((family) => !presetValues.has(family)),
     [localFonts, presetValues],
   );
-  const isKnownValue =
-    value === defaultValue ||
-    presetValues.has(value) ||
-    localOptions.includes(value) ||
-    localFonts.includes(value);
+  const isKnownValue = isKnownFontValue(value, presets, defaultValue, localFonts);
   const showCustom = customMode || !isKnownValue;
   const selectValue = showCustom ? CUSTOM_FONT_VALUE : value;
 

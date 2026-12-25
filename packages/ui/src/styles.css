@@ -154,6 +154,10 @@ body {
   color: var(--harnex-link-color, var(--color-icon-blue));
 }
 
+.harnex-content-font .harnex-markdown-link {
+  font-size: inherit;
+}
+
 .harnex-accent-range {
   accent-color: var(--color-primary);
 }
