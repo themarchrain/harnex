@@ -321,6 +321,96 @@ export function mergeOlderRows(
   return [...older, ...window];
 }
 
+/** 历史懒加载每页按对话轮次计价：首屏与触顶加载各 5 轮。 */
+export const CONVERSATION_HISTORY_TURN_PAGE_SIZE = 5;
+/** 单次 5 轮分页最多允许翻页数：把最坏情况限制在有界请求数内。 */
+const CONVERSATION_HISTORY_FETCH_MAX_PAGES = 8;
+/** 补齐首个不完整轮次头部时的最多翻页数（每页 rowsRangeMaxLimit 行）。 */
+const LEADING_TURN_HEADER_FETCH_MAX_PAGES = 3;
+
+interface TrailingTurnSlice {
+  rows: ConversationRow[];
+  startIndex: number;
+  turnCount: number;
+}
+
+function resolveTrailingTurnSlice(
+  rows: readonly ConversationRow[],
+  turnLimit: number,
+): TrailingTurnSlice {
+  if (rows.length === 0 || turnLimit <= 0) {
+    return { rows: [...rows], startIndex: rows.length, turnCount: 0 };
+  }
+  const selectedTurnIds = new Set<string>();
+  let startIndex = rows.length;
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const turnId = rows[index]!.turnId;
+    if (!selectedTurnIds.has(turnId)) {
+      if (selectedTurnIds.size === turnLimit) break;
+      selectedTurnIds.add(turnId);
+    }
+    startIndex = index;
+  }
+  return {
+    rows: startIndex === 0 ? [...rows] : rows.slice(startIndex),
+    startIndex,
+    turnCount: selectedTurnIds.size,
+  };
+}
+
+/** 截取 rows 尾部最近 turnLimit 个完整轮次；无需裁剪时保持原数组引用。 */
+export function sliceConversationRowsTailTurns(
+  rows: ConversationRow[],
+  turnLimit: number = CONVERSATION_HISTORY_TURN_PAGE_SIZE,
+): ConversationRow[] {
+  if (rows.length === 0 || turnLimit <= 0) return rows;
+  const slice = resolveTrailingTurnSlice(rows, turnLimit);
+  return slice.startIndex === 0 ? rows : slice.rows;
+}
+
+export function countConversationTurns(rows: readonly ConversationRow[]): number {
+  const seen = new Set<string>();
+  for (const row of rows) seen.add(row.turnId);
+  return seen.size;
+}
+
+/**
+ * 从 rows/range 累积的历史行中选出最近 turnLimit 个完整轮次。
+ * 最早入选轮次的首行必须是 turnHeader（或已抵达分支首行）才算完整；
+ * 否则返回 null 让调用方继续向前翻页，不把半轮并入窗口。
+ */
+export function selectOlderTurnPageRows(
+  rows: readonly ConversationRow[],
+  turnLimit: number,
+  firstRowId: number | null,
+  reachedBranchStart: boolean,
+): ConversationRow[] | null {
+  if (rows.length === 0) return null;
+  const slice = resolveTrailingTurnSlice(rows, turnLimit);
+  if (slice.startIndex >= rows.length || slice.turnCount === 0) return null;
+  const leading = rows[slice.startIndex]!;
+  const completeLeadingTurn = leading.kind === "turnHeader" || leading.rowId === firstRowId;
+  if (!completeLeadingTurn && !reachedBranchStart) return null;
+  return slice.rows;
+}
+
+export function findLeadingTurnHeaderIndex(
+  rows: readonly ConversationRow[],
+  turnId: string,
+): number {
+  return rows.findIndex((row) => row.turnId === turnId && row.kind === "turnHeader");
+}
+
+function resolveOlderTurnFetchLimit(
+  window: readonly ConversationRow[],
+  turnLimit: number,
+): number {
+  const turns = countConversationTurns(window);
+  const rowsPerTurn = turns > 0 ? window.length / turns : turnLimit;
+  const estimated = Math.ceil(rowsPerTurn * turnLimit);
+  return Math.max(turnLimit, Math.min(PROTOCOL_V4_LIMITS.rowsRangeMaxLimit, estimated));
+}
+
 /**
  * rows.window 的「冻结历史 + 尾轮」分区缓存（类型见 ConversationRowsPartition，
  * spec：docs/ui/chat-virtual-scroll.md「每帧派生成本」）。
@@ -941,7 +1031,13 @@ export class ConversationProjectionStore {
   ): void {
     if (frame.payload.kind === "snapshot") {
       const hadAppliedBase = this.subscriptionHasAppliedBase;
-      const snapshot = this.shareSnapshotRows(frame.payload.snapshot);
+      const sharedSnapshot = this.shareSnapshotRows(frame.payload.snapshot);
+      // 切入会话首屏只保留尾部 5 轮；更早历史由向上滚动触顶按 5 轮分页补拉。
+      const trimmedWindow = sliceConversationRowsTailTurns(sharedSnapshot.rows.window);
+      const snapshot =
+        trimmedWindow === sharedSnapshot.rows.window
+          ? sharedSnapshot
+          : { ...sharedSnapshot, rows: { ...sharedSnapshot.rows, window: trimmedWindow } };
       logSubagentProjectionTransition(this.topic, this.state.snapshot, snapshot, "snapshot");
       // 规则 1：整体替换，扔掉手里的一切换新的（行对象按值复用旧引用，语义仍是整体替换）。
       this.setState({
@@ -1393,6 +1489,161 @@ export class ConversationProjectionStore {
       // query 只读且可重发：失败不进 error 态，留给下次触发重试。
       logger.warn(
         `[v4-store] rowsRange ${this.topic} 失败: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      if (!this.closed) this.setState({ loadingOlder: false });
+    }
+  }
+
+  /**
+   * 按 5 轮对话分批懒加载更早历史：每次触顶只并入最近一页完整轮次。
+   * - 不读取完整目录；单次最多翻 CONVERSATION_HISTORY_FETCH_MAX_PAGES 页；
+   * - 陈旧读防护：atLogEpoch 或窗口首行游标变化时整批丢弃；
+   * - 去重合并由 mergeOlderRows 按 rowId 完成。
+   */
+  async loadOlderTurns(
+    turnLimit: number = CONVERSATION_HISTORY_TURN_PAGE_SIZE,
+  ): Promise<void> {
+    if (this.closed || this.state.loadingOlder) return;
+    const snapshot = this.state.snapshot;
+    if (!snapshot || !hasOlderRows(snapshot)) return;
+    const sessionId = parseConversationTopic(this.topic);
+    const initialBeforeRowId = snapshot.rows.window[0]?.rowId;
+    if (!sessionId || initialBeforeRowId === undefined) return;
+    const initialLogEpoch = snapshot.logEpoch;
+    const firstRowId = snapshot.rows.firstRowId;
+    const rowLimit = resolveOlderTurnFetchLimit(snapshot.rows.window, turnLimit);
+    let beforeRowId = initialBeforeRowId;
+    let pages: ConversationRow[] = [];
+    let selectedRows: ConversationRow[] | null = null;
+    let reachedBranchStart = false;
+    this.setState({ loadingOlder: true });
+    try {
+      for (let page = 0; page < CONVERSATION_HISTORY_FETCH_MAX_PAGES; page += 1) {
+        const result = await this.transport.rowsRange({
+          sessionId,
+          beforeRowId,
+          limit: rowLimit,
+        });
+        if (this.closed) return;
+        const current = this.state.snapshot;
+        if (
+          !current ||
+          result.atLogEpoch !== initialLogEpoch ||
+          current.logEpoch !== initialLogEpoch
+        ) {
+          logger.warn(
+            `[v4-store] ${this.topic} 5 轮分页 rows/range 纪元不匹配（${result.atLogEpoch}），整体丢弃`,
+          );
+          return;
+        }
+        if (current.rows.window[0]?.rowId !== initialBeforeRowId) {
+          logger.debug("[v4-store] 5 轮分页期间投影游标失效，整批丢弃", {
+            currentBeforeRowId: current.rows.window[0]?.rowId,
+            expectedBeforeRowId: initialBeforeRowId,
+            sessionId,
+          });
+          return;
+        }
+        const older = result.rows.filter((row) => row.rowId < beforeRowId);
+        const earliest = older[0]?.rowId;
+        if (earliest === undefined || earliest >= beforeRowId) break;
+        pages = [...older, ...pages];
+        beforeRowId = earliest;
+        reachedBranchStart = !result.hasMore;
+        selectedRows = selectOlderTurnPageRows(pages, turnLimit, firstRowId, reachedBranchStart);
+        if (selectedRows !== null || reachedBranchStart) break;
+      }
+      const current = this.state.snapshot;
+      if (
+        !current ||
+        current.logEpoch !== initialLogEpoch ||
+        current.rows.window[0]?.rowId !== initialBeforeRowId
+      ) {
+        return;
+      }
+      const rowsToMerge = selectedRows ?? sliceConversationRowsTailTurns(pages, turnLimit);
+      if (rowsToMerge.length === 0) return;
+      const window = mergeOlderRows(current.rows.window, this.shareRows(rowsToMerge));
+      if (window === null) return;
+      this.setState({
+        snapshot: { ...current, rows: { ...current.rows, window } },
+      });
+    } catch (error) {
+      logger.warn(
+        `[v4-store] rowsRange ${this.topic} 5 轮分页失败: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      if (!this.closed) this.setState({ loadingOlder: false });
+    }
+  }
+
+  /**
+   * 冷快照首轮缺少 turnHeader 时，仅补齐该轮头部到当前窗口首行之间的行。
+   * 找到该轮 turnHeader 后只并入 header 及其之后的行，不顺带拉入更早轮次。
+   */
+  async completeLeadingTurnHeader(): Promise<void> {
+    if (this.closed || this.state.loadingOlder) return;
+    const snapshot = this.state.snapshot;
+    if (!snapshot || !shouldAutoLoadIncompleteLeadingTurn(snapshot, false)) return;
+    const sessionId = parseConversationTopic(this.topic);
+    const initialBeforeRowId = snapshot.rows.window[0]?.rowId;
+    const leadingTurnId = snapshot.rows.window[0]?.turnId;
+    if (!sessionId || initialBeforeRowId === undefined || !leadingTurnId) return;
+    const initialLogEpoch = snapshot.logEpoch;
+    let beforeRowId = initialBeforeRowId;
+    let collected: ConversationRow[] = [];
+    let completionRows: ConversationRow[] | null = null;
+    this.setState({ loadingOlder: true });
+    try {
+      for (let page = 0; page < LEADING_TURN_HEADER_FETCH_MAX_PAGES; page += 1) {
+        const result = await this.transport.rowsRange({
+          sessionId,
+          beforeRowId,
+          limit: PROTOCOL_V4_LIMITS.rowsRangeMaxLimit,
+        });
+        if (this.closed) return;
+        const current = this.state.snapshot;
+        if (
+          !current ||
+          result.atLogEpoch !== initialLogEpoch ||
+          current.logEpoch !== initialLogEpoch
+        ) {
+          logger.warn(
+            `[v4-store] ${this.topic} 首轮头部补齐 rows/range 纪元不匹配（${result.atLogEpoch}），整体丢弃`,
+          );
+          return;
+        }
+        if (current.rows.window[0]?.rowId !== initialBeforeRowId) return;
+        const older = result.rows.filter((row) => row.rowId < beforeRowId);
+        const earliest = older[0]?.rowId;
+        if (earliest === undefined || earliest >= beforeRowId) break;
+        collected = [...older, ...collected];
+        beforeRowId = earliest;
+        const headerIndex = findLeadingTurnHeaderIndex(collected, leadingTurnId);
+        if (headerIndex >= 0) {
+          completionRows = collected.slice(headerIndex);
+          break;
+        }
+        if (!result.hasMore) break;
+      }
+      if (completionRows === null || completionRows.length === 0) return;
+      const current = this.state.snapshot;
+      if (
+        !current ||
+        current.logEpoch !== initialLogEpoch ||
+        current.rows.window[0]?.rowId !== initialBeforeRowId
+      ) {
+        return;
+      }
+      const window = mergeOlderRows(current.rows.window, this.shareRows(completionRows));
+      if (window === null) return;
+      this.setState({
+        snapshot: { ...current, rows: { ...current.rows, window } },
+      });
+    } catch (error) {
+      logger.warn(
+        `[v4-store] rowsRange ${this.topic} 首轮头部补齐失败: ${error instanceof Error ? error.message : String(error)}`,
       );
     } finally {
       if (!this.closed) this.setState({ loadingOlder: false });

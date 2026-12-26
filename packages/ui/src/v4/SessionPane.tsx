@@ -5685,9 +5685,9 @@ export function SessionPane({
     provider,
   ]);
 
-  // loadOlder 触发（接近顶部自动预取）。store 内部单飞防重入。
+  // loadOlder 触发（接近顶部自动预取）：每次按 5 轮对话递增。store 内部单飞防重入。
   const handleLoadOlder = useCallback(() => {
-    return lease?.store.loadOlder();
+    return lease?.store.loadOlderTurns();
   }, [lease]);
 
   const handleLoadAllOlder = useCallback(() => {
@@ -5733,7 +5733,7 @@ export function SessionPane({
       sessionId,
       turnId: snapshot?.rows.window[0]?.turnId,
     });
-    void lease.store.loadOlder();
+    void lease.store.completeLeadingTurnHeader();
   }, [lease, sessionId, snapshot, state.loadingOlder, state.subscriptionId]);
 
   // subscribe ACK 会先把 store 置 live，initial snapshot 稍后才到；只看
@@ -7103,8 +7103,6 @@ export function SessionPane({
                     }
                     loadingOlder={timelineSnapshot ? state.loadingOlder : false}
                     onLoadOlder={handleLoadOlder}
-                    onLoadAllOlder={state.editPresentation ? undefined : handleLoadAllOlder}
-                    turnNavigatorDirectoryRevision={state.turnNavigatorDirectoryRevision}
                     bottomDock={conversationBottomDock}
                     hideTurnNavigator={shareSelectionPanelVisible && !compactForRemoteControl}
                     backgroundScrollLocked={false}

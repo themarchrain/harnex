@@ -192,5 +192,6 @@
   "packages/ui/test/appearancePreferences.test.ts",
   "packages/ui/test/assistantPreviewCardsLayout.test.tsx",
   "packages/ui/test/projectSidebarPagination.test.tsx",
-  "packages/ui/test/settingsAppearance.test.tsx"
+  "packages/ui/test/settingsAppearance.test.tsx",
+  "packages/ui/test/conversationHistoryPagination.test.ts"
 ]

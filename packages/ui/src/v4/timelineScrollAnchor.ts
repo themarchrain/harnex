@@ -291,14 +291,16 @@ export function historyPrefetchTriggerPx(viewportHeight: number): number {
   );
 }
 
-/** scroll 事件是否应触发 loadOlder（到顶 + 可拉 + 非在途）。 */
+/** scroll 事件是否应触发 loadOlder（真实用户滚动 + 到顶 + 可拉 + 非在途）。 */
 export function shouldTriggerLoadOlder(input: {
   scrollTop: number;
   canLoadOlder: boolean;
   loadingOlder: boolean;
+  source: TimelineScrollEventSource;
   triggerPx?: number;
 }): boolean {
   return (
+    input.source === "user" &&
     input.canLoadOlder &&
     !input.loadingOlder &&
     input.scrollTop <= (input.triggerPx ?? LOAD_OLDER_TRIGGER_PX)
