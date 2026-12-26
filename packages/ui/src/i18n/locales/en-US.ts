@@ -4095,7 +4095,7 @@ const enUS: Record<string, string> = {
     "Configure interface and conversation fonts independently without affecting code blocks. Conversation width applies to the main chat, new draft page, and side chat.",
   "settings.uiFontFamily": "Interface font (menus and controls)",
   "settings.uiFontFamilyDescription":
-    "Choose from curated cross-platform fonts, installed fonts (Electron), or enter a font name manually.",
+    "Choose an installed font on this device for menus and controls, or keep the system default.",
   "settings.uiFontWeight": "Interface font weight",
   "settings.uiFontWeightDescription":
     "Adjust the base weight tier for menus, labels, and control text.",
@@ -4126,7 +4126,6 @@ const enUS: Record<string, string> = {
   "settings.font.family.searchPlaceholder": "Search installed fonts…",
   "settings.font.family.searchMonoPlaceholder":
     "Search monospace fonts, e.g. Mono / Code / Consolas…",
-  "settings.font.family.codeHint": "Try searching Mono, Code, Consolas, or Menlo",
   "settings.font.family.loadFailed": "Could not read local fonts, click to retry",
   "settings.font.family.unsupported":
     "Local font lookup is unavailable in this environment; using default font only",

@@ -144,8 +144,6 @@ export function FontFamilyPicker({
     .sort((left, right) => right.score - left.score || left.family.localeCompare(right.family))
     .map((entry) => entry.family);
 
-  const showCodeHint = kind === "code" && trimmedQuery.length === 0 && status === "ready";
-
   const handleSelect = (nextValue: string) => {
     setOpen(false);
     setQuery("");
@@ -193,14 +191,6 @@ export function FontFamilyPicker({
             onValueChange={setQuery}
             placeholder={intl.formatMessage({ id: placeholderKey })}
           />
-          {showCodeHint ? (
-            <div
-              data-font-code-hint="true"
-              className="border-b border-border bg-surface px-2.5 py-1.5 text-[11.5px] leading-normal text-foreground-subtlest"
-            >
-              {intl.formatMessage({ id: "settings.font.family.codeHint" })}
-            </div>
-          ) : null}
           <CommandList className="harnex-thin-scrollbar max-h-[268px] p-1">
             <CommandEmpty className="px-3 py-4 text-foreground-subtlest">
               {intl.formatMessage({ id: "settings.font.family.empty" })}

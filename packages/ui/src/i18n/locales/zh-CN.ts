@@ -3813,7 +3813,7 @@ const zhCN: Record<string, string> = {
     "界面字体与对话正文支持独立配置（不影响代码块字体）；对话宽度统一作用于主对话、新建草稿页与侧边会话。",
   "settings.uiFontFamily": "界面字体（菜单与控件）",
   "settings.uiFontFamilyDescription":
-    "支持跨平台精选、读取本机已装字体（Electron）或手动输入字体名",
+    "从本机已安装字体中选择菜单与控件字体，默认使用系统字体",
   "settings.uiFontWeight": "界面字体样式",
   "settings.uiFontWeightDescription": "调整菜单、标签与控件文本的基础字重档位",
   "settings.uiFontWeight.300": "细体（Light · 300）",
@@ -3840,7 +3840,6 @@ const zhCN: Record<string, string> = {
   "settings.font.family.local": "本机已安装字体（{count}）",
   "settings.font.family.searchPlaceholder": "搜索本机已安装字体…",
   "settings.font.family.searchMonoPlaceholder": "搜索等宽字体，如 Mono / Code / Consolas…",
-  "settings.font.family.codeHint": "建议搜索 Mono / Code / Consolas / Menlo 等等宽字体",
   "settings.font.family.loadFailed": "未读取到本机字体，点击重试",
   "settings.font.family.unsupported": "当前环境不支持读取本机字体，仅可使用默认字体",
   "settings.font.family.empty": "无匹配字体",

@@ -336,7 +336,7 @@ describe("appearance settings layout", () => {
     act(() => root.unmount());
   });
 
-  it("shows monospace search guidance for code fonts and hides it once typing", async () => {
+  it("keeps the monospace search placeholder for code fonts without an extra hint row", async () => {
     const queryLocalFonts = vi
       .fn()
       .mockResolvedValue([{ family: "Menlo" }, { family: "Cascadia Mono" }, { family: "MiSans" }]);
@@ -349,9 +349,8 @@ describe("appearance settings layout", () => {
     const popover = await openFontPicker(trigger);
     const commandInput = popover.querySelector<HTMLInputElement>('[data-slot="command-input"]')!;
     expect(commandInput.placeholder).toBe("搜索等宽字体，如 Mono / Code / Consolas…");
-    const hint = popover.querySelector<HTMLElement>('[data-font-code-hint="true"]');
-    expect(hint).not.toBeNull();
-    expect(hint!.textContent).toContain("建议搜索 Mono / Code / Consolas / Menlo 等等宽字体");
+    expect(popover.querySelector('[data-font-code-hint="true"]')).toBeNull();
+    expect(popover.textContent).not.toContain("建议搜索");
     expect(popover.textContent).toContain("系统等宽默认");
     expect(popover.textContent).toContain("本机已安装字体（3）");
     expect(popover.textContent).not.toContain("精选等宽字体");
