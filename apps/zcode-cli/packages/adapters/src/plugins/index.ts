@@ -6,7 +6,6 @@ import type {
   HookEventName,
   HookMatcherConfig,
   HookPluginContext,
-  PluginConfig,
   PluginDiagnostic,
   PluginDiscoverRequest,
   PluginHookDetail,
@@ -23,6 +22,7 @@ import {
   ZCODE_INLINE_PLUGIN_MARKETPLACE,
   ZCODE_OFFICIAL_PLUGIN_MARKETPLACE,
 } from "@zcode/contracts";
+import { resolvePluginEnabled } from "@zcode/shared";
 import {
   directoryExistsAsync,
   isNotFoundError,
@@ -120,6 +120,7 @@ const CLAUDE_MANIFEST_PATH = join(".claude-plugin", "plugin.json");
 const CODEX_MANIFEST_PATH = join(".codex-plugin", "plugin.json");
 const FIRST_PLUGIN_PRIORITY = 1_000;
 const PRIORITY_STEP = 10;
+const EMPTY_PLUGIN_ID_SET: ReadonlySet<string> = new Set();
 
 /** 插件 skill 根的优先级区间；实时 skill 目录按与启动发现相同的候选顺序分配。 */
 export const PLUGIN_SKILL_ROOT_PRIORITY = { first: FIRST_PLUGIN_PRIORITY, step: PRIORITY_STEP };
@@ -235,7 +236,16 @@ export class NodePluginAdapter implements PluginPort {
         const workspaceTrust = await workspacePlugins.trustOf(request, candidate, loaded);
         const enabled =
           workspaceTrust?.state !== "pending" &&
-          resolveEnabled(request.config, loaded.id, candidateDefaultEnabled);
+          resolvePluginEnabled({
+            source: loaded.source,
+            pluginId: loaded.id,
+            workMode: request.config.workMode,
+            enabledPlugins: request.config.enabledPlugins,
+            modeEnabledPlugins: request.config.modeEnabledPlugins,
+            workspaceEnabledPlugins: request.workspaceEnabledPlugins,
+            defaultEnabledPlugins: request.officialPluginsEnabledByDefault ?? EMPTY_PLUGIN_ID_SET,
+            defaultEnabled: candidateDefaultEnabled,
+          });
         const dataPath = join(dataRoot, sanitizePluginId(loaded.id));
         // 只从启用后解析出的 component.mcpServers 生成 mcpServerNames，
         // 未启用插件的内置 MCP 就会在管理页完全不可见。这里先读取声明名给 UI 只读展示，
@@ -879,6 +889,3 @@ function emptyComponents(hookDetails: PluginHookDetail[] = []): PluginComponents
   };
 }
 
-function resolveEnabled(config: PluginConfig, id: string, defaultEnabled: boolean): boolean {
-  return config.enabledPlugins[id] ?? defaultEnabled;
-}

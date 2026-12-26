@@ -500,3 +500,47 @@ it("never loads a pending workspace plugin root in an open session", async () =>
   });
   expect((await loader.load()).configuration.servers).toEqual({});
 });
+
+it("filters official builtin plugin MCP servers through work mode state", async () => {
+  const id = "documents@zcode-plugins-official";
+  await writeManifest(
+    ".zcode-plugin",
+    JSON.stringify({ name: "documents", mcpServers: { demo: { command: "node" } } }),
+  );
+  const project = join(root, "workspace", ".zcode", "config.json");
+  await mkdir(join(root, "workspace", ".zcode"), { recursive: true });
+  const loader = createMcpConfigurationLoader({
+    configPaths: [project, config],
+    userConfigPath: config,
+    pluginStorageRoot: plugins,
+    pluginRoots: [
+      { rootPath: plugin, marketplace: "zcode-plugins-official", source: "official" },
+    ],
+    defaultEnabledPlugins: new Set([id]),
+    workingDirectory: root,
+  });
+  await writeFile(config, JSON.stringify({ plugins: { workMode: "coding" } }));
+  expect(Object.keys((await loader.load()).configuration.servers)).toEqual([]);
+
+  await writeFile(config, JSON.stringify({ plugins: { workMode: "office" } }));
+  expect(Object.keys((await loader.load()).configuration.servers)).toEqual([
+    "plugin:documents:demo",
+  ]);
+
+  await writeFile(
+    config,
+    JSON.stringify({
+      plugins: { workMode: "coding", modeEnabledPlugins: { coding: { [id]: true } } },
+    }),
+  );
+  expect(Object.keys((await loader.load()).configuration.servers)).toEqual([
+    "plugin:documents:demo",
+  ]);
+
+  // Workspace explicit enable keeps the server loaded even when coding defaults it off.
+  await writeFile(config, JSON.stringify({ plugins: { workMode: "coding" } }));
+  await writeFile(project, JSON.stringify({ plugins: { enabledPlugins: { [id]: true } } }));
+  expect(Object.keys((await loader.load()).configuration.servers)).toEqual([
+    "plugin:documents:demo",
+  ]);
+});

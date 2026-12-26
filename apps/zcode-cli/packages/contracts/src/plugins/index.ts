@@ -202,6 +202,10 @@ export interface PluginConfig {
   enabled: boolean;
   enabledPlugins: Record<string, boolean>;
   extraKnownMarketplaces: Record<string, PluginMarketplaceConfig>;
+  /** 当前用户工作模式 ID；缺省按默认模式处理。 */
+  workMode?: string;
+  /** 用户在各工作模式下对内置插件显式覆盖的开关，键为 modeId。 */
+  modeEnabledPlugins?: Record<string, Record<string, boolean>>;
   options: Record<string, PluginOptionValues>;
   suppressedBuiltins: string[];
 }
@@ -332,6 +336,8 @@ export interface PluginDiscoverRequest {
   workingDirectory: string;
   /** 项目 `plugins.dirs` 候选；只有命中信任记录的目录才会启用。 */
   workspacePlugins?: WorkspacePluginDiscovery;
+  /** 工作区配置层显式声明的启用覆盖；用于在用户模式默认之上保留工作区优先级。 */
+  workspaceEnabledPlugins?: Readonly<Record<string, boolean>>;
 }
 
 export interface PluginOperationOptions {

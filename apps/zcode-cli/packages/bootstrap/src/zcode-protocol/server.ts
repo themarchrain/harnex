@@ -86,9 +86,11 @@ import {
   listPlugins,
   removePluginMarketplace,
   resetPluginConfig,
+  resetWorkModeBuiltinPlugins,
   restoreBuiltinPlugin,
   setPluginEnabled,
   setPluginWorkspaceTrust,
+  setWorkMode,
   uninstallPlugin,
   updatePlugin,
   updatePluginMarketplace,
@@ -966,6 +968,10 @@ export class ZCodeProtocolAgentServer {
         return await this.withPluginOperationSignal(request, (signal) =>
           setPluginEnabled(this.context, request.params, signal),
         );
+      case zcodeProtocolMethods.pluginsSetWorkMode:
+        return await setWorkMode(this.context, request.params);
+      case zcodeProtocolMethods.pluginsResetWorkModeBuiltinPlugins:
+        return await resetWorkModeBuiltinPlugins(this.context, request.params);
       case zcodeProtocolMethods.pluginsWorkspaceTrust:
         return await setPluginWorkspaceTrust(this.context, request.params);
       case zcodeProtocolMethods.pluginsOverview:

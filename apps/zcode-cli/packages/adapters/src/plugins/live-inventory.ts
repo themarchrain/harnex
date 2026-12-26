@@ -7,6 +7,7 @@ import {
   ZCODE_INLINE_PLUGIN_MARKETPLACE,
   ZCODE_OFFICIAL_PLUGIN_MARKETPLACE,
 } from "@zcode/contracts";
+import { resolvePluginEnabled } from "@zcode/shared";
 import { createPrioritizedConfig, mergeConfigs } from "../config/config-merger.js";
 import {
   getProjectConfigBaseDir,
@@ -36,12 +37,13 @@ import { installedPluginPath, normalizeInstalledPluginsState } from "./marketpla
 /** 插件 manifest 的固定查找顺序，与启动时的插件发现一致。 */
 const PLUGIN_MANIFEST_DIRECTORIES = [".zcode-plugin", ".claude-plugin", ".codex-plugin"];
 const INSTALLED_PLUGINS_FILE = "installed_plugins.json";
+const EMPTY_PLUGIN_ID_SET: ReadonlySet<string> = new Set();
 
 type LiveWarning = [message: string, context: Record<string, unknown>];
 
 type LivePluginsConfig = Pick<
   (typeof DefaultRuntimeConfig)["plugins"],
-  "enabled" | "dirs" | "enabledPlugins" | "suppressedBuiltins"
+  "enabled" | "dirs" | "enabledPlugins" | "workMode" | "modeEnabledPlugins" | "suppressedBuiltins"
 >;
 
 /** 一次全量读取；只有调用方采纳本次结果时才 commit。 */
@@ -186,7 +188,11 @@ export function createLiveFileReader(options: { label: string; logger?: Logger }
 export async function readLiveConfig(
   pass: LiveReadPass,
   input: { configPaths: readonly string[]; userConfigPath?: string },
-): Promise<{ files: LiveConfigFile[]; merged: RuntimeConfigPatch }> {
+): Promise<{
+  files: LiveConfigFile[];
+  merged: RuntimeConfigPatch;
+  workspaceEnabledPlugins: Record<string, boolean>;
+}> {
   const files: LiveConfigFile[] = [];
   for (const path of input.configPaths) {
     const user = path === input.userConfigPath;
@@ -221,7 +227,16 @@ export async function readLiveConfig(
       createPrioritizedConfig(patch, user ? ConfigScope.User : ConfigScope.Project),
     ),
   );
-  return { files, merged };
+  const workspaceEnabledPlugins: Record<string, boolean> = {};
+  for (const file of files) {
+    if (file.user) continue;
+    for (const [pluginId, enabled] of Object.entries(
+      file.patch.plugins?.enabledPlugins ?? {},
+    )) {
+      if (typeof enabled === "boolean") workspaceEnabledPlugins[pluginId] = enabled;
+    }
+  }
+  return { files, merged, workspaceEnabledPlugins };
 }
 
 /**
@@ -235,6 +250,7 @@ export async function readEnabledPlugins(
     pluginStorageRoot: string;
     pluginRoots: LivePluginCandidate[];
     defaultEnabledPlugins?: ReadonlySet<string>;
+    workspaceEnabledPlugins?: Readonly<Record<string, boolean>>;
   },
 ): Promise<LiveEnabledPlugin[]> {
   // 安装清单与插件目录共用原子事务判定：Windows 替换窗口内正式文件暂不存在，读 backup。
@@ -315,10 +331,16 @@ export async function readEnabledPlugins(
     if (loaded.source === "official" && input.plugins.suppressedBuiltins.includes(loaded.id))
       continue;
     if (
-      !(
-        input.plugins.enabledPlugins[loaded.id] ??
-        (loaded.source === "inline" || input.defaultEnabledPlugins?.has(loaded.id))
-      )
+      !resolvePluginEnabled({
+        source: loaded.source,
+        pluginId: loaded.id,
+        workMode: input.plugins.workMode,
+        enabledPlugins: input.plugins.enabledPlugins,
+        modeEnabledPlugins: input.plugins.modeEnabledPlugins,
+        workspaceEnabledPlugins: input.workspaceEnabledPlugins,
+        defaultEnabledPlugins: input.defaultEnabledPlugins ?? EMPTY_PLUGIN_ID_SET,
+        defaultEnabled: loaded.source === "inline" ? true : undefined,
+      })
     )
       continue;
     enabled.push({ candidate, loaded, stable: readView.stable, watched });

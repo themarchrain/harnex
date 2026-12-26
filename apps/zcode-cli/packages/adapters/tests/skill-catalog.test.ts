@@ -428,3 +428,32 @@ it("keeps the system watch handle count independent of the number of skills", as
     syncBuiltinESMExports();
   }
 });
+
+it("filters official builtin plugin skills through work mode defaults, overrides and legacy toggles", async () => {
+  const id = "documents@zcode-plugins-official";
+  const pluginRoot = join(fixture.root, "official-documents");
+  await writeJson(join(pluginRoot, ".zcode-plugin", "plugin.json"), { name: "documents" });
+  await writeSkill(join(pluginRoot, "skills", "docx"), "docx");
+  const options: SkillCatalogSourceOptions & { homeDirectory: string } = {
+    ...fixture.options,
+    pluginRoots: [{ rootPath: pluginRoot, marketplace: "zcode-plugins-official", source: "official" }],
+    defaultEnabledPlugins: new Set([id]),
+  };
+  expect(names((await load(options)).outcome)).toEqual([]);
+
+  await writeJson(fixture.userConfig, { plugins: { workMode: "office" } });
+  expect(names((await load(options)).outcome)).toEqual(["documents:docx"]);
+
+  await writeJson(fixture.userConfig, {
+    plugins: { workMode: "coding", modeEnabledPlugins: { coding: { [id]: true } } },
+  });
+  expect(names((await load(options)).outcome)).toEqual(["documents:docx"]);
+
+  await writeJson(fixture.userConfig, {
+    plugins: { workMode: "coding", enabledPlugins: { [id]: true } },
+  });
+  expect(names((await load(options)).outcome)).toEqual(["documents:docx"]);
+
+  await writeJson(fixture.userConfig, { plugins: { workMode: "coding" } });
+  expect(names((await load(options)).outcome)).toEqual([]);
+});

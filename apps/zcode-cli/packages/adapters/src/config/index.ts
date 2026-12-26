@@ -142,6 +142,16 @@ class ConfigStore {
       if (config.plugins.enabledPlugins !== undefined) {
         this.set(ConfigKey.PluginsEnabledPlugins, config.plugins.enabledPlugins, scope);
       }
+      if (config.plugins.workMode !== undefined) {
+        this.set(ConfigKey.PluginsWorkMode, config.plugins.workMode, scope);
+      }
+      if (config.plugins.modeEnabledPlugins !== undefined) {
+        this.set(
+          ConfigKey.PluginsModeEnabledPlugins,
+          config.plugins.modeEnabledPlugins,
+          scope,
+        );
+      }
       if (config.plugins.extraKnownMarketplaces !== undefined) {
         this.set(
           ConfigKey.PluginsExtraKnownMarketplaces,
@@ -299,6 +309,11 @@ export class ConfigPortImpl implements ConfigPort {
         enabled: this.store.get(ConfigKey.PluginsEnabled) ?? DefaultConfig.plugins.enabled,
         enabledPlugins:
           this.store.get(ConfigKey.PluginsEnabledPlugins) ?? DefaultConfig.plugins.enabledPlugins,
+        workMode:
+          this.store.get(ConfigKey.PluginsWorkMode) ?? DefaultConfig.plugins.workMode,
+        modeEnabledPlugins:
+          this.store.get(ConfigKey.PluginsModeEnabledPlugins) ??
+          DefaultConfig.plugins.modeEnabledPlugins,
         extraKnownMarketplaces:
           this.store.get(ConfigKey.PluginsExtraKnownMarketplaces) ??
           DefaultConfig.plugins.extraKnownMarketplaces,
@@ -415,6 +430,10 @@ function getDefaultValue(key: ConfigKey): unknown {
       return defaults.plugins.dirs;
     case ConfigKey.PluginsEnabledPlugins:
       return defaults.plugins.enabledPlugins;
+    case ConfigKey.PluginsWorkMode:
+      return defaults.plugins.workMode;
+    case ConfigKey.PluginsModeEnabledPlugins:
+      return defaults.plugins.modeEnabledPlugins;
     case ConfigKey.PluginsExtraKnownMarketplaces:
       return defaults.plugins.extraKnownMarketplaces;
     case ConfigKey.PluginsOptions:
@@ -467,6 +486,9 @@ export {
   hasDefaultConfigFile,
   resolvePath,
   updatePluginEnabledInFileConfig,
+  updateModePluginEnabledInFileConfig,
+  setWorkModeInFileConfig,
+  resetWorkModeBuiltinPluginsInFileConfig,
   enablePluginsByDefaultInFileConfig,
   removePluginEnabledFromFileConfig,
   updatePluginOptionsInFileConfig,
@@ -475,11 +497,14 @@ export {
   addSuppressedBuiltinInFileConfig,
   removeSuppressedBuiltinInFileConfig,
   updateUiLocaleInFileConfig,
+  type ModePluginEnabledPatchResult,
   type PluginEnabledPatchResult,
   type PluginOptionsPatchResult,
   type PluginRemovePatchResult,
   type SuppressedBuiltinPatchResult,
   type UiLocalePatchResult,
+  type WorkModeBuiltinResetResult,
+  type WorkModePatchResult,
 } from "./file-config.adapter.js";
 export { parseEnvConfig, getToolConcurrencyConfig } from "./env-config.adapter.js";
 export { ZCodeConfigFileSchema, type ZCodeConfigFile } from "./schema.js";

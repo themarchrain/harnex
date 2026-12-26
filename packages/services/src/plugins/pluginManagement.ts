@@ -20,6 +20,8 @@ import type {
   ZCodePluginsReferenceCatalogResult,
   ZCodePluginsRestoreBuiltinResult,
   ZCodePluginsSetEnabledResult,
+  ZCodePluginsSetWorkModeResult,
+  ZCodePluginsResetWorkModeBuiltinPluginsResult,
   ZCodePluginsWorkspaceTrustResult,
   ZCodePluginsUninstallResult,
   ZCodePluginsValidateResult,
@@ -39,6 +41,8 @@ import type {
   ZCodeAgentRemovePluginMarketplaceParams,
   ZCodeAgentRestoreBuiltinPluginParams,
   ZCodeAgentSetPluginEnabledParams,
+  ZCodeAgentSetWorkModeParams,
+  ZCodeAgentResetWorkModeBuiltinPluginsParams,
   ZCodeAgentSetWorkspacePluginTrustParams,
   ZCodeAgentUninstallPluginParams,
   ZCodeAgentUpdatePluginMarketplaceParams,
@@ -88,6 +92,10 @@ export interface IPluginManagementService {
   validatePlugin(params: ZCodeAgentValidatePluginParams): Promise<ZCodePluginsValidateResult>;
   describePlugin(params: ZCodeAgentDescribePluginParams): Promise<ZCodePluginsDescribeResult>;
   setPluginEnabled(params: ZCodeAgentSetPluginEnabledParams): Promise<ZCodePluginsSetEnabledResult>;
+  setWorkMode(params: ZCodeAgentSetWorkModeParams): Promise<ZCodePluginsSetWorkModeResult>;
+  resetWorkModeBuiltinPlugins(
+    params: ZCodeAgentResetWorkModeBuiltinPluginsParams,
+  ): Promise<ZCodePluginsResetWorkModeBuiltinPluginsResult>;
   /** 信任项目目录插件：只写目标 Host 的用户域记录，对之后新建的会话生效。 */
   setWorkspacePluginTrust(
     params: ZCodeAgentSetWorkspacePluginTrustParams,

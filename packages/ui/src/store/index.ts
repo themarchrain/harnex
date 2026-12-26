@@ -7,7 +7,7 @@
 import { create } from "zustand";
 import type { IBroadcastService, BroadcastMessage } from "@zcode/services";
 import type { OAuthProviderId, UserInfo } from "@zcode/shared";
-import type { CodingPlanResetType } from "@zcode/shared";
+import { normalizeWorkModeId, type CodingPlanResetType } from "@zcode/shared";
 import type { CodePreviewSettings } from "@/lib/codePreviewSettings.js";
 import type {
   CodingPlanQuotaResetUiEntries,
@@ -60,6 +60,8 @@ import { applyTheme, normalizeThemePreference, resolveTheme } from "../useTheme.
 
 import {
   INTERFACE_MODE_STORAGE_KEY,
+  WORK_MODE_STORAGE_KEY,
+  interfaceModeForWorkMode,
   normalizeInterfaceMode,
   type InterfaceMode,
 } from "@/lib/interfaceMode.js";
@@ -128,6 +130,9 @@ export interface ZCodeState {
   /** 展示详情偏好，不改变 Agent 权限或执行能力。 */
   interfaceMode: InterfaceMode;
   setInterfaceMode: (mode: InterfaceMode) => void;
+  /** 可扩展工作模式 ID；interfaceMode 是它的视觉投影，用于旧偏好与遥测兼容。 */
+  workMode: string;
+  setWorkMode: (mode: string) => void;
 
   /** 当前主题 */
   theme: Theme;
@@ -264,6 +269,7 @@ const BROADCAST_FIELDS = new Set([
   "uiFontSizePx",
   "fontSmoothingEnabled",
   "interfaceMode",
+  "workMode",
   "notificationEnabled",
   "hideProjectDeviceNames",
   "appearancePreferences",
@@ -277,6 +283,7 @@ type BroadcastField =
   | "uiFontSizePx"
   | "fontSmoothingEnabled"
   | "interfaceMode"
+  | "workMode"
   | "hideProjectDeviceNames"
   | "appearancePreferences"
   | "conversationWidth"
@@ -309,8 +316,17 @@ export function createZCodeStore(
   let cleanupSystemThemeListener: (() => void) | null = null;
   let syncSystemThemeListener = (_theme: Theme) => {};
 
+  const storedWorkMode = readSafeLocalStorage(WORK_MODE_STORAGE_KEY);
+  const storedInterfaceMode = readSafeLocalStorage(INTERFACE_MODE_STORAGE_KEY);
+  const initialWorkMode = storedWorkMode
+    ? normalizeWorkModeId(storedWorkMode)
+    : normalizeWorkModeId(normalizeInterfaceMode(storedInterfaceMode));
+  const initialInterfaceMode = storedWorkMode
+    ? interfaceModeForWorkMode(initialWorkMode)
+    : normalizeInterfaceMode(storedInterfaceMode);
+
   const useStore = create<ZCodeState>()((set, get) => ({
-    interfaceMode: normalizeInterfaceMode(readSafeLocalStorage(INTERFACE_MODE_STORAGE_KEY)),
+    interfaceMode: initialInterfaceMode,
     setInterfaceMode: (mode) => {
       const interfaceMode = normalizeInterfaceMode(mode);
       if (get().interfaceMode !== interfaceMode) {
@@ -320,7 +336,24 @@ export function createZCodeStore(
         });
       }
       writeSafeLocalStorage(INTERFACE_MODE_STORAGE_KEY, interfaceMode);
-      set({ interfaceMode });
+      const workMode = normalizeWorkModeId(interfaceMode);
+      writeSafeLocalStorage(WORK_MODE_STORAGE_KEY, workMode);
+      set({ interfaceMode, workMode });
+    },
+    workMode: initialWorkMode,
+    setWorkMode: (mode) => {
+      const workMode = normalizeWorkModeId(mode);
+      const interfaceMode = interfaceModeForWorkMode(workMode);
+      if (get().workMode !== workMode || get().interfaceMode !== interfaceMode) {
+        logger.debug("[WorkMode] 切换工作模式", {
+          workMode,
+          interfaceMode,
+          source: applyingBroadcast ? "broadcast" : "local",
+        });
+      }
+      writeSafeLocalStorage(WORK_MODE_STORAGE_KEY, workMode);
+      writeSafeLocalStorage(INTERFACE_MODE_STORAGE_KEY, interfaceMode);
+      set({ workMode, interfaceMode });
     },
     // 默认主题统一收敛到 Zai dark，避免首次启动时 store 与其他主题入口表现不一致。
     // 仍然优先尊重 localStorage 中已保存的用户选择，不覆盖已有偏好。
@@ -589,6 +622,8 @@ export function createZCodeStore(
         state.setTheme(msg.payload as Theme);
       } else if (field === "locale" && typeof msg.payload === "string") {
         state.setLocale(msg.payload);
+      } else if (field === "workMode" && typeof msg.payload === "string") {
+        state.setWorkMode(normalizeWorkModeId(msg.payload));
       } else if (
         field === "interfaceMode" &&
         (msg.payload === "office" || msg.payload === "coding")

@@ -255,7 +255,7 @@ export function createSkillCatalogLoader(
   async function load(): Promise<LoadedSkillCatalog> {
     const pass = reader.begin();
     // 与启动配置同一 scope：项目配置不能加 skills.roots，只能写绝对路径的开关。
-    const { merged } = await readLiveConfig(pass, options);
+    const { merged, workspaceEnabledPlugins } = await readLiveConfig(pass, options);
     const plugins = { ...DefaultRuntimeConfig.plugins, ...merged.plugins };
 
     const diagnostics: PluginDiagnostic[] = [];
@@ -267,6 +267,7 @@ export function createSkillCatalogLoader(
       pluginStorageRoot: options.pluginStorageRoot,
       pluginRoots: options.pluginRoots,
       defaultEnabledPlugins: options.defaultEnabledPlugins,
+      workspaceEnabledPlugins,
     })) {
       const current = priority;
       priority += PLUGIN_SKILL_ROOT_PRIORITY.step;

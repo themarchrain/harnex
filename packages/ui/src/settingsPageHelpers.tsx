@@ -9,7 +9,10 @@ import type {
 import {
   appToolSearchModeSchema,
   DEFAULT_APP_TOOL_SEARCH_MODE,
+  DEFAULT_WORK_MODE_ID,
+  listWorkModes,
   LOCALE_NATIVE_NAMES,
+  normalizeWorkModeId,
   REPLY_LANGUAGE_MAX_LENGTH,
   SUPPORTED_LOCALES,
 } from "@zcode/shared";
@@ -51,7 +54,6 @@ import { ProactiveSuggestionsSetting } from "@/settings/ProactiveSuggestionsSett
 import { PluginAutoRecommendationSetting } from "@/settings/PluginAutoRecommendationSetting.js";
 import { DynamicWorkflowModeSetting } from "@/settings/DynamicWorkflowModeSetting.js";
 import { SessionTitleSettings } from "@/settings/SessionTitleSettings.js";
-import { normalizeInterfaceMode, type InterfaceMode } from "@/lib/interfaceMode.js";
 import {
   createSettingsPageConfig,
   resolveSettingsSectionForPlatform,
@@ -146,8 +148,9 @@ export function TaskAutoArchiveSettings({
 
 export function GeneralSectionContent({
   localePreference,
-  interfaceMode = "coding",
-  setInterfaceMode = () => {},
+  workMode = DEFAULT_WORK_MODE_ID,
+  setWorkMode = () => {},
+  onOpenPlugins,
   notificationEnabled,
   notificationSoundEnabled,
   closeToTrayOnWindows,
@@ -190,8 +193,9 @@ export function GeneralSectionContent({
   onOpenOnboardingDialog,
 }: {
   localePreference: LocalePreference;
-  interfaceMode?: InterfaceMode;
-  setInterfaceMode?: (mode: InterfaceMode) => void;
+  workMode?: string;
+  setWorkMode?: (mode: string) => void | Promise<boolean>;
+  onOpenPlugins?: () => void;
   notificationEnabled: boolean;
   notificationSoundEnabled: boolean;
   closeToTrayOnWindows: boolean;
@@ -397,26 +401,44 @@ export function GeneralSectionContent({
           searchId="settings.interfaceMode"
           controlLayout="wide"
           label={intl.formatMessage({ id: "settings.interfaceMode" })}
-          description={intl.formatMessage({ id: "settings.interfaceMode.description" })}
+          description={
+            <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1">
+              <span>{intl.formatMessage({ id: "settings.interfaceMode.description" })}</span>
+              {onOpenPlugins ? (
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="h-auto px-0 py-0 text-ui-base font-normal"
+                  data-testid="settings-work-mode-open-plugins"
+                  onClick={onOpenPlugins}
+                >
+                  {intl.formatMessage({ id: "settings.interfaceMode.adjustInPlugins" })}
+                </Button>
+              ) : null}
+            </span>
+          }
           control={
             <Select
-              value={interfaceMode}
-              onValueChange={(value) => setInterfaceMode(normalizeInterfaceMode(value))}
+              value={normalizeWorkModeId(workMode)}
+              onValueChange={(value) => {
+                void setWorkMode(normalizeWorkModeId(value));
+              }}
             >
               <SelectTrigger
                 size="lg"
                 className="w-full min-w-0 sm:w-64"
+                data-testid="settings-work-mode-select"
                 aria-label={intl.formatMessage({ id: "settings.interfaceMode" })}
               >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="coding">
-                  {intl.formatMessage({ id: "settings.interfaceMode.coding" })}
-                </SelectItem>
-                <SelectItem value="office">
-                  {intl.formatMessage({ id: "settings.interfaceMode.office" })}
-                </SelectItem>
+                {listWorkModes().map((definition) => (
+                  <SelectItem key={definition.id} value={definition.id}>
+                    {intl.formatMessage({ id: definition.labelKey })}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           }

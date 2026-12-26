@@ -111,6 +111,14 @@ export interface ZCodeAgentSetPluginEnabledParams extends ZCodeAgentPluginMutati
   scope?: "user" | "workspace";
 }
 
+export interface ZCodeAgentSetWorkModeParams extends ZCodeAgentWorkspaceTarget {
+  workMode: string;
+}
+
+export interface ZCodeAgentResetWorkModeBuiltinPluginsParams extends ZCodeAgentWorkspaceTarget {
+  workMode: string;
+}
+
 /** 信任或撤销项目 `plugins.dirs` 声明的目录插件（docs/plugins/workspace-plugin-dir-trust.md）。 */
 export interface ZCodeAgentSetWorkspacePluginTrustParams extends ZCodeAgentWorkspaceTarget {
   pluginRoot: string;

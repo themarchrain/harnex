@@ -15,7 +15,15 @@ import { useConfirmExtensionEnable } from "@/extension-slots/index.js";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { TID_PLUGIN_STORE_BROWSE } from "@zcode/shared/test-ids";
-import type { ZCodePluginInfo, ZCodePluginScope, ZCodePluginUserConfigOption } from "@zcode/shared";
+import {
+  DEFAULT_WORK_MODE_ID,
+  listWorkModes,
+  normalizeWorkModeId,
+  type ZCodePluginInfo,
+  type ZCodePluginScope,
+  type ZCodePluginUserConfigOption,
+} from "@zcode/shared";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select.js";
 import type { CreateTaskRequest } from "@/app-shell/types.js";
 import type { IServiceAccessor } from "@zcode/services";
 import { useConfigWorkspaceServicesResolution as useWorkspaceServicesResolution } from "@/workspace-config-catalog/index.js";
@@ -61,6 +69,8 @@ import {
   updatePluginsSerially,
 } from "@/settings/pluginStoreListing.js";
 import { useScopedPluginManagementStore } from "@/store/pluginManagementStore.js";
+import { hasWorkModeBuiltinOverrides } from "@/store/pluginManagementStoreEnabled.js";
+import { useZCodeStoreWithDefault } from "@/store/StoreProvider.js";
 import { useTabStore } from "@/store/TabStoreProvider.js";
 import type { ConfigWorkspaceTarget } from "@/workspace-config-catalog/index.js";
 import {
@@ -83,6 +93,8 @@ import {
 
 type PluginTabTarget = "plugins" | "mcps" | "skills" | "commands";
 type PluginTab = Exclude<PluginTabTarget, "commands">;
+
+const NOOP_SET_WORK_MODE = (_mode: string) => {};
 
 function normalizePluginTab(tab: PluginTabTarget): PluginTab {
   return tab === "commands" ? "plugins" : tab;
@@ -199,6 +211,23 @@ function PluginList({
   const resetPluginConfig = usePluginManagementStore((state) => state.resetPluginConfig);
   const togglingPluginId = usePluginManagementStore((state) => state.togglingPluginId);
   const activeOperations = usePluginManagementStore((state) => state.activeOperations);
+  const workMode = usePluginManagementStore((state) => state.workMode);
+  const modeEnabledPlugins = usePluginManagementStore((state) => state.modeEnabledPlugins);
+  const enabledPlugins = usePluginManagementStore((state) => state.enabledPlugins);
+  const hasLoaded = usePluginManagementStore((state) => state.hasLoaded);
+  const syncWorkMode = usePluginManagementStore((state) => state.syncWorkMode);
+  const setStoreWorkMode = usePluginManagementStore((state) => state.setWorkMode);
+  const resetWorkModeBuiltinPlugins = usePluginManagementStore(
+    (state) => state.resetWorkModeBuiltinPlugins,
+  );
+  const globalWorkMode = useZCodeStoreWithDefault(
+    (state) => state.workMode,
+    DEFAULT_WORK_MODE_ID,
+  );
+  const setGlobalWorkMode = useZCodeStoreWithDefault(
+    (state) => state.setWorkMode,
+    NOOP_SET_WORK_MODE,
+  );
   const [selectedPluginId, setSelectedPluginId] = useState<string | null>(null);
   const [pluginOptionsDrafts, setPluginOptionsDrafts] = useState<
     Record<string, Record<string, PluginOptionDraftValue>>
@@ -226,6 +255,27 @@ function PluginList({
     storeKey === targetKey &&
     currentAuthorityKey === (cacheAuthorityKey?.trim() || null) &&
     currentConfigScope === configScope;
+  const serverWorkModeSyncedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!storeMatchesTarget) {
+      serverWorkModeSyncedRef.current = null;
+      return;
+    }
+    if (!hasLoaded) return;
+    if (serverWorkModeSyncedRef.current === null) {
+      serverWorkModeSyncedRef.current = workMode;
+      if (globalWorkMode !== workMode) setGlobalWorkMode(workMode);
+      return;
+    }
+    if (globalWorkMode !== workMode) syncWorkMode(globalWorkMode);
+  }, [
+    globalWorkMode,
+    hasLoaded,
+    setGlobalWorkMode,
+    storeMatchesTarget,
+    syncWorkMode,
+    workMode,
+  ]);
   const storeItemById = useMemo(
     () =>
       new Map(
@@ -383,6 +433,43 @@ function PluginList({
       storeItemById,
     ],
   );
+  const handleWorkModeChange = useCallback(
+    async (nextWorkMode: string) => {
+      const normalized = normalizeWorkModeId(nextWorkMode);
+      if (normalized === usePluginManagementStore.getState().workMode) return;
+      const request = setStoreWorkMode(normalized, pluginManagementService);
+      setGlobalWorkMode(normalized);
+      const succeeded = await request;
+      if (!succeeded) {
+        const rolledBack = usePluginManagementStore.getState().workMode;
+        setGlobalWorkMode(rolledBack);
+        toast(
+          usePluginManagementStore.getState().error ??
+            intl.formatMessage({ id: "settings.interfaceMode.switchFailed" }),
+          { variant: "warning" },
+        );
+        return;
+      }
+      const finalMode = usePluginManagementStore.getState().workMode;
+      if (finalMode !== normalized) setGlobalWorkMode(finalMode);
+    },
+    [intl, pluginManagementService, setGlobalWorkMode, setStoreWorkMode],
+  );
+  const handleResetWorkModeBuiltinPlugins = useCallback(async () => {
+    const succeeded = await resetWorkModeBuiltinPlugins(pluginManagementService);
+    if (!succeeded) {
+      toast(
+        usePluginManagementStore.getState().error ??
+          intl.formatMessage({ id: "settings.plugins.workMode.resetFailed" }),
+        { variant: "warning" },
+      );
+    }
+  }, [intl, pluginManagementService, resetWorkModeBuiltinPlugins]);
+  const hasModeOverrides = hasWorkModeBuiltinOverrides({
+    workMode,
+    modeEnabledPlugins,
+    enabledPlugins,
+  });
   const handleTrustWorkspacePlugin = useCallback(
     async (pluginId: string) => {
       const plugin = plugins.find((candidate) => candidate.id === pluginId);
@@ -850,6 +937,9 @@ function PluginList({
             <span className="text-ui-sm font-normal text-foreground-subtle">
               {visibleInstalledPlugins.length}
             </span>
+            <span className="ml-1 text-ui-xs font-normal text-foreground-subtlest">
+              {intl.formatMessage({ id: "settings.plugins.installedModeNote" })}
+            </span>
           </h3>
           <div className="flex flex-wrap items-center gap-2">
             {dataSync.visible ? (
@@ -951,12 +1041,58 @@ function PluginList({
       </div>
       {!hasEmptySearchResult && visibleBuiltInPlugins.length > 0 ? (
         <div className="space-y-4">
-          <h3 className="flex h-7 items-center gap-1.5 text-ui-base font-medium text-foreground">
-            {intl.formatMessage({ id: "settings.plugin.plugins.builtIn" })}
-            <span className="text-ui-sm font-normal text-foreground-subtle">
-              {visibleBuiltInPlugins.length}
-            </span>
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="flex h-7 items-center gap-1.5 text-ui-base font-medium text-foreground">
+              {intl.formatMessage({ id: "settings.plugin.plugins.builtIn" })}
+              <span className="text-ui-sm font-normal text-foreground-subtle">
+                {visibleBuiltInPlugins.length}
+              </span>
+            </h3>
+            {configScope === "user" ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Select
+                  value={normalizeWorkModeId(workMode)}
+                  onValueChange={(value) => {
+                    void handleWorkModeChange(value);
+                  }}
+                >
+                  <SelectTrigger
+                    size="default"
+                    className="h-7 w-[188px] min-w-0"
+                    data-testid="plugin-work-mode-select"
+                    aria-label={intl.formatMessage({ id: "settings.interfaceMode" })}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {listWorkModes().map((definition) => (
+                      <SelectItem key={definition.id} value={definition.id}>
+                        {intl.formatMessage(
+                          { id: "settings.plugins.workMode.current" },
+                          {
+                            mode: intl.formatMessage({ id: definition.labelKey }),
+                          },
+                        )}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="default"
+                  className="h-7 px-2.5 font-normal"
+                  data-testid="plugin-work-mode-reset"
+                  disabled={!hasModeOverrides}
+                  onClick={() => {
+                    void handleResetWorkModeBuiltinPlugins();
+                  }}
+                >
+                  {intl.formatMessage({ id: "settings.plugins.workMode.reset" })}
+                </Button>
+              </div>
+            ) : null}
+          </div>
           {renderPluginRows(visibleBuiltInPlugins)}
         </div>
       ) : null}

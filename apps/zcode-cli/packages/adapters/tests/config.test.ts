@@ -13,6 +13,9 @@ import {
   loadFileConfig,
   removePluginFromFileConfig,
   removeSuppressedBuiltinInFileConfig,
+  resetWorkModeBuiltinPluginsInFileConfig,
+  setWorkModeInFileConfig,
+  updateModePluginEnabledInFileConfig,
   updatePluginEnabledInFileConfig,
   updatePluginOptionsInFileConfig,
 } from "../src/config/file-config.adapter.js";
@@ -2417,6 +2420,140 @@ describe("config adapters", () => {
     const removed = await removeSuppressedBuiltinInFileConfig(path, id);
     expect(removed.suppressed).toBe(false);
     expect(JSON.parse(await readFile(path, "utf8")).plugins.suppressedBuiltins).toEqual([]);
+  });
+
+  it("normalizes work modes and ignores work mode fields from project config", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "zcode-config-work-mode-"));
+    const userPath = join(dir, "user.json");
+    const workspacePath = join(dir, ".zcode", "config.json");
+    const docsId = "documents@zcode-plugins-official";
+    const pdfId = "pdf@zcode-plugins-official";
+    try {
+      await mkdir(join(dir, ".zcode"), { recursive: true });
+      await writeFile(
+        userPath,
+        JSON.stringify({
+          plugins: {
+            workMode: "general",
+            enabledPlugins: { "team@custom": true },
+            modeEnabledPlugins: {
+              CODING: { [docsId]: true },
+              concise: { [pdfId]: true },
+            },
+          },
+        }),
+      );
+      await writeFile(
+        workspacePath,
+        JSON.stringify({
+          plugins: {
+            workMode: "coding",
+            modeEnabledPlugins: { coding: { [pdfId]: false } },
+            enabledPlugins: { "workspace-only@fixture": true },
+          },
+        }),
+      );
+      const result = createConfig({
+        env: {},
+        userConfigPath: userPath,
+        projectConfigPath: workspacePath,
+        workingDirectory: dir,
+      });
+      expect(result.config.plugins.workMode).toBe("office");
+      expect(result.config.plugins.modeEnabledPlugins).toEqual({
+        coding: { [docsId]: true },
+        office: { [pdfId]: true },
+      });
+      expect(result.config.plugins.enabledPlugins).toEqual({
+        "team@custom": true,
+        "workspace-only@fixture": true,
+      });
+      expect(result.sources.plugins.enabled[pdfId]).toBe("user");
+      expect(result.sources.plugins.enabled[docsId]).toBeUndefined();
+      expect(result.sources.plugins.enabled["workspace-only@fixture"]).toBe("workspace");
+    } finally {
+      await rm(dir, { force: true, recursive: true });
+    }
+  });
+
+  it("writes work mode changes in one atomic lock and write without touching unrelated fields", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "zcode-work-mode-atomic-"));
+    const path = join(dir, "config.json");
+    const docsId = "documents@zcode-plugins-official";
+    const pdfId = "pdf@zcode-plugins-official";
+    const computerUseId = "computer-use@zcode-plugins-official";
+    const initial = {
+      extra: "keep",
+      plugins: {
+        workMode: "general",
+        enabledPlugins: {
+          [docsId]: true,
+          [computerUseId]: false,
+          "team-tools@custom-market": false,
+        },
+        modeEnabledPlugins: {
+          coding: { [docsId]: true },
+          office: { [pdfId]: false },
+        },
+      },
+    };
+    try {
+      await writeFile(path, JSON.stringify(initial));
+      const lockMock = vi.mocked(withFileLock);
+      const renameMock = vi.mocked(fsPromises.rename);
+
+      lockMock.mockClear();
+      renameMock.mockClear();
+      const switched = await setWorkModeInFileConfig(path, "MINIMAL");
+      expect(switched.workMode).toBe("minimal");
+      expect(lockMock).toHaveBeenCalledTimes(1);
+      expect(renameMock).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(await readFile(path, "utf8"))).toEqual({
+        ...initial,
+        plugins: { ...initial.plugins, workMode: "minimal" },
+      });
+
+      lockMock.mockClear();
+      renameMock.mockClear();
+      const override = await updateModePluginEnabledInFileConfig(path, "coding", pdfId, true, false);
+      expect(override.enabled).toBe(true);
+      expect(override.modeEnabledPlugins.coding?.[pdfId]).toBe(true);
+      expect(lockMock).toHaveBeenCalledTimes(1);
+      expect(renameMock).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(await readFile(path, "utf8")).plugins.modeEnabledPlugins).toEqual({
+        coding: { [docsId]: true, [pdfId]: true },
+        office: { [pdfId]: false },
+      });
+
+      lockMock.mockClear();
+      await updateModePluginEnabledInFileConfig(path, "coding", docsId, false, false);
+      const afterDefault = JSON.parse(await readFile(path, "utf8"));
+      expect(afterDefault.plugins.modeEnabledPlugins).toEqual({
+        coding: { [pdfId]: true },
+        office: { [pdfId]: false },
+      });
+      expect(afterDefault.plugins.enabledPlugins).toEqual({
+        [computerUseId]: false,
+        "team-tools@custom-market": false,
+      });
+
+      lockMock.mockClear();
+      renameMock.mockClear();
+      const reset = await resetWorkModeBuiltinPluginsInFileConfig(path, "office");
+      expect(reset.workMode).toBe("office");
+      expect(reset.modeEnabledPlugins).toEqual({ coding: { [pdfId]: true } });
+      expect(lockMock).toHaveBeenCalledTimes(1);
+      expect(renameMock).toHaveBeenCalledTimes(1);
+      const afterReset = JSON.parse(await readFile(path, "utf8"));
+      expect(afterReset.extra).toBe("keep");
+      expect(afterReset.plugins.workMode).toBe("minimal");
+      expect(afterReset.plugins.modeEnabledPlugins).toEqual({ coding: { [pdfId]: true } });
+      expect(afterReset.plugins.enabledPlugins).toEqual({
+        "team-tools@custom-market": false,
+      });
+    } finally {
+      await rm(dir, { force: true, recursive: true });
+    }
   });
 });
 

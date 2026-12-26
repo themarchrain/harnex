@@ -3252,6 +3252,11 @@ export const zcodePluginsListResultSchema = z
   .object({
     plugins: z.array(zcodePluginInfoSchema),
     diagnostics: z.array(zcodePluginDiagnosticSchema),
+    workMode: nonEmptyString.optional(),
+    modeEnabledPlugins: z
+      .record(z.string(), z.record(z.string(), z.boolean()))
+      .optional(),
+    enabledPlugins: z.record(z.string(), z.boolean()).optional(),
   })
   .strict();
 export type ZCodePluginsListResult = z.infer<typeof zcodePluginsListResultSchema>;
@@ -3770,6 +3775,42 @@ export const zcodePluginsSetEnabledResultSchema = z
   })
   .strict();
 export type ZCodePluginsSetEnabledResult = z.infer<typeof zcodePluginsSetEnabledResultSchema>;
+
+export const zcodePluginsSetWorkModeParamsSchema = z
+  .object({
+    workspace: zcodeWorkspaceRefSchema,
+    workMode: nonEmptyString,
+  })
+  .strict();
+export type ZCodePluginsSetWorkModeParams = z.infer<typeof zcodePluginsSetWorkModeParamsSchema>;
+export const zcodePluginsSetWorkModeResultSchema = z
+  .object({
+    workMode: nonEmptyString,
+    modeEnabledPlugins: z
+      .record(z.string(), z.record(z.string(), z.boolean()))
+      .optional(),
+  })
+  .strict();
+export type ZCodePluginsSetWorkModeResult = z.infer<typeof zcodePluginsSetWorkModeResultSchema>;
+
+export const zcodePluginsResetWorkModeBuiltinPluginsParamsSchema = z
+  .object({
+    workspace: zcodeWorkspaceRefSchema,
+    workMode: nonEmptyString,
+  })
+  .strict();
+export type ZCodePluginsResetWorkModeBuiltinPluginsParams = z.infer<
+  typeof zcodePluginsResetWorkModeBuiltinPluginsParamsSchema
+>;
+export const zcodePluginsResetWorkModeBuiltinPluginsResultSchema = z
+  .object({
+    workMode: nonEmptyString,
+    modeEnabledPlugins: z.record(z.string(), z.record(z.string(), z.boolean())),
+  })
+  .strict();
+export type ZCodePluginsResetWorkModeBuiltinPluginsResult = z.infer<
+  typeof zcodePluginsResetWorkModeBuiltinPluginsResultSchema
+>;
 
 /** 信任或撤销一个项目目录插件；只写目标 Host 的用户域记录，对新会话生效。 */
 export const zcodePluginsWorkspaceTrustParamsSchema = z
@@ -4556,6 +4597,8 @@ export const zcodeProtocolMethods = {
   workflowsForRun: "workflows/forRun",
   pluginsResolveSuggestedReference: "plugins/resolveSuggestedReference",
   pluginsSetEnabled: "plugins/setEnabled",
+  pluginsSetWorkMode: "plugins/setWorkMode",
+  pluginsResetWorkModeBuiltinPlugins: "plugins/resetWorkModeBuiltinPlugins",
   pluginsWorkspaceTrust: "plugins/workspaceTrust",
   pluginsOverview: "plugins/overview",
   pluginsMarketplaceAdd: "plugins/marketplace/add",

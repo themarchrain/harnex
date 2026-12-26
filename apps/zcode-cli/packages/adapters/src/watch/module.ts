@@ -4,7 +4,7 @@
  */
 export const liveConfigWatchModule = {
   id: "live-config-watch",
-  requires: ["zcode-cli", "plugin-discovery", "workspace-plugin-declaration"],
+  requires: ["zcode-cli", "plugin-discovery", "workspace-plugin-declaration", "shared"],
   provides: ["live-config-watch"],
   publicEntrypoints: ["watched-source.ts", "contract.ts", "../plugins/live-inventory.ts"],
 } as const;

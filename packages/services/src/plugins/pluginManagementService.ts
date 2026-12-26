@@ -49,6 +49,8 @@ export interface PluginManagementServiceDependencies {
     | "validatePlugin"
     | "describePlugin"
     | "setPluginEnabled"
+    | "setWorkMode"
+    | "resetWorkModeBuiltinPlugins"
     | "setWorkspacePluginTrust"
   >;
 }
@@ -236,6 +238,8 @@ export function createPluginManagementService(
       observe(params.enabled ? "enable" : "disable", params, (clean) =>
         agent.setPluginEnabled(clean as typeof params),
       ),
+    setWorkMode: (params) => agent.setWorkMode(params),
+    resetWorkModeBuiltinPlugins: (params) => agent.resetWorkModeBuiltinPlugins(params),
     setWorkspacePluginTrust: (params) => agent.setWorkspacePluginTrust(params),
   };
 }

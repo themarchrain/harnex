@@ -1,5 +1,6 @@
 import type { IPluginManagementService } from "@zcode/services";
 import {
+  normalizeWorkModeId,
   remoteHostIdFromWorkspaceIdentity,
   parseRemoteWorkspaceIdentity,
   type ZCodePluginScope,
@@ -259,6 +260,14 @@ async function runLoadInto(
   const list = listResult.status === "fulfilled" ? listResult.value : undefined;
   const overview = overviewResult.status === "fulfilled" ? overviewResult.value : undefined;
   return {
+    ...(list
+      ? {
+          workMode: normalizeWorkModeId(list.workMode),
+          modeEnabledPlugins: list.modeEnabledPlugins ?? {},
+          enabledPlugins: list.enabledPlugins ?? {},
+        }
+      : {}),
+    hasLoaded: list !== undefined,
     plugins: list?.plugins ?? [],
     marketplaces: overview?.marketplaces ?? [],
     // 目录失败表示来源未知，不能把仍在工作的已安装插件误判为孤立安装。

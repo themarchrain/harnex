@@ -80,6 +80,8 @@ import type {
   ZCodePluginsDescribeResult,
   ZCodePluginsValidateResult,
   ZCodePluginsSetEnabledResult,
+  ZCodePluginsSetWorkModeResult,
+  ZCodePluginsResetWorkModeBuiltinPluginsResult,
   ZCodePluginsWorkspaceTrustResult,
   ZCodePluginsCancelOperationResult,
   ZCodePluginOperationProgressNotification,
@@ -189,6 +191,8 @@ import type {
   ZCodeAgentRemovePluginMarketplaceParams,
   ZCodeAgentRestoreBuiltinPluginParams,
   ZCodeAgentSetPluginEnabledParams,
+  ZCodeAgentSetWorkModeParams,
+  ZCodeAgentResetWorkModeBuiltinPluginsParams,
   ZCodeAgentSetWorkspacePluginTrustParams,
   ZCodeAgentSetAutomationEnabledParams,
   ZCodeAgentUninstallPluginParams,
@@ -911,6 +915,10 @@ export interface IZCodeAgentService {
   validatePlugin(params: ZCodeAgentValidatePluginParams): Promise<ZCodePluginsValidateResult>;
   describePlugin(params: ZCodeAgentDescribePluginParams): Promise<ZCodePluginsDescribeResult>;
   setPluginEnabled(params: ZCodeAgentSetPluginEnabledParams): Promise<ZCodePluginsSetEnabledResult>;
+  setWorkMode(params: ZCodeAgentSetWorkModeParams): Promise<ZCodePluginsSetWorkModeResult>;
+  resetWorkModeBuiltinPlugins(
+    params: ZCodeAgentResetWorkModeBuiltinPluginsParams,
+  ): Promise<ZCodePluginsResetWorkModeBuiltinPluginsResult>;
   setWorkspacePluginTrust(
     params: ZCodeAgentSetWorkspacePluginTrustParams,
   ): Promise<ZCodePluginsWorkspaceTrustResult>;

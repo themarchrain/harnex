@@ -796,7 +796,7 @@ modules:
       - apps/zcode-cli/packages/adapters/src/plugins/live-inventory.ts
       - apps/zcode-cli/packages/adapters/tests/watched-source-directories.test.ts
     managed: true
-    requires: [zcode-cli, plugin-discovery, workspace-plugin-declaration]
+    requires: [zcode-cli, plugin-discovery, workspace-plugin-declaration, shared]
     publicEntrypoints:
       - apps/zcode-cli/packages/adapters/src/watch/watched-source.ts
       - apps/zcode-cli/packages/adapters/src/watch/contract.ts
@@ -2776,3 +2776,10 @@ exceptions:
     rule: unmanaged-new-file
     paths: [packages/desktop/src/main/desktopWindowTransform.ts]
     reason: v4.2.0 已合入的 Linux 窗口缩放/拖动状态跟踪器（commit 3f367f4680），位于既有的 desktopWindowChrome.ts 同目录并仅由其调用以在非拖动期间移除外壳 clip-path；原提交漏登架构例外，不新增模块边界，接管整个 desktop 主进程目录不在本次开源同步范围内。
+  - id: extensible-work-mode-unmanaged-files
+    rule: unmanaged-new-file
+    paths:
+      - packages/shared/src/work-mode.ts
+      - packages/ui/src/lib/interfaceMode.ts
+      - packages/ui/src/lib/workModeSwitch.ts
+    reason: 可扩展工作模式注册表与有效插件判定（work-mode.ts）需要同时被 CLI 与 UI 复用，UI 的全局模式切换 hook（workModeSwitch.ts）只组合现有 store 与插件服务；interfaceMode.ts 仅追加 workMode 存储键与兼容投影。三者不接管 shared/ui 未受管模块，不新增 owner 或协议边界。

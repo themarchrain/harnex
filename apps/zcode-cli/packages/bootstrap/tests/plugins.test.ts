@@ -368,7 +368,10 @@ describe("ZCode plugins", () => {
       await writeFile(
         userConfigPath,
         JSON.stringify({
-          plugins: { enabledPlugins: { "documents@zcode-plugins-official": false } },
+          plugins: {
+            workMode: "office",
+            enabledPlugins: { "documents@zcode-plugins-official": false },
+          },
         }),
       );
       const outcome = await resolveZCodePlugins({
@@ -2891,13 +2894,13 @@ describe("ZCode plugins", () => {
         skillCount: 1,
         skillRootCount: 1,
       });
-      // 0.2.0 起 documents 同时提供 docx 与 docx-viewer 两个 skill，并带查看面板的 MCP server。
+      // 编程模式默认关闭文档插件，因此启动发现不激活其 skill 与 MCP。
       expect(documentPlugin).toMatchObject({
-        enabled: true,
-        mcpServerNames: ["plugin:documents:documents"],
+        enabled: false,
+        mcpServerNames: [],
         name: "documents",
-        skillCount: 2,
-        skillRootCount: 1,
+        skillCount: 0,
+        skillRootCount: 0,
       });
       // 回归原因：启动发现链路与 overview 使用同一份 browser-use 内置内容，
       // web-gui-tester 加入后这里也必须稳定报告两个 skill。

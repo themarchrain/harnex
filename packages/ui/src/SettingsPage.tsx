@@ -1,4 +1,4 @@
-import { useSetInterfaceModeWithTelemetry } from "@/lib/appTelemetry.js";
+import { useSetWorkModeWithTelemetry } from "@/lib/workModeSwitch.js";
 import { DataSyncSection } from "@/data-sync/index.js";
 import { getWorkspaceSourceServerId } from "@/conversation-workspace-target/sourceIdentity.js";
 /* oxlint-disable eslint(max-lines) */
@@ -16,6 +16,7 @@ import {
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type ComponentProps,
   type ReactNode,
 } from "react";
 import type {
@@ -310,6 +311,13 @@ function SettingsSidebarButton({
   );
 }
 
+function GeneralSectionWithWorkMode(
+  props: Omit<ComponentProps<typeof GeneralSectionContent>, "workMode">,
+) {
+  const workMode = useZCodeStore((state) => state.workMode);
+  return <GeneralSectionContent {...props} workMode={workMode} />;
+}
+
 export function SettingsPage({
   isDesktop,
   isWindowsDesktop,
@@ -458,8 +466,6 @@ export function SettingsPage({
   const [settingsBreadcrumbItems, setSettingsBreadcrumbItems] = useState<
     readonly SettingsBreadcrumbItem[]
   >([]);
-  const interfaceMode = useZCodeStore((state) => state.interfaceMode);
-  const setInterfaceMode = useSetInterfaceModeWithTelemetry(platform, "app.setting");
   const theme = useZCodeStore((state) => state.theme);
   const setTheme = useZCodeStore((state) => state.setTheme);
   const appearancePreferences = useZCodeStore((state) => state.appearancePreferences);
@@ -813,6 +819,21 @@ export function SettingsPage({
   const selectDirectory = useSelectDirectory();
   const services = useServices();
   const localHostServices = useBaseWorkspaceServices();
+  const switchWorkMode = useSetWorkModeWithTelemetry(platform, "app.setting", {
+    pluginService: localHostServices.pluginManagementService,
+    workspacePath: activeWorkspacePath ?? captionWorkspacePath ?? null,
+    workspaceIdentity: activeWorkspaceIdentity,
+  });
+  const handleWorkModeChange = useCallback(
+    async (nextMode: string) => {
+      const succeeded = await switchWorkMode(nextMode);
+      if (!succeeded) {
+        toast(intl.formatMessage({ id: "settings.interfaceMode.switchFailed" }));
+      }
+      return succeeded;
+    },
+    [intl, switchWorkMode],
+  );
   const projectDirectory = useOptionalProjectDirectory();
   // SettingsPage 可能挂在远端 workspace 的 ServiceProvider 下；共享设置属于本机 Host，
   // 读写必须固定走本机 settingService，否则会写进远端 setting。
@@ -1726,6 +1747,9 @@ export function SettingsPage({
                   onLogout={onLogout}
                   settingsButtonMode="back"
                   user={user}
+                  workspacePath={activeWorkspacePath ?? captionWorkspacePath ?? undefined}
+                  workspaceIdentity={activeWorkspaceIdentity}
+                  workspaceRemoteSessionId={activeWorkspaceTab?.remoteSessionId ?? undefined}
                   // 头像菜单是 WorkspaceSidebarFooter 的共享菜单，Settings 场景不能丢失桌面平台能力。
                   // 之前这里没透传 isDesktop，导致同一个头像菜单在设置页缺少界面缩放入口。
                   isDesktop={isDesktop}
@@ -1847,10 +1871,10 @@ export function SettingsPage({
                         ) : null}
                         <div className="space-y-8">
                           {activeSection === "general" ? (
-                            <GeneralSectionContent
+                            <GeneralSectionWithWorkMode
                               localePreference={localePreference}
-                              interfaceMode={interfaceMode}
-                              setInterfaceMode={setInterfaceMode}
+                              setWorkMode={handleWorkModeChange}
+                              onOpenPlugins={() => navigateToSettingsSection("plugin")}
                               isDesktop={isDesktop}
                               isWindowsDesktop={isWindowsDesktop}
                               isLinuxDesktop={isLinuxDesktop}

@@ -47,6 +47,8 @@ export const ConfigKey = {
   PluginsEnabled: "plugins.enabled",
   PluginsDirs: "plugins.dirs",
   PluginsEnabledPlugins: "plugins.enabledPlugins",
+  PluginsWorkMode: "plugins.workMode",
+  PluginsModeEnabledPlugins: "plugins.modeEnabledPlugins",
   PluginsExtraKnownMarketplaces: "plugins.extraKnownMarketplaces",
   PluginsOptions: "plugins.options",
   PluginsSuppressedBuiltins: "plugins.suppressedBuiltins",
@@ -128,7 +130,11 @@ export type ConfigValue<K extends ConfigKey> = K extends "modelStream.idleTimeou
                             ? string[]
                             : K extends "plugins.enabledPlugins"
                               ? Record<string, boolean>
-                              : K extends "plugins.extraKnownMarketplaces"
+                              : K extends "plugins.workMode"
+                                ? string
+                                : K extends "plugins.modeEnabledPlugins"
+                                  ? Record<string, Record<string, boolean>>
+                                  : K extends "plugins.extraKnownMarketplaces"
                                 ? PluginConfig["extraKnownMarketplaces"]
                                 : K extends "plugins.options"
                                   ? Record<string, PluginOptionValues>
@@ -323,6 +329,8 @@ export const DefaultRuntimeConfig: RuntimeConfig = {
     dirs: [],
     enabled: true,
     enabledPlugins: {},
+    workMode: "coding",
+    modeEnabledPlugins: {},
     extraKnownMarketplaces: {},
     options: {},
     suppressedBuiltins: [],

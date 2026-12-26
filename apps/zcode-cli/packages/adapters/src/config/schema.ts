@@ -1,5 +1,6 @@
 /* eslint-disable max-lines -- zcode-cli 配置 schema 需要集中维护文件解析和 provider 继承，拆散会让配置语义更难对齐。 */
 import { z } from "zod";
+import { normalizeWorkModeId } from "@zcode/shared";
 import type { RuntimeConfigPatch } from "@zcode/contracts";
 
 const stringRecordSchema = z.record(z.string(), z.string());
@@ -163,10 +164,17 @@ const pluginMarketplaceSourceSchema = z.discriminatedUnion("source", [
     .strict(),
 ]);
 
+const pluginModeEnabledPluginsSchema = z.record(
+  z.string().min(1),
+  z.record(z.string().min(1), z.boolean()),
+);
+
 const pluginsSchema = z.object({
   enabled: z.boolean().optional(),
   dirs: z.array(z.string().min(1)).optional(),
   enabledPlugins: z.record(z.string(), z.boolean()).optional(),
+  workMode: z.string().min(1).optional(),
+  modeEnabledPlugins: pluginModeEnabledPluginsSchema.optional(),
   extraKnownMarketplaces: z
     .record(z.string().min(1), z.object({ source: pluginMarketplaceSourceSchema }).strict())
     .optional(),
@@ -506,12 +514,33 @@ function normalizePluginConfig(
     }
     delete options[LEGACY_CUA_PLUGIN_ID];
   }
+  const workMode =
+    plugins.workMode === undefined ? undefined : normalizeWorkModeId(plugins.workMode);
+  const modeEnabledPlugins = normalizeModeEnabledPlugins(plugins.modeEnabledPlugins);
   return {
     ...plugins,
     ...(enabledPlugins ? { enabledPlugins } : {}),
+    ...(workMode ? { workMode } : {}),
+    ...(modeEnabledPlugins ? { modeEnabledPlugins } : {}),
     ...(suppressedBuiltins ? { suppressedBuiltins } : {}),
     ...(options ? { options } : {}),
   };
+}
+
+function normalizeModeEnabledPlugins(
+  value: Record<string, Record<string, boolean>> | undefined,
+): Record<string, Record<string, boolean>> | undefined {
+  if (!value) return undefined;
+  const normalized: Record<string, Record<string, boolean>> = {};
+  for (const [mode, entries] of Object.entries(value)) {
+    const normalizedMode = normalizeWorkModeId(mode);
+    const target = { ...normalized[normalizedMode] };
+    for (const [pluginId, enabled] of Object.entries(entries)) {
+      target[canonicalizePluginId(pluginId)] = enabled;
+    }
+    if (Object.keys(target).length > 0) normalized[normalizedMode] = target;
+  }
+  return normalized;
 }
 
 function normalizeConfigFileInput(value: unknown, diagnostics: ConfigDiagnostic[]): unknown {

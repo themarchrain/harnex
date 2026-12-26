@@ -35,7 +35,9 @@ import {
   zcodePluginsOverviewResultSchema,
   zcodePluginsCancelOperationParamsSchema,
   zcodePluginsCancelOperationResultSchema,
+  zcodePluginsResetWorkModeBuiltinPluginsResultSchema,
   zcodePluginsSetEnabledParamsSchema,
+  zcodePluginsSetWorkModeResultSchema,
   zcodePluginsValidateResultSchema,
 } from "@zcode/shared";
 import { getCliStorageRoot, getPluginStorageRoot } from "../src/app/paths.js";
@@ -48,9 +50,11 @@ import {
   installPlugin,
   listPlugins,
   normalizePluginRootForComparison,
+  resetWorkModeBuiltinPlugins,
   restoreBuiltinPlugin,
   setPluginEnabled,
   setPluginWorkspaceTrust,
+  setWorkMode,
   updatePlugin,
 } from "../src/zcode-protocol/plugins.js";
 import { withPluginStorageLock } from "../src/lib/plugin-storage-lock.js";
@@ -602,9 +606,71 @@ describe("plugins protocol contracts", () => {
         const list = await listPlugins(context, { workspace, configScope: "user" });
         expect(list.plugins.find((plugin) => plugin.id === pluginId)).toMatchObject({
           enabled,
-          enabledSource: "user",
+          ...(enabled ? { enabledSource: "user" } : {}),
         });
       }
+    } finally {
+      await rm(userConfigPath, { force: true });
+    }
+  });
+
+  it("switches work mode and resets builtin overrides through atomic protocol handlers", async () => {
+    const userConfigPath = join(FAKE_HOME, ".harnex", "cli", "config.json");
+    const workspace = { workspacePath: FAKE_HOME, workspaceKey: FAKE_HOME };
+    const context = {} as ZCodeProtocolAgentServerContext;
+    const docsId = "documents@zcode-plugins-official";
+    const pdfId = "pdf@zcode-plugins-official";
+    try {
+      await writeTestFile(
+        userConfigPath,
+        JSON.stringify({
+          plugins: {
+            workMode: "general",
+            enabledPlugins: { [docsId]: true, "team-tools@custom-market": false },
+            modeEnabledPlugins: {
+              coding: { [pdfId]: true },
+              office: { [docsId]: false },
+            },
+          },
+        }),
+      );
+      expect(zcodeProtocolMethods.pluginsSetWorkMode).toBe("plugins/setWorkMode");
+      expect(zcodeProtocolMethods.pluginsResetWorkModeBuiltinPlugins).toBe(
+        "plugins/resetWorkModeBuiltinPlugins",
+      );
+
+      const switched = await setWorkMode(context, { workspace, workMode: "coding" });
+      expect(switched.workMode).toBe("coding");
+      expect(zcodePluginsSetWorkModeResultSchema.parse(switched).workMode).toBe("coding");
+      let stored = JSON.parse(await readFile(userConfigPath, "utf8"));
+      expect(stored.plugins.workMode).toBe("coding");
+      expect(stored.plugins.modeEnabledPlugins.office).toEqual({ [docsId]: false });
+
+      const list = await listPlugins(context, { workspace, configScope: "user" });
+      expect(zcodePluginsListResultSchema.parse(list).workMode).toBe("coding");
+      expect(list.modeEnabledPlugins).toEqual({
+        coding: { [pdfId]: true },
+        office: { [docsId]: false },
+      });
+
+      const toggled = await setPluginEnabled(context, {
+        workspace,
+        pluginId: docsId,
+        enabled: true,
+        scope: "user",
+      });
+      expect(toggled.enabled).toBe(true);
+      stored = JSON.parse(await readFile(userConfigPath, "utf8"));
+      expect(stored.plugins.modeEnabledPlugins.coding[docsId]).toBe(true);
+      expect(stored.plugins.enabledPlugins[docsId]).toBeUndefined();
+
+      const reset = await resetWorkModeBuiltinPlugins(context, { workspace, workMode: "coding" });
+      expect(reset.workMode).toBe("coding");
+      expect(reset.modeEnabledPlugins).toEqual({ office: { [docsId]: false } });
+      expect(zcodePluginsResetWorkModeBuiltinPluginsResultSchema.parse(reset)).toEqual(reset);
+      stored = JSON.parse(await readFile(userConfigPath, "utf8"));
+      expect(stored.plugins.modeEnabledPlugins).toEqual({ office: { [docsId]: false } });
+      expect(stored.plugins.enabledPlugins).toEqual({ "team-tools@custom-market": false });
     } finally {
       await rm(userConfigPath, { force: true });
     }

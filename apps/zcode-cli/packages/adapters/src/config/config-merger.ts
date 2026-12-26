@@ -39,6 +39,9 @@ export function mergeConfigs(...configs: PrioritizedConfig[]): RuntimeConfigPatc
             delete projectPlugins.extraKnownMarketplaces;
             // 项目选项可控制插件启动路径，不能混入可信用户配置；私有项目选项在合并后独立叠加。
             delete projectPlugins.options;
+            // 工作模式与按模式的内置插件覆盖是用户级偏好，项目层不能改写。
+            delete projectPlugins.workMode;
+            delete projectPlugins.modeEnabledPlugins;
             return { ...inputConfig, plugins: projectPlugins };
           })()
         : inputConfig;
@@ -103,6 +106,14 @@ export function mergeConfigs(...configs: PrioritizedConfig[]): RuntimeConfigPatc
                 ...previousPlugins?.enabledPlugins,
                 ...config.plugins.enabledPlugins,
               },
+            }
+          : {}),
+        ...(config.plugins.modeEnabledPlugins
+          ? {
+              modeEnabledPlugins: mergePluginModeOverrides(
+                previousPlugins?.modeEnabledPlugins,
+                config.plugins.modeEnabledPlugins,
+              ),
             }
           : {}),
         ...(config.plugins.extraKnownMarketplaces
@@ -170,6 +181,20 @@ function mergePluginOptions(
     merged[pluginId] = {
       ...(merged[pluginId] ?? {}),
       ...options,
+    };
+  }
+  return merged;
+}
+
+function mergePluginModeOverrides(
+  current: Record<string, Record<string, boolean>> | undefined,
+  next: Record<string, Record<string, boolean>>,
+): Record<string, Record<string, boolean>> {
+  const merged: Record<string, Record<string, boolean>> = { ...(current ?? {}) };
+  for (const [mode, entries] of Object.entries(next)) {
+    merged[mode] = {
+      ...(merged[mode] ?? {}),
+      ...entries,
     };
   }
   return merged;

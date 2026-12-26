@@ -11,6 +11,9 @@ import {
   removePluginEnabledFromFileConfig,
   removePluginFromFileConfig,
   removeSuppressedBuiltinInFileConfig,
+  resetWorkModeBuiltinPluginsInFileConfig,
+  setWorkModeInFileConfig,
+  updateModePluginEnabledInFileConfig,
   updatePluginEnabledInFileConfig,
   type ConfigResult,
 } from "@zcode/adapters/config";
@@ -57,7 +60,10 @@ import { ZCODE_OFFICIAL_PLUGIN_MARKETPLACE, isOfficialMarketplaceId } from "@zco
 import {
   DEFAULT_PLUGIN_MARKETPLACES,
   ZCODE_CUA_OFFICIAL_PLUGIN_ID,
+  isUserFacingPlugin,
   isZCodeCuaInternalFeatureEnabled,
+  normalizeWorkModeId,
+  resolveDefaultBuiltinPluginEnabledForMode,
 } from "@zcode/shared";
 import {
   resolveOfficialPluginRoots,
@@ -129,6 +135,28 @@ export interface SetZCodePluginEnabledResult {
   enabled: boolean;
   path: string;
   plugin: PluginMetadata;
+}
+
+export interface ZCodeWorkModeOptions {
+  env?: NodeJS.ProcessEnv;
+  projectConfigPath?: string;
+  skipUserConfig?: boolean;
+  userConfigPath?: string;
+  workingDirectory?: string;
+}
+
+export interface SetZCodeWorkModeOptions extends ZCodeWorkModeOptions {
+  workMode: string;
+}
+
+export interface ResetZCodeWorkModeBuiltinPluginsOptions extends ZCodeWorkModeOptions {
+  workMode: string;
+}
+
+export interface ZCodeWorkModePatchResult {
+  modeEnabledPlugins: Record<string, Record<string, boolean>>;
+  path: string;
+  workMode: string;
 }
 
 export interface ZCodeMarketplaceSummaryData {
@@ -328,6 +356,7 @@ export async function resolveZCodePlugins(
         officialPluginsEnabledByDefault: DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
         storageRoot: pluginStorageRoot,
         workingDirectory,
+        workspaceEnabledPlugins: workspaceEnabledPluginsFromConfigResult(configResult),
         workspacePlugins: await resolveWorkspacePluginDiscovery({
           configResult,
           env: options.env,
@@ -345,6 +374,18 @@ export async function resolveZCodePlugins(
   return options.pluginPreparation
     ? await options.pluginPreparation.resolvePlugins(resolve)
     : await resolve();
+}
+
+function workspaceEnabledPluginsFromConfigResult(
+  configResult: ConfigResult,
+): Record<string, boolean> {
+  const enabled: Record<string, boolean> = {};
+  for (const [pluginId, scope] of Object.entries(configResult.sources.plugins.enabled)) {
+    if (scope !== "workspace") continue;
+    const value = configResult.config.plugins.enabledPlugins[pluginId];
+    if (typeof value === "boolean") enabled[pluginId] = value;
+  }
+  return enabled;
 }
 
 /**
@@ -578,11 +619,25 @@ async function setZCodePluginEnabledLocked(
     workingDirectory,
   });
   const plugin = resolvePluginSelector(options.plugin, outcome.plugins);
-  const patch = await updatePluginEnabledInFileConfig(
-    resolvePluginConfigPath(options, configResult, workingDirectory),
-    plugin.id,
-    options.enabled,
-  );
+  const scope = options.scope ?? "user";
+  const patch =
+    scope !== "workspace" && plugin.source === "official" && isUserFacingPlugin(plugin.id)
+      ? await updateModePluginEnabledInFileConfig(
+          configResult.sources.user.path,
+          normalizeWorkModeId(configResult.config.plugins.workMode),
+          plugin.id,
+          options.enabled,
+          resolveDefaultBuiltinPluginEnabledForMode(
+            normalizeWorkModeId(configResult.config.plugins.workMode),
+            plugin.id,
+            DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
+          ),
+        )
+      : await updatePluginEnabledInFileConfig(
+          resolvePluginConfigPath(options, configResult, workingDirectory),
+          plugin.id,
+          options.enabled,
+        );
 
   return {
     enabled: patch.enabled,
@@ -592,6 +647,32 @@ async function setZCodePluginEnabledLocked(
       enabled: patch.enabled,
     },
   };
+}
+
+/** 原子切换当前工作模式：只写 plugins.workMode，一次锁与一次写入。 */
+export async function setZCodeWorkMode(
+  options: SetZCodeWorkModeOptions,
+): Promise<ZCodeWorkModePatchResult> {
+  const { configResult } = await resolvePluginContext(options);
+  const patch = await setWorkModeInFileConfig(
+    configResult.sources.user.path,
+    options.workMode,
+  );
+  return {
+    ...patch,
+    modeEnabledPlugins: configResult.config.plugins.modeEnabledPlugins ?? {},
+  };
+}
+
+/** 原子清空某个工作模式的内置插件覆盖，恢复该模式默认值。 */
+export async function resetZCodeWorkModeBuiltinPlugins(
+  options: ResetZCodeWorkModeBuiltinPluginsOptions,
+): Promise<ZCodeWorkModePatchResult> {
+  const { configResult } = await resolvePluginContext(options);
+  return resetWorkModeBuiltinPluginsInFileConfig(
+    configResult.sources.user.path,
+    options.workMode,
+  );
 }
 
 export const addZCodePluginMarketplace = pluginMutation(addZCodePluginMarketplaceLocked);

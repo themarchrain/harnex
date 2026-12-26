@@ -9,7 +9,7 @@ import type {
   ZCodePluginScope,
   ZCodePluginsDescribeResult,
 } from "@zcode/shared";
-import { CLAUDE_OFFICIAL_PLUGIN_MARKETPLACE_ID } from "@zcode/shared";
+import { CLAUDE_OFFICIAL_PLUGIN_MARKETPLACE_ID, DEFAULT_WORK_MODE_ID } from "@zcode/shared";
 import type { IPluginManagementService } from "@zcode/services";
 import { logger } from "@/logger.js";
 import {
@@ -20,7 +20,12 @@ import {
   isPluginManagementChangeRelevant,
   notifyPluginManagementChange,
 } from "@/store/pluginManagementStoreLoading.js";
-import { setPluginEnabledOptimistically } from "@/store/pluginManagementStoreEnabled.js";
+import {
+  resetWorkModeBuiltinPluginsOptimistically,
+  setPluginEnabledOptimistically,
+  setWorkModeOptimistically,
+  syncWorkModeProjection,
+} from "@/store/pluginManagementStoreEnabled.js";
 
 // 市场详情按需拉取的组件清单缓存：按 pluginId 记 loading/data/error，避免重复请求与切换闪烁。
 export interface PluginDescribeEntry {
@@ -38,6 +43,9 @@ export interface PluginManagementState {
   /** Source 缓存权威：同一 home 路径下不同 Source 的投影不能互相复用。 */
   authorityKey: string | null;
   configScope: ZCodePluginScope | null;
+  workMode: string;
+  modeEnabledPlugins: Record<string, Record<string, boolean>>;
+  enabledPlugins: Record<string, boolean>;
   plugins: ZCodePluginInfo[];
   marketplaces: ZCodePluginMarketplaceSummary[];
   /** 最近一次 overview 是否成功；false 表示来源存在性未知，不能推导孤立状态。 */
@@ -47,6 +55,7 @@ export interface PluginManagementState {
   restorableBuiltins: ZCodeAvailablePluginSummary[];
   diagnostics: ZCodePluginDiagnostic[];
   loading: boolean;
+  hasLoaded: boolean;
   error: string | null;
   /**
    * 最近一次失败操作的归属插件：带 pluginId 的操作（如 setEnabled）失败写该
@@ -111,6 +120,9 @@ export interface PluginManagementState {
     pluginService: IPluginManagementService,
     scope?: ZCodePluginScope,
   ) => Promise<boolean>;
+  syncWorkMode: (workMode: string) => void;
+  setWorkMode: (workMode: string, pluginService: IPluginManagementService) => Promise<boolean>;
+  resetWorkModeBuiltinPlugins: (pluginService: IPluginManagementService) => Promise<boolean>;
   /**
    * 信任项目 `plugins.dirs` 声明的目录插件（docs/plugins/workspace-plugin-dir-trust.md）。
    * 写入目标 Host 的用户域记录后重新拉取列表；声明在审核后又变了时返回 declaration_changed。
@@ -147,6 +159,9 @@ export const createPluginManagementStore = (initialService?: IPluginManagementSe
     workspaceIdentity: null,
     authorityKey: null,
     configScope: null,
+    workMode: DEFAULT_WORK_MODE_ID,
+    modeEnabledPlugins: {},
+    enabledPlugins: {},
     plugins: [],
     marketplaces: [],
     marketplaceAvailabilityKnown: false,
@@ -155,6 +170,7 @@ export const createPluginManagementStore = (initialService?: IPluginManagementSe
     restorableBuiltins: [],
     diagnostics: [],
     loading: false,
+    hasLoaded: false,
     error: null,
     lastFailedPluginId: null,
     togglingPluginId: null,
@@ -204,6 +220,10 @@ export const createPluginManagementStore = (initialService?: IPluginManagementSe
               activeOperations: [],
               operationVersion: current.operationVersion + 1,
               togglingPluginId: null,
+              workMode: DEFAULT_WORK_MODE_ID,
+              modeEnabledPlugins: {},
+              enabledPlugins: {},
+              hasLoaded: false,
               plugins: [],
               marketplaces: [],
               availablePlugins: [],
@@ -438,6 +458,18 @@ export const createPluginManagementStore = (initialService?: IPluginManagementSe
 
     async setEnabled(pluginId, enabled, pluginService, scope = "user") {
       return setPluginEnabledOptimistically(set, get, pluginId, enabled, pluginService, scope);
+    },
+
+    syncWorkMode(workMode) {
+      syncWorkModeProjection(set, get, workMode);
+    },
+
+    async setWorkMode(workMode, pluginService) {
+      return setWorkModeOptimistically(set, get, workMode, pluginService);
+    },
+
+    async resetWorkModeBuiltinPlugins(pluginService) {
+      return resetWorkModeBuiltinPluginsOptimistically(set, get, pluginService);
     },
 
     async trustWorkspacePlugin(pluginId, pluginService) {

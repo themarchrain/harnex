@@ -1,9 +1,15 @@
-import { useSetInterfaceModeWithTelemetry } from "@/lib/appTelemetry.js";
+import { useSetWorkModeWithTelemetry } from "@/lib/workModeSwitch.js";
 import { SidebarNativeTooltip, ControlHintTooltip } from "@/ControlHintTooltip.js";
 /* oxlint-disable eslint(max-lines) -- footer 聚合账户、主题、模式和快捷键菜单。 */
 import type { Locale, UserInfo } from "@zcode/shared";
 import { memo, useCallback, useEffect, useState, type ReactNode } from "react";
-import { DesktopCommandIds, LOCALE_NATIVE_NAMES, SUPPORTED_LOCALES } from "@zcode/shared";
+import {
+  DesktopCommandIds,
+  listWorkModes,
+  LOCALE_NATIVE_NAMES,
+  normalizeWorkModeId,
+  SUPPORTED_LOCALES,
+} from "@zcode/shared";
 import {
   TID_LOGIN_MENU_ITEM,
   TID_LOGIN_TRIGGER,
@@ -44,11 +50,11 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { usePlatform } from "@/hooks/usePlatform.js";
+import { useOptionalServices } from "@/hooks/useServices.js";
 import { useOpenRewards } from "@/rewards/RewardsProvider.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useShortcutCommandLabel } from "@/shortcuts/useShortcutBindings.js";
 import { useZCodeStore } from "@/store/StoreProvider.js";
-import { normalizeInterfaceMode } from "@/lib/interfaceMode.js";
 import type { Theme } from "@/useTheme.js";
 import { WorkspaceWebRemoteControlTrigger } from "@/WorkspaceWebRemoteControlTrigger.js";
 import {
@@ -134,8 +140,13 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
   const { intl } = useZCodeIntl();
   const platform = usePlatform();
   const openRewards = useOpenRewards();
-  const interfaceMode = useZCodeStore((state) => state.interfaceMode);
-  const setInterfaceMode = useSetInterfaceModeWithTelemetry(platform, "app.profile");
+  const services = useOptionalServices();
+  const workMode = useZCodeStore((state) => state.workMode);
+  const setWorkMode = useSetWorkModeWithTelemetry(platform, "app.profile", {
+    pluginService: services?.pluginManagementService,
+    workspacePath,
+    workspaceIdentity,
+  });
   const zoomInShortcutLabel = useShortcutCommandLabel("zoomIn");
   const zoomOutShortcutLabel = useShortcutCommandLabel("zoomOut");
   const resetZoomShortcutLabel = useShortcutCommandLabel("resetZoom");
@@ -374,15 +385,20 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="w-48">
                 <DropdownMenuRadioGroup
-                  value={interfaceMode}
-                  onValueChange={(value) => setInterfaceMode(normalizeInterfaceMode(value))}
+                  value={normalizeWorkModeId(workMode)}
+                  onValueChange={(value) => {
+                    void setWorkMode(value).then((succeeded) => {
+                      if (!succeeded) {
+                        toast(intl.formatMessage({ id: "settings.interfaceMode.switchFailed" }));
+                      }
+                    });
+                  }}
                 >
-                  <DropdownMenuRadioItem value="coding">
-                    {intl.formatMessage({ id: "settings.interfaceMode.coding" })}
-                  </DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="office">
-                    {intl.formatMessage({ id: "settings.interfaceMode.office" })}
-                  </DropdownMenuRadioItem>
+                  {listWorkModes().map((definition) => (
+                    <DropdownMenuRadioItem key={definition.id} value={definition.id}>
+                      {intl.formatMessage({ id: definition.labelKey })}
+                    </DropdownMenuRadioItem>
+                  ))}
                 </DropdownMenuRadioGroup>
               </DropdownMenuSubContent>
             </DropdownMenuSub>

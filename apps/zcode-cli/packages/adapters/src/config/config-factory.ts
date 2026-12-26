@@ -17,7 +17,7 @@ import {
   DefaultRuntimeConfig,
   createWorkspaceHookBundleSnapshot,
 } from "@zcode/contracts";
-import { remoteWorkspaceTrustIdentity } from "@zcode/shared";
+import { normalizeWorkModeId, remoteWorkspaceTrustIdentity } from "@zcode/shared";
 import {
   buildWorkspaceHookBundleSnapshot,
   readWorkspaceHookScriptStates,
@@ -409,6 +409,12 @@ function resolvePluginConfigSources(input: {
   const options: Record<string, Record<string, PluginConfigScope>> = {};
 
   for (const pluginId of Object.keys(input.userConfig.plugins?.enabledPlugins ?? {})) {
+    enabled[pluginId] = "user";
+  }
+  const userWorkMode = normalizeWorkModeId(input.userConfig.plugins?.workMode);
+  for (const pluginId of Object.keys(
+    input.userConfig.plugins?.modeEnabledPlugins?.[userWorkMode] ?? {},
+  )) {
     enabled[pluginId] = "user";
   }
   for (const pluginId of Object.keys(input.projectConfig.plugins?.enabledPlugins ?? {})) {

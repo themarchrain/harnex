@@ -56,7 +56,7 @@ export function createMcpConfigurationLoader(options: McpConfigurationLoaderOpti
   async function load() {
     const pass = reader.begin();
     const { json, warnings } = pass;
-    const { files, merged } = await readLiveConfig(pass, options);
+    const { files, merged, workspaceEnabledPlugins } = await readLiveConfig(pass, options);
     // 磁盘配置每次从来源重算，不能把旧合并结果作为底层，否则删除的 server 会复活。
     let servers: Record<string, McpServerConfig> = {};
     // 修复原因：项目配置曾原样进入加载器，项目 plugins.dirs 能注册并启动未经信任的插件 MCP。
@@ -117,6 +117,7 @@ export function createMcpConfigurationLoader(options: McpConfigurationLoaderOpti
       pluginStorageRoot: options.pluginStorageRoot,
       pluginRoots: options.pluginRoots,
       defaultEnabledPlugins: options.defaultEnabledPlugins,
+      workspaceEnabledPlugins,
     })) {
       if (!stable) {
         const previous = stablePlugins.get(candidate.rootPath);

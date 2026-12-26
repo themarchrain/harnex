@@ -14,6 +14,8 @@ import {
   zcodePluginsValidateParamsSchema,
   zcodePluginsDescribeParamsSchema,
   zcodePluginsRestoreBuiltinParamsSchema,
+  zcodePluginsSetWorkModeParamsSchema,
+  zcodePluginsResetWorkModeBuiltinPluginsParamsSchema,
   type ZCodeAvailablePluginSummary,
   type ZCodeInstalledPluginSummary,
   type ZCodePluginComponentGroup,
@@ -29,11 +31,16 @@ import {
   type ZCodePluginsMarketplaceMutationResult,
   type ZCodePluginsOverviewResult,
   type ZCodePluginsRestoreBuiltinResult,
+  type ZCodePluginsResetWorkModeBuiltinPluginsResult,
   type ZCodePluginsSetEnabledResult,
+  type ZCodePluginsSetWorkModeResult,
   type ZCodePluginsUninstallResult,
   type ZCodePluginsValidateResult,
   type ZCodePluginsWorkspaceTrustResult,
+  DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
   isUserFacingPlugin,
+  normalizeWorkModeId,
+  resolvePluginEnabled,
 } from "@zcode/shared";
 import type { PluginDiagnostic, PluginMetadata } from "@zcode/contracts";
 import {
@@ -47,8 +54,10 @@ import {
   resolveZCodePluginConfigWithSecrets,
   resolveZCodePlugins,
   resetZCodePluginConfig,
+  resetZCodeWorkModeBuiltinPlugins,
   restoreBuiltinPlugin as restoreBuiltinPluginCore,
   setZCodePluginEnabled,
+  setZCodeWorkMode,
   uninstallZCodeMarketplacePlugin,
   updateZCodePluginMarketplace,
   validateZCodePlugin,
@@ -184,13 +193,30 @@ function createMissingConfiguredPluginInfos(
     }
     const enabledSource = configResult.sources.plugins.enabled[pluginId];
     const optionSources = configResult.sources.plugins.options[pluginId];
+    const marketplace = pluginId.slice(separatorIndex + 1);
+    const rawEnabled = configResult.config.plugins.enabledPlugins[pluginId];
+    const enabled =
+      marketplace === "zcode-plugins-official"
+        ? resolvePluginEnabled({
+            source: "official",
+            pluginId,
+            workMode: configResult.config.plugins.workMode,
+            enabledPlugins: configResult.config.plugins.enabledPlugins,
+            modeEnabledPlugins: configResult.config.plugins.modeEnabledPlugins,
+            workspaceEnabledPlugins:
+              enabledSource === "workspace" && typeof rawEnabled === "boolean"
+                ? { [pluginId]: rawEnabled }
+                : undefined,
+            defaultEnabledPlugins: DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
+          })
+        : (rawEnabled ?? false);
     return [
       {
         id: pluginId,
         name: pluginId.slice(0, separatorIndex),
-        enabled: configResult.config.plugins.enabledPlugins[pluginId] ?? false,
+        enabled,
         source: "missing",
-        marketplace: pluginId.slice(separatorIndex + 1),
+        marketplace,
         skillCount: 0,
         skillRootCount: 0,
         commandRootCount: 0,
@@ -262,6 +288,9 @@ export async function listPlugins(
       ),
     ].filter((plugin) => isUserFacingPlugin(plugin.id)),
     diagnostics: outcome.diagnostics.map(toPluginDiagnostic),
+    workMode: normalizeWorkModeId(configResult.config.plugins.workMode),
+    modeEnabledPlugins: configResult.config.plugins.modeEnabledPlugins ?? {},
+    enabledPlugins: configResult.config.plugins.enabledPlugins ?? {},
   };
 }
 
@@ -292,6 +321,38 @@ export async function setPluginEnabled(
       enabledSource: params.scope ?? "user",
     },
     enabled: result.enabled,
+  };
+}
+
+export async function setWorkMode(
+  context: ZCodeProtocolAgentServerContext,
+  rawParams: unknown,
+): Promise<ZCodePluginsSetWorkModeResult> {
+  const params = parseParams(zcodePluginsSetWorkModeParamsSchema, rawParams);
+  const result = await setZCodeWorkMode({
+    env: context.deps?.env,
+    workMode: params.workMode,
+    workingDirectory: params.workspace.workspacePath,
+  });
+  return {
+    workMode: result.workMode,
+    modeEnabledPlugins: result.modeEnabledPlugins,
+  };
+}
+
+export async function resetWorkModeBuiltinPlugins(
+  context: ZCodeProtocolAgentServerContext,
+  rawParams: unknown,
+): Promise<ZCodePluginsResetWorkModeBuiltinPluginsResult> {
+  const params = parseParams(zcodePluginsResetWorkModeBuiltinPluginsParamsSchema, rawParams);
+  const result = await resetZCodeWorkModeBuiltinPlugins({
+    env: context.deps?.env,
+    workMode: params.workMode,
+    workingDirectory: params.workspace.workspacePath,
+  });
+  return {
+    workMode: result.workMode,
+    modeEnabledPlugins: result.modeEnabledPlugins,
   };
 }
 

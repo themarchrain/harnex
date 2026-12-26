@@ -145,6 +145,8 @@ import {
   zcodePluginOperationProgressNotificationSchema,
   zcodePluginsRestoreBuiltinResultSchema,
   zcodePluginsSetEnabledResultSchema,
+  zcodePluginsSetWorkModeResultSchema,
+  zcodePluginsResetWorkModeBuiltinPluginsResultSchema,
   zcodePluginsWorkspaceTrustResultSchema,
   zcodePluginsCancelOperationResultSchema,
   zcodePluginsUninstallResultSchema,
@@ -288,6 +290,8 @@ import type {
   ZCodeAgentSetModeParams,
   ZCodeAgentSetModelParams,
   ZCodeAgentSetPluginEnabledParams,
+  ZCodeAgentSetWorkModeParams,
+  ZCodeAgentResetWorkModeBuiltinPluginsParams,
   ZCodeAgentSetWorkspacePluginTrustParams,
   ZCodeAgentSetThoughtLevelParams,
   ZCodeAgentPluginReferenceCatalogParams,
@@ -6120,6 +6124,32 @@ export function createZCodeAgentService(
           ...(params.scope ? { scope: params.scope } : {}),
         },
         zcodePluginsSetEnabledResultSchema,
+        { timeoutMs: PLUGIN_MANAGEMENT_REQUEST_TIMEOUT_MS },
+      );
+    },
+
+    async setWorkMode(params: ZCodeAgentSetWorkModeParams) {
+      const client = await getPluginManagementClient();
+      return client.request(
+        zcodeProtocolMethods.pluginsSetWorkMode,
+        {
+          workspace: buildWorkspaceRef(params),
+          workMode: params.workMode,
+        },
+        zcodePluginsSetWorkModeResultSchema,
+        { timeoutMs: PLUGIN_MANAGEMENT_REQUEST_TIMEOUT_MS },
+      );
+    },
+
+    async resetWorkModeBuiltinPlugins(params: ZCodeAgentResetWorkModeBuiltinPluginsParams) {
+      const client = await getPluginManagementClient();
+      return client.request(
+        zcodeProtocolMethods.pluginsResetWorkModeBuiltinPlugins,
+        {
+          workspace: buildWorkspaceRef(params),
+          workMode: params.workMode,
+        },
+        zcodePluginsResetWorkModeBuiltinPluginsResultSchema,
         { timeoutMs: PLUGIN_MANAGEMENT_REQUEST_TIMEOUT_MS },
       );
     },

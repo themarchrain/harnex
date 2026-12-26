@@ -6,6 +6,11 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import type { RuntimeConfigPatch, UiLocale } from "@zcode/contracts";
 import { z } from "zod";
+import {
+  isUserFacingPlugin,
+  normalizeWorkModeId,
+  ZCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
+} from "@zcode/shared";
 import { withFileLock } from "@zcode/shared/node";
 import {
   CANONICAL_CUA_PLUGIN_ID,
@@ -39,6 +44,21 @@ export interface UiLocalePatchResult {
 export interface PluginEnabledPatchResult {
   enabled: boolean;
   path: string;
+  pluginId: string;
+}
+
+export interface WorkModePatchResult {
+  path: string;
+  workMode: string;
+}
+
+export interface WorkModeBuiltinResetResult extends WorkModePatchResult {
+  modeEnabledPlugins: Record<string, Record<string, boolean>>;
+}
+
+export interface ModePluginEnabledPatchResult extends WorkModePatchResult {
+  enabled: boolean;
+  modeEnabledPlugins: Record<string, Record<string, boolean>>;
   pluginId: string;
 }
 
@@ -284,6 +304,143 @@ export async function updatePluginEnabledInFileConfig(
       pluginId,
     };
   });
+}
+
+/**
+ * Patch the active work mode in one atomic config write.
+ */
+export async function setWorkModeInFileConfig(
+  filePath: string,
+  workMode: string,
+): Promise<WorkModePatchResult> {
+  const resolvedPath = resolvePath(filePath);
+  const normalizedWorkMode = normalizeWorkModeId(workMode);
+  return withFileLock(resolvedPath, async () => {
+    const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
+    const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
+    await atomicWriteJson(resolvedPath, {
+      ...parsed,
+      plugins: {
+        ...plugins,
+        workMode: normalizedWorkMode,
+      },
+    });
+    return { path: resolvedPath, workMode: normalizedWorkMode };
+  });
+}
+
+/**
+ * Clear one work mode's built-in plugin overrides in a single atomic write,
+ * restoring that mode's defaults.
+ */
+export async function resetWorkModeBuiltinPluginsInFileConfig(
+  filePath: string,
+  workMode: string,
+): Promise<WorkModeBuiltinResetResult> {
+  const resolvedPath = resolvePath(filePath);
+  const normalizedWorkMode = normalizeWorkModeId(workMode);
+  return withFileLock(resolvedPath, async () => {
+    const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
+    const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
+    const modeEnabledPlugins = readModeEnabledPlugins(plugins.modeEnabledPlugins);
+    delete modeEnabledPlugins[normalizedWorkMode];
+
+    const nextPlugins: Record<string, unknown> = { ...plugins };
+    if (Object.keys(modeEnabledPlugins).length > 0) {
+      nextPlugins.modeEnabledPlugins = modeEnabledPlugins;
+    } else {
+      delete nextPlugins.modeEnabledPlugins;
+    }
+    if (isRecord(plugins.enabledPlugins)) {
+      const nextEnabledPlugins = { ...plugins.enabledPlugins };
+      for (const pluginId of Object.keys(nextEnabledPlugins)) {
+        if (isUserFacingOfficialPluginId(pluginId)) delete nextEnabledPlugins[pluginId];
+      }
+      nextPlugins.enabledPlugins = nextEnabledPlugins;
+    }
+
+    await atomicWriteJson(resolvedPath, { ...parsed, plugins: nextPlugins });
+    return {
+      modeEnabledPlugins,
+      path: resolvedPath,
+      workMode: normalizedWorkMode,
+    };
+  });
+}
+
+/**
+ * Persist a single user-scope built-in plugin switch for one work mode.
+ * Redundant overrides matching the mode default are removed to keep config minimal.
+ */
+export async function updateModePluginEnabledInFileConfig(
+  filePath: string,
+  workMode: string,
+  pluginId: string,
+  enabled: boolean,
+  defaultEnabled: boolean,
+): Promise<ModePluginEnabledPatchResult> {
+  const resolvedPath = resolvePath(filePath);
+  const normalizedWorkMode = normalizeWorkModeId(workMode);
+  const canonicalPluginId = canonicalizePluginId(pluginId);
+  return withFileLock(resolvedPath, async () => {
+    const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
+    const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
+    const modeEnabledPlugins = readModeEnabledPlugins(plugins.modeEnabledPlugins);
+    const nextModeOverrides = { ...(modeEnabledPlugins[normalizedWorkMode] ?? {}) };
+    if (enabled === defaultEnabled) {
+      delete nextModeOverrides[canonicalPluginId];
+    } else {
+      nextModeOverrides[canonicalPluginId] = enabled;
+    }
+    if (Object.keys(nextModeOverrides).length > 0) {
+      modeEnabledPlugins[normalizedWorkMode] = nextModeOverrides;
+    } else {
+      delete modeEnabledPlugins[normalizedWorkMode];
+    }
+
+    const nextPlugins: Record<string, unknown> = { ...plugins };
+    if (Object.keys(modeEnabledPlugins).length > 0) {
+      nextPlugins.modeEnabledPlugins = modeEnabledPlugins;
+    } else {
+      delete nextPlugins.modeEnabledPlugins;
+    }
+    if (isRecord(plugins.enabledPlugins)) {
+      const nextEnabledPlugins = { ...plugins.enabledPlugins };
+      for (const id of pluginIdAliases(canonicalPluginId)) delete nextEnabledPlugins[id];
+      nextPlugins.enabledPlugins = nextEnabledPlugins;
+    }
+
+    await atomicWriteJson(resolvedPath, { ...parsed, plugins: nextPlugins });
+    return {
+      enabled,
+      modeEnabledPlugins,
+      path: resolvedPath,
+      pluginId: canonicalPluginId,
+      workMode: normalizedWorkMode,
+    };
+  });
+}
+
+function readModeEnabledPlugins(value: unknown): Record<string, Record<string, boolean>> {
+  if (!isRecord(value)) return {};
+  const result: Record<string, Record<string, boolean>> = {};
+  for (const [mode, entries] of Object.entries(value)) {
+    if (!isRecord(entries)) continue;
+    const normalizedMode = normalizeWorkModeId(mode);
+    const target = { ...(result[normalizedMode] ?? {}) };
+    for (const [pluginId, enabled] of Object.entries(entries)) {
+      if (typeof enabled === "boolean") target[canonicalizePluginId(pluginId)] = enabled;
+    }
+    if (Object.keys(target).length > 0) result[normalizedMode] = target;
+  }
+  return result;
+}
+
+function isUserFacingOfficialPluginId(pluginId: string): boolean {
+  return (
+    pluginId.endsWith(`@${ZCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID}`) &&
+    isUserFacingPlugin(pluginId)
+  );
 }
 
 /**
