@@ -243,6 +243,32 @@ describe("theme application and accent strategy", () => {
     expect(lightResolution.variables["--color-primary-foreground"]).toBe("#ffffff");
   });
 
+  it("derives the selected state from the foreground neutral instead of the accent", () => {
+    const chatgpt = withThemePreset(DEFAULT_APPEARANCE_PREFERENCES, "chatgpt");
+    const light = buildAppearanceThemeResolution(chatgpt, "light");
+    const dark = buildAppearanceThemeResolution(chatgpt, "dark");
+    expect(light.variables["--color-selected"]).toBe(
+      "color-mix(in oklab, #0d0d0d 6%, transparent)",
+    );
+    expect(light.variables["--color-selected"]).not.toContain("#0169cc");
+    expect(dark.variables["--color-selected"]).toBe(
+      "color-mix(in oklab, #dfdfdf 10%, transparent)",
+    );
+    expect(dark.variables["--color-selected"]).not.toContain("#0285ff");
+
+    const customAccent = withColorOverride(
+      DEFAULT_APPEARANCE_PREFERENCES,
+      "light",
+      "accent",
+      "#10a37f",
+    );
+    const overridden = buildAppearanceThemeResolution(customAccent, "light");
+    expect(overridden.variables["--color-selected"]).toBe(
+      "color-mix(in oklab, #171717 6%, transparent)",
+    );
+    expect(overridden.variables["--color-selected"]).not.toContain("#10a37f");
+  });
+
   it("derives contrast foreground for light custom accents", () => {
     const lightAccent = withColorOverride(
       DEFAULT_APPEARANCE_PREFERENCES,

@@ -547,7 +547,7 @@ export function buildAppearanceThemeResolution(
   const borderPercent = resolvedMode === "dark" ? 12 : 10;
   const borderHoverPercent = resolvedMode === "dark" ? 20 : 17;
   const hoverPercent = resolvedMode === "dark" ? 7 : 5.5;
-  const selectedPercent = resolvedMode === "dark" ? 18 : 13;
+  const selectedPercent = resolvedMode === "dark" ? 10 : 6;
   const bubblePercent = resolvedMode === "dark" ? 8 : 5;
   const surfacePercent = resolvedMode === "dark" ? 5 : 3;
   const surfaceHoverPercent = resolvedMode === "dark" ? 9 : 5.5;
@@ -582,7 +582,7 @@ export function buildAppearanceThemeResolution(
     "--color-border-hover": borderHover,
     "--color-card-border": border,
     "--color-hover": hover,
-    "--color-selected": `color-mix(in oklab, ${accent} ${selectedPercent}%, transparent)`,
+    "--color-selected": `color-mix(in oklab, ${foreground} ${selectedPercent}%, transparent)`,
     "--color-surface": surface,
     "--color-surface-hover": `color-mix(in oklab, ${foreground} ${surfaceHoverPercent}%, transparent)`,
     "--color-user-message-bubble": `color-mix(in oklab, ${foreground} ${bubblePercent}%, transparent)`,

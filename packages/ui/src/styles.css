@@ -162,6 +162,30 @@ body {
   accent-color: var(--color-primary);
 }
 
+.harnex-thin-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--color-foreground) 22%, transparent) transparent;
+}
+
+.harnex-thin-scrollbar::-webkit-scrollbar {
+  display: block;
+  width: 6px;
+  height: 6px;
+}
+
+.harnex-thin-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.harnex-thin-scrollbar::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-foreground) 22%, transparent);
+}
+
+.harnex-thin-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in oklab, var(--color-foreground) 36%, transparent);
+}
+
 /* 本机 macOS 专属偏好：关闭时不覆盖系统默认，Web/远控不继承桌面渲染策略。 */
 :root.platform-mac-desktop.font-smoothing-enabled {
   -webkit-font-smoothing: antialiased;

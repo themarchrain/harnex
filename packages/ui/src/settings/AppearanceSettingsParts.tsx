@@ -1,5 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Input } from "@/components/ui/input.js";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronDownIcon } from "lucide-react";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandSeparator,
+} from "@/components/ui/command.js";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { cn } from "@/components/lib/utils.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
@@ -60,49 +70,37 @@ export const ACCENT_COLOR_SWATCHES = [
   "#7c3aed",
 ] as const;
 
-const CUSTOM_FONT_VALUE = "__custom__";
-
-function isKnownFontValue(
-  value: string,
-  presets: readonly FontPresetOption[],
-  defaultValue: string,
-  localFonts: readonly string[],
-): boolean {
-  return (
-    value === defaultValue ||
-    presets.some((option) => option.value === value) ||
-    localFonts.includes(value)
-  );
-}
-
 function getFontKindDefaults(kind: FontFamilyPickerKind): {
   presets: readonly FontPresetOption[];
-  defaultValue: string;
   curatedGroupKey: string;
-  customPlaceholderKey: string;
 } {
   if (kind === "code") {
     return {
       presets: CODE_FONT_PRESETS,
-      defaultValue: DEFAULT_CODE_FONT_FAMILY,
       curatedGroupKey: "settings.font.family.curatedMono",
-      customPlaceholderKey: "settings.font.family.customMonoPlaceholder",
     };
   }
   if (kind === "content") {
     return {
       presets: CONTENT_FONT_PRESETS,
-      defaultValue: SAME_AS_UI_FONT_VALUE,
       curatedGroupKey: "settings.font.family.curated",
-      customPlaceholderKey: "settings.font.family.customPlaceholder",
     };
   }
   return {
     presets: UI_FONT_PRESETS,
-    defaultValue: SYSTEM_FONT_VALUE,
     curatedGroupKey: "settings.font.family.curated",
-    customPlaceholderKey: "settings.font.family.customPlaceholder",
   };
+}
+
+function matchFontScore(text: string, normalizedQuery: string): number {
+  if (!normalizedQuery) {
+    return 1;
+  }
+  const lower = text.toLowerCase();
+  if (lower.startsWith(normalizedQuery)) {
+    return 2;
+  }
+  return lower.includes(normalizedQuery) ? 1 : 0;
 }
 
 export function FontFamilyPicker({
@@ -117,14 +115,10 @@ export function FontFamilyPicker({
   ariaLabel: string;
 }) {
   const { intl } = useZCodeIntl();
-  const { presets, defaultValue, curatedGroupKey, customPlaceholderKey } =
-    getFontKindDefaults(kind);
+  const { presets, curatedGroupKey } = getFontKindDefaults(kind);
   const [localFonts, setLocalFonts] = useState<readonly string[]>([]);
-  const [customMode, setCustomMode] = useState(false);
-  const [customDraft, setCustomDraft] = useState(() =>
-    isKnownFontValue(value, presets, defaultValue, []) ? "" : value,
-  );
-  const previousValueRef = useRef(value);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -138,125 +132,151 @@ export function FontFamilyPicker({
     };
   }, []);
 
-  useEffect(() => {
-    if (previousValueRef.current === value) {
-      return;
-    }
-    previousValueRef.current = value;
-    if (!isKnownFontValue(value, presets, defaultValue, localFonts)) {
-      if (customDraft.trim() !== value) {
-        setCustomMode(false);
-        setCustomDraft(value);
-      }
-      return;
-    }
-    if (customMode) {
-      if (customDraft.trim() === value) {
-        return;
-      }
-      setCustomMode(false);
-      setCustomDraft("");
-      return;
-    }
-    if (customDraft !== "") {
-      setCustomDraft("");
-    }
-  }, [value, customMode, customDraft, presets, defaultValue, localFonts]);
-
   const presetValues = useMemo(() => new Set(presets.map((option) => option.value)), [presets]);
   const localOptions = useMemo(
     () => localFonts.filter((family) => !presetValues.has(family)),
     [localFonts, presetValues],
   );
-  const isKnownValue = isKnownFontValue(value, presets, defaultValue, localFonts);
-  const showCustom = customMode || !isKnownValue;
-  const selectValue = showCustom ? CUSTOM_FONT_VALUE : value;
+  const resolvePresetLabel = (option: FontPresetOption) =>
+    option.labelKey ? intl.formatMessage({ id: option.labelKey }) : (option.label ?? option.value);
 
-  const handleSelectChange = (nextValue: string) => {
-    if (nextValue === CUSTOM_FONT_VALUE) {
-      setCustomMode(true);
-      setCustomDraft(isKnownValue ? "" : value);
-      return;
+  const currentPreset = presets.find((option) => option.value === value);
+  const currentLabel = currentPreset ? resolvePresetLabel(currentPreset) : value;
+  const trimmedQuery = query.trim();
+  const normalizedQuery = trimmedQuery.toLowerCase();
+
+  const filteredPresets = presets
+    .map((option, index) => {
+      const label = resolvePresetLabel(option);
+      const score = Math.max(
+        matchFontScore(label, normalizedQuery),
+        matchFontScore(option.value, normalizedQuery),
+      );
+      return { option, label, score, index };
+    })
+    .filter((entry) => entry.score > 0)
+    .sort((left, right) => right.score - left.score || left.index - right.index);
+
+  const filteredLocalOptions = localOptions
+    .map((family) => ({ family, score: matchFontScore(family, normalizedQuery) }))
+    .filter((entry) => entry.score > 0)
+    .sort((left, right) => right.score - left.score || left.family.localeCompare(right.family))
+    .map((entry) => entry.family);
+
+  const exactMatch =
+    trimmedQuery.length > 0 &&
+    (presets.some((option) => {
+      const label = resolvePresetLabel(option);
+      return (
+        option.value.toLowerCase() === normalizedQuery || label.toLowerCase() === normalizedQuery
+      );
+    }) ||
+      localOptions.some((family) => family.toLowerCase() === normalizedQuery));
+  const showCustomOption = trimmedQuery.length > 0 && !exactMatch;
+
+  const handleSelect = (nextValue: string) => {
+    setOpen(false);
+    setQuery("");
+    if (nextValue !== value) {
+      onChange(nextValue);
     }
-    setCustomMode(false);
-    setCustomDraft("");
-    onChange(nextValue);
   };
 
-  const handleCustomChange = (rawValue: string) => {
-    setCustomDraft(rawValue);
-    const trimmed = rawValue.trim();
-    if (trimmed && trimmed !== value) {
-      onChange(trimmed);
-    }
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen);
+    setQuery("");
   };
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-      <select
-        aria-label={ariaLabel}
-        data-font-picker={kind}
-        value={selectValue}
-        onChange={(event) => handleSelectChange(event.currentTarget.value)}
-        className="h-8 w-[230px] min-w-0 rounded-lg border border-input-border bg-input pl-3 pr-2 text-ui-base text-foreground outline-none transition-colors hover:border-input-border-hover focus-visible:border-input-border-focused focus-visible:bg-input-focused"
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={ariaLabel}
+          data-font-picker={kind}
+          className="flex h-8 w-[260px] min-w-0 items-center justify-between gap-2 rounded-lg border border-input-border bg-input pl-3 pr-2 text-left text-ui-base text-foreground outline-none transition-colors hover:border-input-border-hover focus-visible:border-input-border-focused focus-visible:bg-input-focused aria-expanded:border-input-border-hover"
+        >
+          <span className="min-w-0 flex-1 truncate whitespace-nowrap">{currentLabel}</span>
+          <ChevronDownIcon className="pointer-events-none size-4 shrink-0 text-foreground-subtle" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        avoidCollisions
+        className="w-[280px] gap-0 rounded-lg border border-popover-border bg-menu p-0 text-foreground shadow-md"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          const target = event.currentTarget;
+          if (target instanceof HTMLElement) {
+            target.querySelector<HTMLElement>('[data-slot="command-input"]')?.focus();
+          }
+        }}
       >
-        <optgroup label={intl.formatMessage({ id: curatedGroupKey })}>
-          {presets.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.labelKey
-                ? intl.formatMessage({ id: option.labelKey })
-                : (option.label ?? option.value)}
-            </option>
-          ))}
-        </optgroup>
-        {localOptions.length > 0 ? (
-          <optgroup label={intl.formatMessage({ id: "settings.font.family.local" })}>
-            {localOptions.map((family) => (
-              <option key={family} value={family}>
-                {family}
-              </option>
-            ))}
-          </optgroup>
-        ) : null}
-        <option value={CUSTOM_FONT_VALUE}>
-          {intl.formatMessage({ id: "settings.font.family.custom" })}
-        </option>
-      </select>
-      {showCustom ? (
-        <Input
-          type="text"
-          aria-label={`${ariaLabel} ${intl.formatMessage({ id: "settings.font.family.custom" })}`}
-          data-font-picker-custom={kind}
-          value={customDraft}
-          placeholder={intl.formatMessage({ id: customPlaceholderKey })}
-          onChange={(event) => handleCustomChange(event.currentTarget.value)}
-          onBlur={() => {
-            const trimmed = customDraft.trim();
-            if (trimmed) {
-              if (trimmed !== value) {
-                onChange(trimmed);
-              }
-              return;
-            }
-            setCustomDraft("");
-            setCustomMode(false);
-            if (!isKnownValue && value !== defaultValue) {
-              onChange(defaultValue);
-            }
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.currentTarget.blur();
-            } else if (event.key === "Escape") {
-              event.preventDefault();
-              setCustomDraft("");
-              setCustomMode(false);
-            }
-          }}
-          className="h-8 w-[165px] min-w-0"
-        />
-      ) : null}
-    </div>
+        <Command shouldFilter={false} className="rounded-none bg-transparent p-0 text-foreground">
+          <CommandInput
+            aria-label={ariaLabel}
+            onValueChange={setQuery}
+            placeholder={intl.formatMessage({ id: "settings.font.family.searchPlaceholder" })}
+          />
+          <CommandList className="harnex-thin-scrollbar max-h-[268px] p-1">
+            <CommandEmpty className="px-3 py-4 text-foreground-subtlest">
+              {intl.formatMessage({ id: "settings.font.family.empty" })}
+            </CommandEmpty>
+            {showCustomOption ? (
+              <CommandItem
+                value={`custom:${trimmedQuery}`}
+                data-font-option-custom="true"
+                data-checked={value === trimmedQuery ? "true" : undefined}
+                className="min-w-0 whitespace-nowrap border border-dashed border-border-hover"
+                onSelect={() => handleSelect(trimmedQuery)}
+              >
+                <span className="min-w-0 flex-1 truncate">
+                  {intl.formatMessage(
+                    { id: "settings.font.family.useCustom" },
+                    { font: trimmedQuery },
+                  )}
+                </span>
+              </CommandItem>
+            ) : null}
+            {filteredPresets.length > 0 ? (
+              <CommandGroup heading={intl.formatMessage({ id: curatedGroupKey })}>
+                {filteredPresets.map(({ option, label }) => (
+                  <CommandItem
+                    key={option.value}
+                    value={`preset:${option.value}`}
+                    data-font-option={option.value}
+                    data-checked={value === option.value ? "true" : undefined}
+                    className="min-w-0"
+                    onSelect={() => handleSelect(option.value)}
+                  >
+                    <span className="min-w-0 flex-1 truncate">{label}</span>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            ) : null}
+            {filteredPresets.length > 0 && filteredLocalOptions.length > 0 ? (
+              <CommandSeparator alwaysRender />
+            ) : null}
+            {filteredLocalOptions.length > 0 ? (
+              <CommandGroup heading={intl.formatMessage({ id: "settings.font.family.local" })}>
+                {filteredLocalOptions.map((family) => (
+                  <CommandItem
+                    key={family}
+                    value={`local:${family}`}
+                    data-font-option={family}
+                    data-checked={value === family ? "true" : undefined}
+                    className="min-w-0"
+                    onSelect={() => handleSelect(family)}
+                  >
+                    <span className="min-w-0 flex-1 truncate">{family}</span>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            ) : null}
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
   );
 }
 
