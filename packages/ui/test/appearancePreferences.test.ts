@@ -36,6 +36,7 @@ import {
   resolveCodeFontFamilyStack,
 } from "@/lib/codePreviewSettings.js";
 import {
+  loadLocalFontCatalog,
   loadLocalFontFamilies,
   normalizeLocalFontFamilies,
   resetLocalFontCacheForTests,
@@ -126,6 +127,31 @@ describe("built-in theme presets", () => {
     });
     expect(normalizeHexColor("#abc")).toBe("#aabbcc");
     expect(normalizeHexColor("red")).toBeUndefined();
+  });
+
+  it("resets comma-separated legacy font stacks to their defaults", () => {
+    const normalized = normalizeAppearancePreferences({
+      uiFontFamily: '"Inter", "PingFang SC", sans-serif',
+      contentFontFamily: 'Georgia, "Songti SC", serif',
+    });
+    expect(normalized.uiFontFamily).toBe("system");
+    expect(normalized.contentFontFamily).toBe("same");
+    expect(normalized.uiFontFamily).not.toContain(",");
+    expect(withUiFontFamily(DEFAULT_APPEARANCE_PREFERENCES, '"Inter", sans-serif').uiFontFamily).toBe(
+      "system",
+    );
+    expect(
+      withContentFontFamily(DEFAULT_APPEARANCE_PREFERENCES, "Georgia, serif").contentFontFamily,
+    ).toBe("same");
+    expect(normalizeCodePreviewSettings({ fontFamily: "JetBrains Mono, monospace" })).toMatchObject(
+      {
+        fontFamily: "system",
+      },
+    );
+    expect(normalizeAppearancePreferences({ uiFontFamily: "  Georgia  " }).uiFontFamily).toBe(
+      "Georgia",
+    );
+    expect(normalizeCodePreviewSettings({ fontFamily: "  Menlo  " }).fontFamily).toBe("Menlo");
   });
 
   it("normalizes persisted preferences and clamps content font size", () => {
@@ -366,6 +392,33 @@ describe("code font settings and local font enumeration", () => {
     applyCodePreviewFontSettings({ fontFamily: "system", fontSizePx: 12 });
     expect(style.getPropertyValue("--font-mono")).toBe("");
     expect(style.getPropertyValue("--harnex-code-font-size")).toBe("12px");
+  });
+
+  it("reports catalog status and retries after failed or empty reads", async () => {
+    const queryLocalFonts = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        throw new Error("sync failure");
+      })
+      .mockRejectedValueOnce(new Error("permission denied"))
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ family: "Menlo" }, { family: "PingFang SC" }]);
+    (window as Window & { queryLocalFonts?: unknown }).queryLocalFonts = queryLocalFonts;
+    await expect(loadLocalFontCatalog()).resolves.toEqual({ status: "failed", families: [] });
+    await expect(loadLocalFontCatalog()).resolves.toEqual({ status: "failed", families: [] });
+    await expect(loadLocalFontCatalog()).resolves.toEqual({ status: "failed", families: [] });
+    await expect(loadLocalFontCatalog()).resolves.toEqual({
+      status: "ready",
+      families: ["Menlo", "PingFang SC"],
+    });
+    await expect(loadLocalFontCatalog()).resolves.toEqual({
+      status: "ready",
+      families: ["Menlo", "PingFang SC"],
+    });
+    expect(queryLocalFonts).toHaveBeenCalledTimes(4);
+    resetLocalFontCacheForTests();
+    delete (window as Window & { queryLocalFonts?: unknown }).queryLocalFonts;
+    await expect(loadLocalFontCatalog()).resolves.toEqual({ status: "unsupported", families: [] });
   });
 
   it("silently enumerates local fonts with dedupe, sorting and failure fallback", async () => {

@@ -38,9 +38,14 @@ export const DEFAULT_CODE_PREVIEW_SETTINGS: CodePreviewSettings = {
 };
 
 export function normalizeCodePreviewFontFamily(value: unknown): string {
-  return typeof value === "string" && value.trim().length > 0
-    ? value.trim()
-    : DEFAULT_CODE_FONT_FAMILY;
+  if (typeof value !== "string") {
+    return DEFAULT_CODE_FONT_FAMILY;
+  }
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.includes(",")) {
+    return DEFAULT_CODE_FONT_FAMILY;
+  }
+  return trimmed;
 }
 
 export function normalizeCodePreviewSettings(
@@ -87,11 +92,6 @@ export function resolveCodeFontFamilyStack(fontFamily: string): string | undefin
   const normalized = normalizeCodePreviewFontFamily(fontFamily);
   if (normalized === DEFAULT_CODE_FONT_FAMILY) {
     return undefined;
-  }
-  if (normalized.includes(",")) {
-    return normalized.includes("monospace")
-      ? normalized
-      : `${normalized}, ${CODE_FONT_CJK_FALLBACK}`;
   }
   return `${quoteFontName(normalized)}, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", ${CODE_FONT_CJK_FALLBACK}`;
 }

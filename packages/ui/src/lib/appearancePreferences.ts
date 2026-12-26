@@ -131,7 +131,14 @@ function normalizeContentFontSizePx(value: unknown): number | null {
 }
 
 function normalizeFontFamily(value: unknown, fallback: string): string {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : fallback;
+  if (typeof value !== "string") {
+    return fallback;
+  }
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.includes(",")) {
+    return fallback;
+  }
+  return trimmed;
 }
 
 export function normalizeAppearancePreferences(input: unknown): AppearancePreferences {

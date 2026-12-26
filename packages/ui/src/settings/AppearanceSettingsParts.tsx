@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { ChevronDownIcon } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronDownIcon, RefreshCw } from "lucide-react";
 import {
   Command,
   CommandEmpty,
@@ -21,46 +21,9 @@ import {
   type ThemePresetId,
 } from "@/lib/appearancePreferences.js";
 import { DEFAULT_CODE_FONT_FAMILY } from "@/lib/codePreviewSettings.js";
-import { loadLocalFontFamilies } from "@/lib/localFonts.js";
+import { loadLocalFontCatalog, type LocalFontCatalog } from "@/lib/localFonts.js";
 
 export type FontFamilyPickerKind = "ui" | "content" | "code";
-
-interface FontPresetOption {
-  value: string;
-  labelKey?: string;
-  label?: string;
-}
-
-export const UI_FONT_PRESETS: readonly FontPresetOption[] = [
-  { value: SYSTEM_FONT_VALUE, labelKey: "settings.font.family.system" },
-  {
-    value: '"Inter", "PingFang SC", "Microsoft YaHei UI", sans-serif',
-    labelKey: "settings.font.family.inter",
-  },
-  {
-    value: '"Microsoft YaHei UI", "PingFang SC", sans-serif',
-    labelKey: "settings.font.family.msYahei",
-  },
-  {
-    value: 'Georgia, "Songti SC", "Noto Serif SC", serif',
-    labelKey: "settings.font.family.serif",
-  },
-];
-
-export const CONTENT_FONT_PRESETS: readonly FontPresetOption[] = [
-  { value: SAME_AS_UI_FONT_VALUE, labelKey: "settings.font.family.same" },
-  ...UI_FONT_PRESETS.filter((option) => option.value !== SYSTEM_FONT_VALUE),
-];
-
-export const CODE_FONT_PRESETS: readonly FontPresetOption[] = [
-  { value: DEFAULT_CODE_FONT_FAMILY, labelKey: "settings.font.family.systemMono" },
-  { value: "Cascadia Code", label: "Cascadia Code" },
-  { value: "JetBrains Mono", label: "JetBrains Mono" },
-  { value: "Consolas", label: "Consolas" },
-  { value: "Fira Code", label: "Fira Code" },
-  { value: "SF Mono", label: "SF Mono" },
-  { value: "Menlo", label: "Menlo" },
-];
 
 export const ACCENT_COLOR_SWATCHES = [
   "#0b7fff",
@@ -70,25 +33,29 @@ export const ACCENT_COLOR_SWATCHES = [
   "#7c3aed",
 ] as const;
 
-function getFontKindDefaults(kind: FontFamilyPickerKind): {
-  presets: readonly FontPresetOption[];
-  curatedGroupKey: string;
+function getFontKindConfig(kind: FontFamilyPickerKind): {
+  defaultValue: string;
+  labelKey: string;
+  placeholderKey: string;
 } {
   if (kind === "code") {
     return {
-      presets: CODE_FONT_PRESETS,
-      curatedGroupKey: "settings.font.family.curatedMono",
+      defaultValue: DEFAULT_CODE_FONT_FAMILY,
+      labelKey: "settings.font.family.systemMono",
+      placeholderKey: "settings.font.family.searchMonoPlaceholder",
     };
   }
   if (kind === "content") {
     return {
-      presets: CONTENT_FONT_PRESETS,
-      curatedGroupKey: "settings.font.family.curated",
+      defaultValue: SAME_AS_UI_FONT_VALUE,
+      labelKey: "settings.font.family.same",
+      placeholderKey: "settings.font.family.searchPlaceholder",
     };
   }
   return {
-    presets: UI_FONT_PRESETS,
-    curatedGroupKey: "settings.font.family.curated",
+    defaultValue: SYSTEM_FONT_VALUE,
+    labelKey: "settings.font.family.system",
+    placeholderKey: "settings.font.family.searchPlaceholder",
   };
 }
 
@@ -115,69 +82,74 @@ export function FontFamilyPicker({
   ariaLabel: string;
 }) {
   const { intl } = useZCodeIntl();
-  const { presets, curatedGroupKey } = getFontKindDefaults(kind);
-  const [localFonts, setLocalFonts] = useState<readonly string[]>([]);
+  const { defaultValue, labelKey, placeholderKey } = getFontKindConfig(kind);
+  const defaultLabel = intl.formatMessage({ id: labelKey });
+  const [catalog, setCatalog] = useState<LocalFontCatalog | null>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const mountedRef = useRef(true);
+  const lastFallbackValueRef = useRef<string | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    void loadLocalFontFamilies().then((fonts) => {
-      if (!cancelled) {
-        setLocalFonts(fonts);
-      }
-    });
+    mountedRef.current = true;
     return () => {
-      cancelled = true;
+      mountedRef.current = false;
     };
   }, []);
 
-  const presetValues = useMemo(() => new Set(presets.map((option) => option.value)), [presets]);
-  const localOptions = useMemo(
-    () => localFonts.filter((family) => !presetValues.has(family)),
-    [localFonts, presetValues],
-  );
-  const resolvePresetLabel = (option: FontPresetOption) =>
-    option.labelKey ? intl.formatMessage({ id: option.labelKey }) : (option.label ?? option.value);
+  const refreshCatalog = useCallback(async () => {
+    const nextCatalog = await loadLocalFontCatalog();
+    if (mountedRef.current) {
+      setCatalog(nextCatalog);
+    }
+  }, []);
 
-  const currentPreset = presets.find((option) => option.value === value);
-  const currentLabel = currentPreset ? resolvePresetLabel(currentPreset) : value;
+  useEffect(() => {
+    void refreshCatalog();
+  }, [refreshCatalog]);
+
+  const status = catalog?.status ?? null;
+  const families = catalog?.status === "ready" ? catalog.families : [];
+  const shouldFallback =
+    status === "ready" &&
+    families.length > 0 &&
+    value !== defaultValue &&
+    !families.includes(value);
+
+  useEffect(() => {
+    if (!shouldFallback) {
+      lastFallbackValueRef.current = null;
+      return;
+    }
+    if (lastFallbackValueRef.current === value) {
+      return;
+    }
+    lastFallbackValueRef.current = value;
+    onChange(defaultValue);
+  }, [defaultValue, onChange, shouldFallback, value]);
+
+  const displayValue = shouldFallback ? defaultValue : value;
+  const currentLabel = displayValue === defaultValue ? defaultLabel : displayValue;
   const trimmedQuery = query.trim();
   const normalizedQuery = trimmedQuery.toLowerCase();
 
-  const filteredPresets = presets
-    .map((option, index) => {
-      const label = resolvePresetLabel(option);
-      const score = Math.max(
-        matchFontScore(label, normalizedQuery),
-        matchFontScore(option.value, normalizedQuery),
-      );
-      return { option, label, score, index };
-    })
-    .filter((entry) => entry.score > 0)
-    .sort((left, right) => right.score - left.score || left.index - right.index);
+  const defaultMatches =
+    matchFontScore(defaultLabel, normalizedQuery) > 0 ||
+    matchFontScore(defaultValue, normalizedQuery) > 0;
 
-  const filteredLocalOptions = localOptions
+  const filteredLocalOptions = families
+    .filter((family) => family !== defaultValue)
     .map((family) => ({ family, score: matchFontScore(family, normalizedQuery) }))
     .filter((entry) => entry.score > 0)
     .sort((left, right) => right.score - left.score || left.family.localeCompare(right.family))
     .map((entry) => entry.family);
 
-  const exactMatch =
-    trimmedQuery.length > 0 &&
-    (presets.some((option) => {
-      const label = resolvePresetLabel(option);
-      return (
-        option.value.toLowerCase() === normalizedQuery || label.toLowerCase() === normalizedQuery
-      );
-    }) ||
-      localOptions.some((family) => family.toLowerCase() === normalizedQuery));
-  const showCustomOption = trimmedQuery.length > 0 && !exactMatch;
+  const showCodeHint = kind === "code" && trimmedQuery.length === 0 && status === "ready";
 
   const handleSelect = (nextValue: string) => {
     setOpen(false);
     setQuery("");
-    if (nextValue !== value) {
+    if (nextValue !== displayValue) {
       onChange(nextValue);
     }
   };
@@ -185,6 +157,9 @@ export function FontFamilyPicker({
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
     setQuery("");
+    if (nextOpen && catalog?.status !== "ready") {
+      void refreshCatalog();
+    }
   };
 
   return (
@@ -216,62 +191,84 @@ export function FontFamilyPicker({
           <CommandInput
             aria-label={ariaLabel}
             onValueChange={setQuery}
-            placeholder={intl.formatMessage({ id: "settings.font.family.searchPlaceholder" })}
+            placeholder={intl.formatMessage({ id: placeholderKey })}
           />
+          {showCodeHint ? (
+            <div
+              data-font-code-hint="true"
+              className="border-b border-border bg-surface px-2.5 py-1.5 text-[11.5px] leading-normal text-foreground-subtlest"
+            >
+              {intl.formatMessage({ id: "settings.font.family.codeHint" })}
+            </div>
+          ) : null}
           <CommandList className="harnex-thin-scrollbar max-h-[268px] p-1">
             <CommandEmpty className="px-3 py-4 text-foreground-subtlest">
               {intl.formatMessage({ id: "settings.font.family.empty" })}
             </CommandEmpty>
-            {showCustomOption ? (
+            {defaultMatches ? (
               <CommandItem
-                value={`custom:${trimmedQuery}`}
-                data-font-option-custom="true"
-                data-checked={value === trimmedQuery ? "true" : undefined}
-                className="min-w-0 whitespace-nowrap border border-dashed border-border-hover"
-                onSelect={() => handleSelect(trimmedQuery)}
+                value={`default:${defaultValue}`}
+                data-font-option={defaultValue}
+                data-font-default="true"
+                data-checked={displayValue === defaultValue ? "true" : undefined}
+                className="min-w-0"
+                onSelect={() => handleSelect(defaultValue)}
               >
-                <span className="min-w-0 flex-1 truncate">
-                  {intl.formatMessage(
-                    { id: "settings.font.family.useCustom" },
-                    { font: trimmedQuery },
-                  )}
-                </span>
+                <span className="min-w-0 flex-1 truncate">{defaultLabel}</span>
               </CommandItem>
             ) : null}
-            {filteredPresets.length > 0 ? (
-              <CommandGroup heading={intl.formatMessage({ id: curatedGroupKey })}>
-                {filteredPresets.map(({ option, label }) => (
-                  <CommandItem
-                    key={option.value}
-                    value={`preset:${option.value}`}
-                    data-font-option={option.value}
-                    data-checked={value === option.value ? "true" : undefined}
-                    className="min-w-0"
-                    onSelect={() => handleSelect(option.value)}
-                  >
-                    <span className="min-w-0 flex-1 truncate">{label}</span>
-                  </CommandItem>
-                ))}
-              </CommandGroup>
+            {status === "ready" && filteredLocalOptions.length > 0 ? (
+              <>
+                {defaultMatches ? <CommandSeparator alwaysRender /> : null}
+                <CommandGroup
+                  heading={intl.formatMessage(
+                    { id: "settings.font.family.local" },
+                    { count: filteredLocalOptions.length },
+                  )}
+                >
+                  {filteredLocalOptions.map((family) => (
+                    <CommandItem
+                      key={family}
+                      value={`local:${family}`}
+                      data-font-option={family}
+                      data-checked={displayValue === family ? "true" : undefined}
+                      className="min-w-0"
+                      onSelect={() => handleSelect(family)}
+                    >
+                      <span className="min-w-0 flex-1 truncate">{family}</span>
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              </>
             ) : null}
-            {filteredPresets.length > 0 && filteredLocalOptions.length > 0 ? (
-              <CommandSeparator alwaysRender />
+            {trimmedQuery.length === 0 && status === "failed" ? (
+              <>
+                {defaultMatches ? <CommandSeparator alwaysRender /> : null}
+                <CommandItem
+                  value="retry-local-fonts"
+                  data-font-retry="true"
+                  className="min-h-[30px] gap-[7px] rounded-md px-2 py-[5px] text-[12.5px] text-foreground-subtle transition-colors hover:text-foreground"
+                  onSelect={() => {
+                    void refreshCatalog();
+                  }}
+                >
+                  <RefreshCw className="size-[13px] shrink-0 opacity-[0.78]" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate">
+                    {intl.formatMessage({ id: "settings.font.family.loadFailed" })}
+                  </span>
+                </CommandItem>
+              </>
             ) : null}
-            {filteredLocalOptions.length > 0 ? (
-              <CommandGroup heading={intl.formatMessage({ id: "settings.font.family.local" })}>
-                {filteredLocalOptions.map((family) => (
-                  <CommandItem
-                    key={family}
-                    value={`local:${family}`}
-                    data-font-option={family}
-                    data-checked={value === family ? "true" : undefined}
-                    className="min-w-0"
-                    onSelect={() => handleSelect(family)}
-                  >
-                    <span className="min-w-0 flex-1 truncate">{family}</span>
-                  </CommandItem>
-                ))}
-              </CommandGroup>
+            {trimmedQuery.length === 0 && status === "unsupported" ? (
+              <>
+                {defaultMatches ? <CommandSeparator alwaysRender /> : null}
+                <div
+                  data-font-unsupported="true"
+                  className="px-2 py-[7px] text-[12px] leading-[1.4] text-foreground-subtlest"
+                >
+                  {intl.formatMessage({ id: "settings.font.family.unsupported" })}
+                </div>
+              </>
             ) : null}
           </CommandList>
         </Command>

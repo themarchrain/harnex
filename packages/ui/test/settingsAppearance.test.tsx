@@ -10,9 +10,7 @@ vi.mock("@/components/ai-elements/code-block.js", () => ({
 
 import {
   ACCENT_COLOR_SWATCHES,
-  CONTENT_FONT_PRESETS,
   FontFamilyPicker,
-  UI_FONT_PRESETS,
 } from "@/settings/AppearanceSettingsParts.js";
 import { AppearanceSectionContent } from "@/settingsCodePreview.js";
 import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/lib/codePreviewSettings.js";
@@ -47,6 +45,54 @@ function setInputValue(input: HTMLInputElement, value: string) {
   const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
   valueSetter?.call(input, value);
   input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+async function flushMicrotasks() {
+  for (let index = 0; index < 5; index += 1) {
+    await Promise.resolve();
+  }
+}
+
+async function mountFontPicker({
+  kind = "ui",
+  value = "system",
+  ariaLabel = "界面字体",
+}: {
+  kind?: "ui" | "content" | "code";
+  value?: string;
+  ariaLabel?: string;
+} = {}) {
+  const onChange = vi.fn();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <ZCodeIntlProvider initialLocale="zh-CN">
+        <FontFamilyPicker kind={kind} value={value} onChange={onChange} ariaLabel={ariaLabel} />
+      </ZCodeIntlProvider>,
+    );
+    await flushMicrotasks();
+  });
+  const trigger = container.querySelector<HTMLButtonElement>(
+    `button[data-font-picker="${kind}"]`,
+  )!;
+  return { onChange, container, root, trigger };
+}
+
+async function openFontPicker(trigger: HTMLButtonElement) {
+  await act(async () => {
+    trigger.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await flushMicrotasks();
+  });
+  return document.querySelector<HTMLElement>('[data-slot="popover-content"]')!;
+}
+
+async function typeInCommandInput(input: HTMLInputElement, value: string) {
+  await act(async () => {
+    setInputValue(input, value);
+    await flushMicrotasks();
+  });
 }
 
 function renderAppearance(
@@ -85,6 +131,9 @@ describe("appearance settings layout", () => {
     expect(markup).not.toMatch(/<select[^>]*data-font-picker/);
     expect(markup).not.toContain("data-font-picker-custom");
     expect(markup.match(/<button[^>]*data-font-picker="/g)).toHaveLength(3);
+    expect(markup).toContain("系统默认");
+    expect(markup).toContain("跟随界面字体");
+    expect(markup).toContain("系统等宽默认");
     for (const presetId of ["harnex", "chatgpt", "vscode-plus", "notion", "absolutely"]) {
       expect(markup).toContain(`data-theme-preset-option="${presetId}"`);
     }
@@ -159,54 +208,32 @@ describe("appearance settings layout", () => {
     ).toBe("#10a37f");
   });
 
-  it("exposes curated font groups and applies a picked local font", async () => {
-    expect(UI_FONT_PRESETS.map((option) => option.value)).toContain("system");
-    expect(CONTENT_FONT_PRESETS.map((option) => option.value)).toContain("same");
-    expect(ACCENT_COLOR_SWATCHES.length).toBe(5);
-
+  it("lists only the default item and installed local fonts without curated groups", async () => {
+    expect(ACCENT_COLOR_SWATCHES).toHaveLength(5);
     const queryLocalFonts = vi
       .fn()
       .mockResolvedValue([{ family: "MiSans" }, { family: "HarmonyOS Sans SC" }]);
     (window as Window & { queryLocalFonts?: unknown }).queryLocalFonts = queryLocalFonts;
-    const onChange = vi.fn();
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-    await act(async () => {
-      root.render(
-        <ZCodeIntlProvider initialLocale="zh-CN">
-          <FontFamilyPicker kind="ui" value="system" onChange={onChange} ariaLabel="界面字体" />
-        </ZCodeIntlProvider>,
-      );
-      await Promise.resolve();
-    });
-    const trigger = container.querySelector<HTMLButtonElement>('button[data-font-picker="ui"]');
-    expect(trigger).not.toBeNull();
+    const { container, root, trigger, onChange } = await mountFontPicker();
     expect(container.querySelector("select")).toBeNull();
     expect(container.querySelector("input")).toBeNull();
-    await act(async () => {
-      trigger!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      await Promise.resolve();
-    });
-    const popover = document.querySelector<HTMLElement>('[data-slot="popover-content"]');
-    expect(popover).not.toBeNull();
-    expect(popover!.querySelector('[data-slot="command"]')).not.toBeNull();
-    const commandInput = popover!.querySelector<HTMLInputElement>('[data-slot="command-input"]');
-    expect(commandInput).not.toBeNull();
+    const popover = await openFontPicker(trigger);
+    expect(popover.querySelector('[data-slot="command"]')).not.toBeNull();
+    const commandInput = popover.querySelector<HTMLInputElement>('[data-slot="command-input"]')!;
     expect(document.activeElement).toBe(commandInput);
-    expect(popover!.textContent).toContain("精选推荐");
-    expect(popover!.textContent).toContain("本机已安装字体");
-    await act(async () => {
-      setInputValue(commandInput!, "Mi");
-      await Promise.resolve();
-    });
-    expect(popover!.textContent).toContain("MiSans");
-    expect(popover!.textContent).not.toContain("HarmonyOS Sans SC");
-    const localItem = popover!.querySelector<HTMLElement>('[data-font-option="MiSans"]');
+    expect(popover.textContent).toContain("系统默认");
+    expect(popover.textContent).toContain("本机已安装字体（2）");
+    expect(popover.textContent).not.toContain("精选推荐");
+    expect(popover.textContent).not.toContain("使用自定义字体");
+    await typeInCommandInput(commandInput, "mi");
+    expect(popover.textContent).toContain("MiSans");
+    expect(popover.textContent).toContain("本机已安装字体（1）");
+    expect(popover.textContent).not.toContain("HarmonyOS Sans SC");
+    const localItem = popover.querySelector<HTMLElement>('[data-font-option="MiSans"]');
     expect(localItem).not.toBeNull();
     await act(async () => {
       localItem!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      await Promise.resolve();
+      await flushMicrotasks();
     });
     expect(onChange).toHaveBeenCalledWith("MiSans");
     expect(document.querySelector('[data-slot="popover-content"]')).toBeNull();
@@ -218,29 +245,10 @@ describe("appearance settings layout", () => {
       .fn()
       .mockResolvedValue([{ family: "Adobe Menlo" }, { family: "Menlo" }, { family: "Fira Code" }]);
     (window as Window & { queryLocalFonts?: unknown }).queryLocalFonts = queryLocalFonts;
-    const onChange = vi.fn();
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-    await act(async () => {
-      root.render(
-        <ZCodeIntlProvider initialLocale="zh-CN">
-          <FontFamilyPicker kind="ui" value="system" onChange={onChange} ariaLabel="界面字体" />
-        </ZCodeIntlProvider>,
-      );
-      await Promise.resolve();
-    });
-    const trigger = container.querySelector<HTMLButtonElement>('button[data-font-picker="ui"]');
-    await act(async () => {
-      trigger!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      await Promise.resolve();
-    });
-    const popover = document.querySelector<HTMLElement>('[data-slot="popover-content"]')!;
+    const { root, trigger } = await mountFontPicker();
+    const popover = await openFontPicker(trigger);
     const commandInput = popover.querySelector<HTMLInputElement>('[data-slot="command-input"]')!;
-    await act(async () => {
-      setInputValue(commandInput, "men");
-      await Promise.resolve();
-    });
+    await typeInCommandInput(commandInput, "men");
     const options = Array.from(popover.querySelectorAll<HTMLElement>("[data-font-option]")).map(
       (item) => item.getAttribute("data-font-option"),
     );
@@ -249,125 +257,121 @@ describe("appearance settings layout", () => {
     act(() => root.unmount());
   });
 
-  it("applies an unenumerated custom font inline without an extra external input", async () => {
-    const onChange = vi.fn();
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-    await act(async () => {
-      root.render(
-        <ZCodeIntlProvider initialLocale="zh-CN">
-          <FontFamilyPicker kind="ui" value="system" onChange={onChange} ariaLabel="界面字体" />
-        </ZCodeIntlProvider>,
-      );
-      await Promise.resolve();
-    });
-    const trigger = container.querySelector<HTMLButtonElement>('button[data-font-picker="ui"]');
-    await act(async () => {
-      trigger!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      await Promise.resolve();
-    });
-    const popover = document.querySelector<HTMLElement>('[data-slot="popover-content"]')!;
+  it("shows only the empty state for unknown queries and never writes custom fonts", async () => {
+    const queryLocalFonts = vi.fn().mockResolvedValue([{ family: "Menlo" }]);
+    (window as Window & { queryLocalFonts?: unknown }).queryLocalFonts = queryLocalFonts;
+    const { root, trigger, onChange } = await mountFontPicker();
+    const popover = await openFontPicker(trigger);
     const commandInput = popover.querySelector<HTMLInputElement>('[data-slot="command-input"]')!;
-    await act(async () => {
-      setInputValue(commandInput, "LXGW WenKai");
-      await Promise.resolve();
-    });
-    const customItem = popover.querySelector<HTMLElement>('[data-font-option-custom="true"]');
-    expect(customItem).not.toBeNull();
-    expect(customItem!.textContent).toContain("使用自定义字体 “LXGW WenKai”");
-    expect(container.querySelector("input")).toBeNull();
-    expect(document.querySelector("[data-font-picker-custom]")).toBeNull();
-    expect(popover.querySelectorAll("input")).toHaveLength(1);
-    await act(async () => {
-      customItem!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      await Promise.resolve();
-    });
-    expect(onChange).toHaveBeenCalledWith("LXGW WenKai");
-    expect(document.querySelector('[data-slot="popover-content"]')).toBeNull();
-    act(() => root.unmount());
-  });
-
-  it("applies an unenumerated custom font with Enter inside the command input", async () => {
-    const onChange = vi.fn();
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-    await act(async () => {
-      root.render(
-        <ZCodeIntlProvider initialLocale="zh-CN">
-          <FontFamilyPicker kind="ui" value="system" onChange={onChange} ariaLabel="界面字体" />
-        </ZCodeIntlProvider>,
-      );
-      await Promise.resolve();
-    });
-    const trigger = container.querySelector<HTMLButtonElement>('button[data-font-picker="ui"]');
-    await act(async () => {
-      trigger!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      await Promise.resolve();
-    });
-    const popover = document.querySelector<HTMLElement>('[data-slot="popover-content"]')!;
-    const commandInput = popover.querySelector<HTMLInputElement>('[data-slot="command-input"]')!;
-    await act(async () => {
-      setInputValue(commandInput, "LXGW WenKai");
-      await Promise.resolve();
-    });
-    expect(
-      popover.querySelector<HTMLElement>('[data-font-option-custom="true"]')?.getAttribute(
-        "aria-selected",
-      ),
-    ).toBe("true");
+    await typeInCommandInput(commandInput, "ABCDE");
+    expect(popover.querySelector('[data-slot="command-empty"]')?.textContent).toContain(
+      "无匹配字体",
+    );
+    expect(popover.querySelectorAll("[data-font-option]")).toHaveLength(0);
+    expect(popover.querySelector("[data-font-option-custom]")).toBeNull();
+    expect(popover.textContent).not.toContain("使用自定义字体");
+    expect(popover.textContent).not.toContain("精选推荐");
     await act(async () => {
       commandInput.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
       );
-      await Promise.resolve();
+      await flushMicrotasks();
     });
-    expect(onChange).toHaveBeenCalledWith("LXGW WenKai");
-    expect(document.querySelector('[data-slot="popover-content"]')).toBeNull();
-    act(() => root.unmount());
-  });
-
-  it("keeps a saved custom font unchanged when Escape closes the popover", async () => {
-    const onChange = vi.fn();
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-    await act(async () => {
-      root.render(
-        <ZCodeIntlProvider initialLocale="zh-CN">
-          <FontFamilyPicker
-            kind="ui"
-            value="LXGW WenKai"
-            onChange={onChange}
-            ariaLabel="界面字体"
-          />
-        </ZCodeIntlProvider>,
-      );
-      await Promise.resolve();
-    });
-    const trigger = container.querySelector<HTMLButtonElement>('button[data-font-picker="ui"]')!;
-    expect(trigger.textContent).toContain("LXGW WenKai");
-    expect(container.querySelector("input")).toBeNull();
-    await act(async () => {
-      trigger.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      await Promise.resolve();
-    });
-    const popover = document.querySelector<HTMLElement>('[data-slot="popover-content"]')!;
-    const commandInput = popover.querySelector<HTMLInputElement>('[data-slot="command-input"]')!;
-    await act(async () => {
-      setInputValue(commandInput, "Menlo");
-      await Promise.resolve();
-    });
+    expect(onChange).not.toHaveBeenCalled();
     await act(async () => {
       commandInput.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
       );
-      await Promise.resolve();
+      await flushMicrotasks();
     });
     expect(document.querySelector('[data-slot="popover-content"]')).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
-    expect(trigger.textContent).toContain("LXGW WenKai");
+    expect(trigger.textContent).toContain("系统默认");
+    act(() => root.unmount());
+  });
+
+  it("shows a borderless retry row on load failure and recovers on click", async () => {
+    let fail = true;
+    const queryLocalFonts = vi.fn(async () => {
+      if (fail) {
+        throw new Error("permission denied");
+      }
+      return [{ family: "Menlo" }, { family: "MiSans" }];
+    });
+    (window as Window & { queryLocalFonts?: unknown }).queryLocalFonts = queryLocalFonts;
+    const { root, trigger, onChange } = await mountFontPicker();
+    const popover = await openFontPicker(trigger);
+    expect(queryLocalFonts).toHaveBeenCalledTimes(2);
+    const retry = popover.querySelector<HTMLElement>('[data-font-retry="true"]');
+    expect(retry).not.toBeNull();
+    expect(retry!.textContent).toContain("未读取到本机字体，点击重试");
+    expect(retry!.tagName).not.toBe("BUTTON");
+    expect(retry!.querySelector("svg")).not.toBeNull();
+    expect(retry!.className).toContain("hover:bg-menu-hover");
+    expect(retry!.className).not.toContain("border");
+    expect(popover.textContent).not.toContain("本机已安装字体");
+    fail = false;
+    await act(async () => {
+      retry!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await flushMicrotasks();
+    });
+    expect(queryLocalFonts).toHaveBeenCalledTimes(3);
+    expect(popover.textContent).toContain("本机已安装字体（2）");
+    expect(popover.textContent).toContain("MiSans");
+    expect(onChange).not.toHaveBeenCalled();
+    act(() => root.unmount());
+  });
+
+  it("shows a muted static notice when local font lookup is unsupported", async () => {
+    delete (window as Window & { queryLocalFonts?: unknown }).queryLocalFonts;
+    const { root, trigger, onChange } = await mountFontPicker();
+    const popover = await openFontPicker(trigger);
+    expect(popover.textContent).toContain("当前环境不支持读取本机字体，仅可使用默认字体");
+    expect(popover.querySelector('[data-font-retry="true"]')).toBeNull();
+    const notice = popover.querySelector<HTMLElement>('[data-font-unsupported="true"]');
+    expect(notice).not.toBeNull();
+    expect(notice!.tagName).toBe("DIV");
+    expect(popover.textContent).toContain("系统默认");
+    expect(onChange).not.toHaveBeenCalled();
+    act(() => root.unmount());
+  });
+
+  it("shows monospace search guidance for code fonts and hides it once typing", async () => {
+    const queryLocalFonts = vi
+      .fn()
+      .mockResolvedValue([{ family: "Menlo" }, { family: "Cascadia Mono" }, { family: "MiSans" }]);
+    (window as Window & { queryLocalFonts?: unknown }).queryLocalFonts = queryLocalFonts;
+    const { root, trigger, onChange } = await mountFontPicker({
+      kind: "code",
+      ariaLabel: "代码字体",
+    });
+    expect(trigger.textContent).toContain("系统等宽默认");
+    const popover = await openFontPicker(trigger);
+    const commandInput = popover.querySelector<HTMLInputElement>('[data-slot="command-input"]')!;
+    expect(commandInput.placeholder).toBe("搜索等宽字体，如 Mono / Code / Consolas…");
+    const hint = popover.querySelector<HTMLElement>('[data-font-code-hint="true"]');
+    expect(hint).not.toBeNull();
+    expect(hint!.textContent).toContain("建议搜索 Mono / Code / Consolas / Menlo 等等宽字体");
+    expect(popover.textContent).toContain("系统等宽默认");
+    expect(popover.textContent).toContain("本机已安装字体（3）");
+    expect(popover.textContent).not.toContain("精选等宽字体");
+    await typeInCommandInput(commandInput, "mono");
+    expect(popover.querySelector('[data-font-code-hint="true"]')).toBeNull();
+    expect(popover.textContent).toContain("本机已安装字体（1）");
+    expect(popover.textContent).toContain("Cascadia Mono");
+    expect(popover.textContent).not.toContain("MiSans");
+    expect(onChange).not.toHaveBeenCalled();
+    act(() => root.unmount());
+  });
+
+  it("silently falls back to the default item when a saved font is not installed", async () => {
+    const queryLocalFonts = vi.fn().mockResolvedValue([{ family: "Menlo" }]);
+    (window as Window & { queryLocalFonts?: unknown }).queryLocalFonts = queryLocalFonts;
+    const { root, trigger, onChange } = await mountFontPicker({ value: "UninstalledFont" });
+    expect(trigger.textContent).toContain("系统默认");
+    expect(trigger.textContent).not.toContain("UninstalledFont");
+    expect(onChange).toHaveBeenCalledWith("system");
+    expect(document.body.textContent).not.toContain("未安装");
     act(() => root.unmount());
   });
 });
