@@ -1026,7 +1026,9 @@ export function SkillsSection({
     const hasDiagnostics = targetServiceResolution.rpcReady && diagnostics.length > 0;
     const hasCleanedSkills = targetServiceResolution.rpcReady && cleanedStaleSkills.length > 0;
     if (!hasDiagnostics && !hasCleanedSkills) return null;
-    const cleanedItems = describeCleanedStaleSkills(cleanedStaleSkills);
+    const cleanedItems = describeCleanedStaleSkills(cleanedStaleSkills, {
+      workspacePath: activeWorkspacePath,
+    });
     const cleanedTitle = intl.formatMessage(
       { id: "settings.skills.staleCleanup.title" },
       { count: String(cleanedStaleSkills.length) },
@@ -1045,7 +1047,12 @@ export function SkillsSection({
         className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-foreground-subtle hover:bg-hover hover:text-foreground"
         aria-label={dismissLabel}
         title={dismissLabel}
-        onClick={() => setCleanedStaleSkills([])}
+        onClick={() => {
+          setCleanedStaleSkills([]);
+          if (diagnostics.length === 0) {
+            setNoticeOpen(false);
+          }
+        }}
       >
         <X className="size-3.5" aria-hidden="true" />
       </button>
@@ -1278,6 +1285,11 @@ export function SkillsSection({
                   id: "settings.plugin.skills.installed",
                 })}
               />
+              <p className="mt-1 text-ui-sm text-foreground-subtle">
+                {intl.formatMessage({
+                  id: "settings.skills.installed.description",
+                })}
+              </p>
             </div>
             {directInstalledSkillCount > 0 ? (
               <div className="space-y-3">
@@ -1305,8 +1317,29 @@ export function SkillsSection({
             ) : null}
           </section>
           {groupedPluginSkills.length > 0 ? (
-            <section className="space-y-3 border-t border-border pt-4">
-              {groupedPluginSkills.map(renderPluginGroup)}
+            <section
+              data-plugin-skills-section="true"
+              className="space-y-4 border-t border-border pt-4"
+            >
+              <div>
+                <SettingsResourceGroupHeader
+                  count={groupedPluginSkills.reduce(
+                    (total, group) => total + group.skills.length,
+                    0,
+                  )}
+                  title={intl.formatMessage({
+                    id: "settings.skills.plugin.sectionTitle",
+                  })}
+                />
+                <p className="mt-1 text-ui-sm text-foreground-subtle">
+                  {intl.formatMessage({
+                    id: "settings.skills.plugin.sectionDescription",
+                  })}
+                </p>
+              </div>
+              <div className="space-y-3">
+                {groupedPluginSkills.map(renderPluginGroup)}
+              </div>
             </section>
           ) : null}
         </div>

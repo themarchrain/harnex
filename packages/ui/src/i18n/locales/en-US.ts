@@ -5886,6 +5886,11 @@ const enUS: Record<string, string> = {
   "settings.skills.group.defaultEnabled": "Enabled by default",
   "settings.skills.group.defaultDisabled": "Disabled by default",
   "settings.skills.group.moreExternal": "More external tool directories ({count})",
+  "settings.skills.installed.description":
+    "Manage skill directories from Harnex, the current project, and other local agents, resolved in priority order.",
+  "settings.skills.plugin.sectionTitle": "Plugin skills",
+  "settings.skills.plugin.sectionDescription":
+    "Provided by enabled plugins. Enable or disable them in Plugins settings.",
   "settings.skills.group.toggle.enableAll": "Enable all skills in this group",
   "settings.skills.group.toggle.disableAll": "Disable all skills in this group",
   "settings.skills.group.toggle.enableAllPartial": "Partially enabled; click to enable all",

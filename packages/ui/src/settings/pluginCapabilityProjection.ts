@@ -428,12 +428,71 @@ export interface CleanedStaleSkillDisplay {
   shortPath: string;
 }
 
-/** 失效路径是 realpath，命中注册表的用户目录时改用 ~ 前缀展示，其余只保留末尾两级。 */
+function normalizePathForCompare(path: string): string {
+  const normalized = normalizePath(path);
+  return /^[A-Za-z]:\//u.test(normalized)
+    ? `${normalized.charAt(0).toLowerCase()}${normalized.slice(1)}`
+    : normalized;
+}
+
+function trimTrailingSeparators(path: string): string {
+  const normalized = normalizePath(path);
+  if (/^[A-Za-z]:\/?$/u.test(normalized)) {
+    return `${normalized.slice(0, 2)}/`;
+  }
+  return normalized.length > 1 ? normalized.replace(/\/+$/u, "") : normalized;
+}
+
+/** 失效路径是 realpath，优先按当前工作区折叠项目目录，再命中注册表的用户目录改用 ~ 前缀展示。 */
 export function describeCleanedStaleSkills(
   items: readonly CleanedStaleSkill[],
+  context: { workspacePath?: string | null } = {},
 ): CleanedStaleSkillDisplay[] {
+  const workspaceRoot = context.workspacePath
+    ? trimTrailingSeparators(context.workspacePath)
+    : "";
+  const workspaceCompareRoot = workspaceRoot ? normalizePathForCompare(workspaceRoot) : "";
+  const workspaceComparePrefix = workspaceCompareRoot
+    ? workspaceCompareRoot.endsWith("/")
+      ? workspaceCompareRoot
+      : `${workspaceCompareRoot}/`
+    : "";
+  const workspaceBasename = workspaceRoot.split("/").filter(Boolean).at(-1) ?? "";
+  const displayProjectName = /^[A-Za-z]:$/u.test(workspaceBasename) ? "" : workspaceBasename;
   return items.map((item) => {
-    const segments = normalizePath(item.path).split("/").filter(Boolean);
+    const normalizedItemPath = trimTrailingSeparators(normalizePath(item.path));
+    const compareItemPath = normalizePathForCompare(normalizedItemPath);
+    if (
+      workspaceRoot &&
+      (compareItemPath === workspaceCompareRoot ||
+        compareItemPath.startsWith(workspaceComparePrefix))
+    ) {
+      const relativeSegments = normalizedItemPath
+        .slice(workspaceRoot.length)
+        .replace(/^\/+/u, "")
+        .split("/")
+        .filter(Boolean);
+      const relativeDirectory = relativeSegments.slice(0, -1).join("/");
+      const projectPrefix = displayProjectName ? `${displayProjectName}/` : "";
+      if (
+        relativeDirectory === ".agents/skills" ||
+        relativeDirectory.startsWith(".agents/skills/")
+      ) {
+        return {
+          name: item.name,
+          path: item.path,
+          sourceDir: `${projectPrefix}.agents/skills`,
+          shortPath: `${projectPrefix}${relativeDirectory}`,
+        };
+      }
+      return {
+        name: item.name,
+        path: item.path,
+        sourceDir: displayProjectName || "…",
+        shortPath: relativeDirectory ? `${projectPrefix}${relativeDirectory}` : displayProjectName,
+      };
+    }
+    const segments = normalizedItemPath.split("/").filter(Boolean);
     const directory = `/${segments.slice(0, -1).join("/")}`;
     const definition = SKILL_SOURCE_DEFINITIONS.find(
       (candidate) =>

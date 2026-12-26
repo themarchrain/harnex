@@ -5482,6 +5482,10 @@ const zhCN: Record<string, string> = {
   "settings.skills.group.defaultEnabled": "默认启用",
   "settings.skills.group.defaultDisabled": "默认关闭",
   "settings.skills.group.moreExternal": "更多外部工具目录（{count}）",
+  "settings.skills.installed.description":
+    "管理 Harnex、项目及其他本地 Agent 的技能目录，按优先级从高到低生效。",
+  "settings.skills.plugin.sectionTitle": "插件技能",
+  "settings.skills.plugin.sectionDescription": "由已启用插件提供，请在「插件」设置页控制启停。",
   "settings.skills.group.toggle.enableAll": "一键开启该组全部技能",
   "settings.skills.group.toggle.disableAll": "一键关闭该组全部技能",
   "settings.skills.group.toggle.enableAllPartial": "部分已开启，点击一键全开",

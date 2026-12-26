@@ -49,9 +49,29 @@ export interface ToastItem {
   progress?: ToastProgress;
 }
 
+export const MAX_VISIBLE_TRANSIENT_TOASTS_PER_STACK = 3;
+
+function isTransientToast(item: ToastItem): boolean {
+  return Number.isFinite(item.durationMs) && item.durationMs > 0;
+}
+
 export function upsertToastItem(items: readonly ToastItem[], item: ToastItem): ToastItem[] {
-  if (!item.dedupeKey) return [...items, item];
-  return [...items.filter((current) => current.dedupeKey !== item.dedupeKey), item];
+  const nextItems = item.dedupeKey
+    ? [...items.filter((current) => current.dedupeKey !== item.dedupeKey), item]
+    : [...items, item];
+  if (!isTransientToast(item)) return nextItems;
+  const stackTransientItems = nextItems.filter(
+    (current) =>
+      current.position === item.position &&
+      current.anchorId === item.anchorId &&
+      isTransientToast(current),
+  );
+  const excessCount = stackTransientItems.length - MAX_VISIBLE_TRANSIENT_TOASTS_PER_STACK;
+  if (excessCount <= 0) return nextItems;
+  const droppedIds = new Set(
+    stackTransientItems.slice(0, excessCount).map((current) => current.id),
+  );
+  return nextItems.filter((current) => !droppedIds.has(current.id));
 }
 
 export function resolveToastStackClassName(position: ToastPosition): string {

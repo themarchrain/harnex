@@ -304,6 +304,58 @@ describe("describeCleanedStaleSkills", () => {
       },
     ]);
   });
+
+  it("prefers the current workspace directory over the user registry", () => {
+    expect(
+      describeCleanedStaleSkills(
+        [
+          {
+            name: "project-review",
+            path: "/Users/me/Project/.agents/skills/project-review/SKILL.md",
+          },
+          {
+            name: "claude-review",
+            path: "/Users/me/.claude/skills/claude-review/SKILL.md",
+          },
+        ],
+        { workspacePath: "/Users/me/Project" },
+      ),
+    ).toEqual([
+      {
+        name: "project-review",
+        path: "/Users/me/Project/.agents/skills/project-review/SKILL.md",
+        sourceDir: "Project/.agents/skills",
+        shortPath: "Project/.agents/skills/project-review",
+      },
+      {
+        name: "claude-review",
+        path: "/Users/me/.claude/skills/claude-review/SKILL.md",
+        sourceDir: "~/.claude",
+        shortPath: "~/.claude/skills/claude-review",
+      },
+    ]);
+  });
+
+  it("matches workspace paths with Windows drive casing and separators", () => {
+    expect(
+      describeCleanedStaleSkills(
+        [
+          {
+            name: "win-skill",
+            path: "c:\\Users\\Me\\Project\\.agents\\skills\\win-skill\\SKILL.md",
+          },
+        ],
+        { workspacePath: "C:\\Users\\Me\\Project" },
+      ),
+    ).toEqual([
+      {
+        name: "win-skill",
+        path: "c:\\Users\\Me\\Project\\.agents\\skills\\win-skill\\SKILL.md",
+        sourceDir: "Project/.agents/skills",
+        shortPath: "Project/.agents/skills/win-skill",
+      },
+    ]);
+  });
 });
 
 describe("SkillsSection priority groups", () => {
@@ -314,6 +366,16 @@ describe("SkillsSection priority groups", () => {
 
     expect(container.textContent).toContain("尚未安装技能");
     expect(container.textContent).toContain("新建技能，或从外部 Agent 启用已有技能。");
+    expect(container.textContent).toContain(
+      "管理 Harnex、项目及其他本地 Agent 的技能目录，按优先级从高到低生效。",
+    );
+    const installedDescription = container.querySelector(
+      "[data-skills-plugin-direct-actions] p",
+    );
+    expect(installedDescription?.className).toContain("mt-1");
+    expect(installedDescription?.className).toContain("text-ui-sm");
+    expect(installedDescription?.className).toContain("text-foreground-subtle");
+    expect(container.querySelector("[data-plugin-skills-section]")).toBeNull();
     expect(container.textContent).not.toContain("导入");
     expect(container.querySelector("[data-settings-import-action]")).toBeNull();
     // 右上角保留刷新与新建；空态保留新建技能按钮，不再渲染更多操作（外部导入）入口。
@@ -432,6 +494,20 @@ describe("SkillsSection priority groups", () => {
       container.querySelector("[data-stale-cleanup-detail] [data-stale-cleanup-dismiss]"),
     );
     expect(container.querySelector("[data-stale-cleanup-banner]")).toBeNull();
+
+    mocks.list.mockResolvedValueOnce(
+      listResult(SAMPLE_SKILLS, {
+        cleanedStaleSkills: [
+          { name: "new-stale", path: "/home/u/.codex/skills/new-stale/SKILL.md" },
+        ],
+      }),
+    );
+    await click(container.querySelector('button[aria-label="刷新"]'));
+    const nextNotice = container.querySelector("[data-stale-cleanup-banner]")!;
+    expect(nextNotice.querySelector("[data-skill-notice-toggle]")?.getAttribute("aria-expanded")).toBe(
+      "false",
+    );
+    expect(nextNotice.querySelector("[data-stale-cleanup-detail]")).toBeNull();
   });
 
   it("merges diagnostics and stale cleanup into one amber collapsible notice", async () => {
@@ -530,9 +606,20 @@ describe("SkillsSection priority groups", () => {
     expect(pluginCard.getAttribute("data-plugin-skill-group")).toBe("plugin:browser@official");
     expectUnifiedCard(pluginCard, '[data-skill-group-toggle="plugin:browser@official"]');
     expect(pluginCard.querySelector('[role="switch"]')).toBeNull();
-    // 插件区与已安装区之间只留分割线与间距。
-    expect(pluginCard.parentElement?.className).toContain("border-t");
-    expect(pluginCard.previousElementSibling).toBeNull();
+    // 插件区与已安装区之间只留分割线与间距，并复用对称标题、计数与单行说明。
+    const pluginSection = pluginCard.parentElement!.parentElement!;
+    expect(pluginSection.getAttribute("data-plugin-skills-section")).toBe("true");
+    expect(pluginSection.className).toContain("border-t");
+    const pluginHeading = pluginSection.querySelector("h3")!;
+    expect(pluginHeading.textContent).toBe("插件技能1");
+    const pluginDescription = pluginHeading.nextElementSibling!;
+    expect(pluginDescription.textContent).toBe(
+      "由已启用插件提供，请在「插件」设置页控制启停。",
+    );
+    expect(pluginDescription.className).toContain("mt-1");
+    expect(pluginDescription.className).toContain("text-ui-sm");
+    expect(pluginDescription.className).toContain("text-foreground-subtle");
+    expect(pluginCard.parentElement?.className).toContain("space-y-3");
   });
 
   it("hides the empty project group and keeps the empty state only when nothing is installed", async () => {
