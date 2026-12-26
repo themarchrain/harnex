@@ -97,7 +97,7 @@ export function buildSessionMetricItems({
 
 function SessionMetricIcon({ metricKey }: { metricKey: SessionMetricKey }) {
   const className =
-    "size-[13px] shrink-0 text-foreground-subtlest transition-colors group-hover/metric:text-foreground group-focus-visible/metric:text-foreground @max-xl/composer:size-3.5";
+    "size-[13px] shrink-0 text-foreground-subtle/80 transition-colors group-hover/metric:text-foreground/80 group-focus-visible/metric:text-foreground/80 dark:group-hover/metric:text-foreground/75 dark:group-focus-visible/metric:text-foreground/75 @max-xl/composer:size-3.5";
   if (metricKey === "speed") {
     return <Zap aria-hidden="true" className={className} />;
   }
@@ -133,7 +133,7 @@ export function SessionMetricsStripView({ items }: { items: readonly SessionMetr
               className="group/metric inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-lg px-[7px] transition-colors outline-none hover:bg-hover focus-visible:bg-hover @max-2xl/composer:gap-[3px] @max-2xl/composer:px-[5px] @max-xl/composer:size-7 @max-xl/composer:px-0"
             >
               <SessionMetricIcon metricKey={item.key} />
-              <span className="tabular-nums text-foreground-subtle transition-colors group-hover/metric:text-foreground group-focus-visible/metric:text-foreground @max-xl/composer:hidden">
+              <span className="tabular-nums text-foreground-subtle transition-colors group-hover/metric:text-foreground/88 group-focus-visible/metric:text-foreground/88 dark:group-hover/metric:text-foreground/80 dark:group-focus-visible/metric:text-foreground/80 @max-xl/composer:hidden">
                 {item.valueText}
                 {item.unitFull ? (
                   <span className="inline @max-2xl/composer:hidden">{item.unitFull}</span>

@@ -125,10 +125,19 @@ describe("session metrics strip", () => {
     expect(
       html.match(/mx-px h-\[11px\] w-px shrink-0 bg-border @max-xl\/composer:hidden/g),
     ).toHaveLength(2);
-    expect(html).toContain("text-foreground-subtlest");
+    expect(html).toContain("text-foreground-subtle/80");
     expect(html).toContain("group/metric");
-    expect(html).toContain("group-hover/metric:text-foreground");
-    expect(html).toContain("group-focus-visible/metric:text-foreground");
+    expect(html).toContain("group-hover/metric:text-foreground/80");
+    expect(html).toContain("group-focus-visible/metric:text-foreground/80");
+    expect(html).toContain("dark:group-hover/metric:text-foreground/75");
+    expect(html).toContain("dark:group-focus-visible/metric:text-foreground/75");
+    expect(html).toContain("group-hover/metric:text-foreground/88");
+    expect(html).toContain("group-focus-visible/metric:text-foreground/88");
+    expect(html).toContain("dark:group-hover/metric:text-foreground/80");
+    expect(html).toContain("dark:group-focus-visible/metric:text-foreground/80");
+    expect(html).not.toContain("text-foreground-subtlest");
+    expect(html).not.toMatch(/group-hover\/metric:text-foreground(?![/\w-])/);
+    expect(html).not.toMatch(/group-focus-visible\/metric:text-foreground(?![/\w-])/);
     expect(html).toContain("tabular-nums");
     expect(html).toContain('data-session-metric="speed"');
     expect(html).toContain('data-session-metric="ttft"');
