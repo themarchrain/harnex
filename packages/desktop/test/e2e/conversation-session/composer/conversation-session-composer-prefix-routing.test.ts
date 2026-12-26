@@ -203,7 +203,7 @@ async function seedPromptCatalogFiles(seed: {
       `---\ndescription: E2E prefix command\nargument-hint: [topic]\n---\nPrefix fixture $ARGUMENTS.\n`,
     ],
     [
-      join(DEFAULT_WORKSPACE, ".zcode", "skills", seed.skillName, "SKILL.md"),
+      join(DEFAULT_WORKSPACE, ".agents", "skills", seed.skillName, "SKILL.md"),
       `---\nname: ${seed.skillName}\ndescription: E2E prefix skill\n---\nUse only for prefix routing.\n`,
     ],
     [

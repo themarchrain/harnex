@@ -32,6 +32,10 @@ export interface SkillRoot {
   scope: SkillScope;
   source: SkillSource;
   priority: number;
+  /** 共享技能源注册表 ID（project-agents / harnex-home / agents-home 等）。 */
+  sourceId?: string;
+  /** 目录默认启用状态；未提供时默认启用。 */
+  defaultEnabled?: boolean;
   /** 所属 plugin 的完整 id；仅 plugin root 可用。 */
   pluginId?: string;
 }

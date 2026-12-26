@@ -7,6 +7,9 @@ export interface ISkillsService {
     workspacePath: string;
     workspaceIdentity?: string;
     provider?: ZCodeProvider;
+    pruneStale?: boolean;
+    /** "user" 时同名覆盖只在用户目录之间计算，对应本机用户视图。 */
+    scopeFilter?: "user" | "workspace";
   }): Promise<SkillsListResult>;
   setEnabled(params: {
     workspacePath: string;
@@ -14,6 +17,14 @@ export interface ISkillsService {
     provider?: ZCodeProvider;
     scope?: "workspace" | "user" | "plugin";
     skillId: string;
+    enabled: boolean;
+  }): Promise<void>;
+  /** 批量原子设置技能开关（单次文件锁 + 单次原子写）；被高优先级覆盖/插件技能会被忽略。 */
+  setBatchEnabled(params: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    provider?: ZCodeProvider;
+    skillIds: string[];
     enabled: boolean;
   }): Promise<void>;
   buildPromptContext(params: {
@@ -36,7 +47,7 @@ export interface ISkillsService {
   }): Promise<void>;
   /**
    * 删除本地技能（仅 workspace/user 作用域；plugin 作用域拒绝）。
-   * 删除技能所在目录，仅允许命中 .harnex/skills、工作区 .zcode/skills 或 .agents/skills 根，越界则拒绝。
+   * 仅允许删除项目 `.agents/skills`、`~/.harnex/skills`、`~/.agents/skills` 根下的技能；外部工具目录拒绝。
    */
   deleteSkill(params: {
     workspacePath: string;

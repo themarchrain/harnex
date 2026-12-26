@@ -133,6 +133,7 @@ async function createSkillDiscovery(options: ListZCodeSkillsOptions): Promise<
         ...filterVisualizeSkillRoots(pluginOutcome.skillRoots, options.includeVisualize),
         ...bundledSkillRoots,
       ],
+      skillOverrides: configResult.config.skillOverrides,
       disabledPaths: collectDisabledPaths(configResult.config.skillOverrides),
     }),
     workingDirectory,

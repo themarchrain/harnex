@@ -214,6 +214,11 @@ const skillsSchema = z
     roots: z.array(z.string()).optional(),
   })
   .catchall(skillToggleSchema);
+// 顶层 skillOverrides：路径 → 布尔值（canonical）或旧 `{ enable }` 对象。
+const skillOverridesSchema = z.record(
+  z.string(),
+  z.union([z.boolean(), skillToggleSchema]),
+);
 
 const loggingSchema = z.object({
   level: z.enum(["debug", "info", "warn", "error"]).optional(),
@@ -315,6 +320,7 @@ export const ZCodeConfigFileSchema = z
     plugins: pluginsSchema.optional(),
     skills: skillsSchema.optional(),
     skill: skillCommandOverridesSchema.optional(),
+    skillOverrides: skillOverridesSchema.optional(),
     command: skillCommandOverridesSchema.optional(),
     logging: loggingSchema.optional(),
     ui: uiSchema.optional(),
@@ -330,6 +336,7 @@ const projectConfigFileSchema = ZCodeConfigFileSchema.pick({
   mcp: true,
   hooks: true,
   skill: true,
+  skillOverrides: true,
   command: true,
 })
   .extend({
@@ -474,6 +481,7 @@ function parsedConfigFileToRuntimePatch(parsed: ZCodeConfigFile): RuntimeConfigP
   const skillOverrides = mergeSkillCommandOverrides(
     parsed.skill,
     parseSkillOverridesFromPluralSkills(parsed.skills),
+    parseSkillOverridesFromCanonical(parsed.skillOverrides),
   );
   if (skillOverrides) config.skillOverrides = skillOverrides;
   if (parsed.command) config.commandOverrides = parsed.command;
@@ -636,6 +644,20 @@ function parseSkillOverridesFromPluralSkills(
     overrides[path] = { enable: value.enable };
   }
   return Object.keys(overrides).length > 0 ? overrides : undefined;
+}
+
+function parseSkillOverridesFromCanonical(
+  overrides: ZCodeConfigFile["skillOverrides"],
+): SkillCommandOverrideMap | undefined {
+  if (!overrides) return undefined;
+  const result: SkillCommandOverrideMap = {};
+  for (const [path, value] of Object.entries(overrides)) {
+    if (!isAbsoluteConfigPath(path)) continue;
+    const enable = typeof value === "boolean" ? value : value.enable;
+    if (typeof enable !== "boolean") continue;
+    result[path] = { enable };
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
 }
 
 function mergeSkillCommandOverrides(

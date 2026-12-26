@@ -413,7 +413,7 @@ function resolveUserHomeDir(): string {
 }
 
 function getWorkspaceZcodeSkillRoot(workspacePath: string): string {
-  return join(workspacePath, ".zcode", "skills");
+  return join(workspacePath, ".agents", "skills");
 }
 
 function getUserZcodeSkillRoot(): string {

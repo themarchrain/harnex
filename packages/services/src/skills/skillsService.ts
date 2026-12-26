@@ -11,19 +11,32 @@ import type {
   SkillMetadata,
   SkillScope,
   SkillSummary,
+  SkillOverrideOrigin,
   SkillsPromptContext,
   SkillsListResult,
   SkillsCapability,
+  CleanedStaleSkill,
 } from "@zcode/shared";
-import { DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS } from "@zcode/shared";
+import {
+  DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
+  PROJECT_SKILL_SOURCE_ID,
+  SKILL_SOURCE_DEFINITIONS,
+  normalizeSkillOverrideValue,
+  type SkillSourceDefinition,
+} from "@zcode/shared";
+import { withFileLock, atomicWritePrivateTextFile } from "@zcode/shared/node";
 import type { ISkillsService } from "./skills.js";
 import { SKILL_FILE_NAME, walkSkillMarkdownPaths } from "./skillDiscoveryWalk.js";
 import { readInstalledPluginRoots } from "#src/plugins/installedPluginRoots.js";
-import { updateJsonObjectFile } from "#src/fs/atomicFileUtils.js";
+import { readJsonObjectFileForUpdate } from "#src/fs/atomicFileUtils.js";
 
 interface DiscoverResult {
   skills: SkillSummary[];
   diagnostics: SkillDiagnostic[];
+  /** 用户目录之间的同名覆盖，按被覆盖技能 id 索引。 */
+  userScopedOverrides: ReadonlyMap<string, SkillOverrideOrigin>;
+  /** 项目 + 用户全部目录的同名覆盖（实际进入上下文的顺序）。 */
+  effectiveOverrides: ReadonlyMap<string, SkillOverrideOrigin>;
 }
 
 interface ParsedFrontmatter {
@@ -38,9 +51,6 @@ interface ParsedFrontmatter {
 }
 
 const SKILL_META_FILE_NAME = "_meta.json";
-const SKILL_SETTINGS_DIR = join(resolveUserHomeDir(), ".harnex", "v2");
-const SKILL_CLI_SETTINGS_DIR = join(resolveUserHomeDir(), ".harnex", "cli");
-const SKILL_CLI_CONFIG_FILE = join(SKILL_CLI_SETTINGS_DIR, "config.json");
 const GIT_MARKER = ".git";
 const HOME_PREFIX = "~/";
 const ZCODE_OFFICIAL_PLUGIN_MARKETPLACE = "zcode-plugins-official";
@@ -64,82 +74,186 @@ function truncateDescription(value: string, maxLength: number): string {
   }
   return value.slice(0, end);
 }
-function resolveUserHomeDir() {
+function resolveUserHomeDir(homeDirectory?: string) {
+  if (homeDirectory && homeDirectory.trim().length > 0) return homeDirectory;
   const envHome = process.env.HOME?.trim() || process.env.USERPROFILE?.trim();
   return envHome && envHome.length > 0 ? envHome : homedir();
 }
 
 interface SkillsServiceOptions {
   isDesktopRuntime?: boolean;
+  homeDirectory?: string;
 }
 
-/** ZCode Agent 工作区级技能目录。 */
-function getWorkspaceZcodeSkillRoot(workspacePath: string): string {
-  return join(workspacePath, ".zcode", "skills");
-}
-
-/** 兼容目录: workspace 级 `.agents/skills`, 仅在同层 `.zcode/skills` 没读到技能时 fallback。 */
+/** 项目级唯一技能目录：项目根目录 `.agents/skills`（不再读写 `.zcode/skills` / `.harnex/skills`）。 */
 function getWorkspaceAgentsSkillRoot(workspacePath: string): string {
   return join(workspacePath, ".agents", "skills");
 }
 
-/** ZCode Agent 用户级技能目录。 */
-function getUserZcodeSkillRoot(): string {
-  return join(resolveUserHomeDir(), ".harnex", "skills");
+/** Harnex 用户级技能目录。 */
+function getUserHarnexSkillRoot(homeDirectory?: string): string {
+  return join(resolveUserHomeDir(homeDirectory), ".harnex", "skills");
 }
 
-/** 兼容目录: 用户级 `~/.agents/skills`。 */
-function getUserAgentsSkillRoot(): string {
-  return join(resolveUserHomeDir(), ".agents", "skills");
+/** 通用 Agent 用户级技能目录。 */
+function getUserAgentsSkillRoot(homeDirectory?: string): string {
+  return join(resolveUserHomeDir(homeDirectory), ".agents", "skills");
+}
+
+function resolveSkillSettingsDir(homeDirectory?: string): string {
+  return join(resolveUserHomeDir(homeDirectory), ".harnex", "v2");
+}
+
+function resolveUserSkillRoot(
+  definition: SkillSourceDefinition,
+  homeDirectory?: string,
+): string {
+  return join(resolveUserHomeDir(homeDirectory), ...definition.segments);
 }
 
 function normalizeSkillNameKey(name: string): string {
   return name.trim().toLowerCase();
 }
 
-async function readSkillNameKey(skillPath: string): Promise<string> {
-  const fallbackName = basename(dirname(skillPath));
+interface SkillOverrideUpdate {
+  path: string;
+  /** undefined 表示删除该路径的显式配置，回落为目录默认值。 */
+  value: boolean | undefined;
+}
+
+function resolveCliConfigPath(homeDirectory?: string): string {
+  return join(resolveUserHomeDir(homeDirectory), ".harnex", "cli", "config.json");
+}
+
+/** 合并旧 `skill` / `skills` 映射与 canonical `skillOverrides`；后者优先级最高。 */
+function readSkillOverrideMapFromConfig(
+  config: Record<string, unknown>,
+): Record<string, boolean> {
+  const result: Record<string, boolean> = {};
+  const legacySkill = isObjectRecord(config.skill) ? config.skill : undefined;
+  if (legacySkill) {
+    for (const [path, value] of Object.entries(legacySkill)) {
+      const enable = normalizeSkillOverrideValue(value);
+      if (enable !== undefined) result[normalizeSkillConfigPath(path)] = enable;
+    }
+  }
+  const pluralSkills = isObjectRecord(config.skills) ? config.skills : undefined;
+  if (pluralSkills) {
+    for (const [path, value] of Object.entries(pluralSkills)) {
+      if (!path.includes("/") && !path.includes("\\")) continue;
+      const enable = normalizeSkillOverrideValue(value);
+      if (enable !== undefined) result[normalizeSkillConfigPath(path)] = enable;
+    }
+  }
+  const canonical = isObjectRecord(config.skillOverrides) ? config.skillOverrides : undefined;
+  if (canonical) {
+    for (const [path, value] of Object.entries(canonical)) {
+      const enable = normalizeSkillOverrideValue(value);
+      if (enable !== undefined) result[normalizeSkillConfigPath(path)] = enable;
+    }
+  }
+  return result;
+}
+
+/** 容错读取：文件缺失或损坏时按空覆盖展示，绝不阻塞技能列表。 */
+export async function readSkillOverrideMap(
+  homeDirectory?: string,
+): Promise<Record<string, boolean>> {
   try {
-    const parsed = readFrontmatter(await readFile(skillPath, "utf-8"));
-    const rawName = parsed.hasFrontmatter ? parsed.name.trim() : fallbackName;
-    return normalizeSkillNameKey(rawName || fallbackName);
+    const raw = await readFile(resolveCliConfigPath(homeDirectory), "utf-8");
+    const parsed = JSON.parse(raw) as unknown;
+    return isObjectRecord(parsed) ? readSkillOverrideMapFromConfig(parsed) : {};
   } catch {
-    return normalizeSkillNameKey(fallbackName);
+    return {};
   }
 }
 
-async function collectSkillNameKeysInRoot(rootPath: string): Promise<Set<string>> {
-  const nameKeys = new Set<string>();
-  if (!(await exists(rootPath))) {
-    return nameKeys;
+function removeLegacySkillPath(
+  config: Record<string, unknown>,
+  path: string,
+): Record<string, unknown> {
+  const normalized = normalizeSkillConfigPath(path);
+  const next = { ...config };
+  if (isObjectRecord(next.skill)) {
+    const legacy = { ...next.skill };
+    let changed = false;
+    for (const key of Object.keys(legacy)) {
+      if (normalizeSkillConfigPath(key) === normalized) {
+        delete legacy[key];
+        changed = true;
+      }
+    }
+    if (changed) {
+      if (Object.keys(legacy).length > 0) next.skill = legacy;
+      else delete next.skill;
+    }
   }
-  const diagnostics: SkillDiagnostic[] = [];
-  for (const skillPath of await collectSkillMarkdownPaths(rootPath, diagnostics)) {
-    nameKeys.add(await readSkillNameKey(skillPath));
+  if (isObjectRecord(next.skills)) {
+    const plural = { ...next.skills };
+    let changed = false;
+    for (const key of Object.keys(plural)) {
+      if (
+        (key.includes("/") || key.includes("\\")) &&
+        normalizeSkillConfigPath(key) === normalized &&
+        normalizeSkillOverrideValue(plural[key]) !== undefined
+      ) {
+        delete plural[key];
+        changed = true;
+      }
+    }
+    if (changed) next.skills = plural;
   }
-  return nameKeys;
+  return next;
 }
 
-async function isUserAgentsSkillCoveredByZcode(params: {
-  skillPath: string;
-  rootPath: string;
-  userZcodeSkillNameKeys: Set<string>;
-}): Promise<boolean> {
-  const { skillPath, rootPath, userZcodeSkillNameKeys } = params;
-  if (rootPath !== getUserAgentsSkillRoot()) {
+/** 同步写入 config 内存对象：canonical `skillOverrides` 布尔映射，并清理对应旧 key。 */
+function applySkillOverrideUpdates(
+  config: Record<string, unknown>,
+  updates: readonly SkillOverrideUpdate[],
+): Record<string, unknown> {
+  let next = { ...config };
+  const canonical = isObjectRecord(config.skillOverrides) ? { ...config.skillOverrides } : {};
+  for (const update of updates) {
+    const path = normalizeSkillConfigPath(update.path);
+    next = removeLegacySkillPath(next, path);
+    if (update.value === undefined) {
+      delete canonical[path];
+      delete canonical[update.path];
+    } else {
+      canonical[path] = update.value;
+    }
+  }
+  if (Object.keys(canonical).length > 0) next.skillOverrides = canonical;
+  else delete next.skillOverrides;
+  return next;
+}
+
+/** 单次文件锁 + 单次原子写更新 skillOverrides。 */
+export async function writeSkillOverrideUpdates(
+  homeDirectory: string | undefined,
+  updates: readonly SkillOverrideUpdate[],
+): Promise<void> {
+  if (updates.length === 0) return;
+  const configPath = resolveCliConfigPath(homeDirectory);
+  await withFileLock(configPath, async () => {
+    const current = await readJsonObjectFileForUpdate(configPath);
+    const next = applySkillOverrideUpdates(current, updates);
+    await atomicWritePrivateTextFile(configPath, `${JSON.stringify(next, null, 2)}\n`);
+  });
+}
+
+async function isReadableSkillFile(path: string): Promise<boolean> {
+  try {
+    await readFile(path, "utf8");
+    return true;
+  } catch {
     return false;
   }
-  if (await exists(join(getUserZcodeSkillRoot(), basename(dirname(skillPath)), SKILL_FILE_NAME))) {
-    return true;
-  }
-  return userZcodeSkillNameKeys.has(await readSkillNameKey(skillPath));
 }
 
 /**
- * 从 workspacePath 向上走到 worktree 根（含 .git 标记），把每一层的
- * `.zcode/skills` 与 `.agents/skills` 都收集起来。
- * 对齐 apps/zcode-cli/packages/adapters/src/skills/roots.ts:60-72。
- * 找不到 .git 时退回 workspacePath 自身。
+ * 从 workspacePath 向上走到 worktree 根（含 .git 标记），每层只收集 `.agents/skills`。
+ * 对齐 apps/zcode-cli/packages/adapters/src/skills/roots.ts。
  */
 async function resolveAncestorWorkspaceRoots(workspacePath: string): Promise<string[]> {
   const worktreeRoot = await findWorktreeRoot(workspacePath);
@@ -156,15 +270,7 @@ async function resolveAncestorWorkspaceRoots(workspacePath: string): Promise<str
       current = dirname(current);
     }
   }
-  const roots: string[] = [];
-  for (const dir of baseDirectories) {
-    // Agent runtime 会合并扫描两个 workspace skill 根。UI 之前把 `.agents`
-    // 当成 `.zcode` 的 fallback，导致同层 `.zcode` 只要有一个技能，`/`、`$` 和设置页
-    // 就会整根漏掉 `.agents` 技能，形成“模型可执行但 UI 无法引用”的发现语义分裂。
-    roots.push(getWorkspaceZcodeSkillRoot(dir));
-    roots.push(getWorkspaceAgentsSkillRoot(dir));
-  }
-  return roots;
+  return baseDirectories.map(getWorkspaceAgentsSkillRoot);
 }
 
 async function findWorktreeRoot(workingDirectory: string): Promise<string | null> {
@@ -283,10 +389,12 @@ async function appendSkillsAuditLog(params: {
   workspacePath: string;
   workspaceIdentity?: string;
   activatedSkillNames: string[];
+  homeDirectory?: string;
 }): Promise<void> {
-  await mkdir(SKILL_SETTINGS_DIR, { recursive: true });
+  const settingsDir = resolveSkillSettingsDir(params.homeDirectory);
+  await mkdir(settingsDir, { recursive: true });
   await appendFile(
-    join(SKILL_SETTINGS_DIR, "skills-audit.log"),
+    join(settingsDir, "skills-audit.log"),
     `${JSON.stringify({
       createdAt: Date.now(),
       workspacePath: params.workspacePath,
@@ -533,10 +641,10 @@ function normalizeSkillConfigPath(path: string): string {
   return path.replaceAll("\\", "/");
 }
 
-// 只用于列表展示：config.json 损坏时按空配置展示技能，不影响浏览。写入走 writeSkillEnabledMap。
-async function readCliConfigFile(): Promise<Record<string, unknown>> {
+// 只用于列表展示：config.json 损坏时按空配置展示技能，不影响浏览。写入走 writeSkillOverrideUpdates。
+async function readCliConfigFile(homeDirectory?: string): Promise<Record<string, unknown>> {
   try {
-    const raw = await readFile(SKILL_CLI_CONFIG_FILE, "utf-8");
+    const raw = await readFile(join(resolveUserHomeDir(homeDirectory), ".harnex", "cli", "config.json"), "utf-8");
     const parsed = JSON.parse(raw) as unknown;
     return isObjectRecord(parsed) ? parsed : {};
   } catch {
@@ -548,57 +656,45 @@ function isObjectRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function readSkillEnabledMapFromConfig(config: Record<string, unknown>): Record<string, boolean> {
-  const skillsConfig = isObjectRecord(config.skills) ? config.skills : {};
-  const result: Record<string, boolean> = {};
-  for (const [path, value] of Object.entries(skillsConfig)) {
-    if (isObjectRecord(value) && typeof value.enable === "boolean") {
-      result[normalizeSkillConfigPath(path)] = value.enable;
-    }
-  }
-  return result;
-}
-
-async function readSkillEnabledMap(): Promise<Record<string, boolean>> {
-  return readSkillEnabledMapFromConfig(await readCliConfigFile());
-}
-
-/**
- * 根因：旧实现写入前用 readCliConfigFile 读取，读失败或 JSON 损坏时返回空对象，再用 writeFile
- * 整文件写回，config.json 里的 MCP、插件等其他配置会被冲掉；writeFile 也不是原子写。
- * 修法：改用 updateJsonObjectFile——文件损坏时报错不写，写前重读，只改 skills 字段，原子替换。
- */
-async function writeSkillEnabledMap(next: Record<string, boolean>): Promise<void> {
-  await updateJsonObjectFile(SKILL_CLI_CONFIG_FILE, (current) => {
-    const config = { ...current };
-    const skillsConfig = isObjectRecord(config.skills) ? { ...config.skills } : {};
-    for (const [path, enable] of Object.entries(next).sort(([left], [right]) =>
-      left.localeCompare(right),
-    )) {
-      // 技能开关之前分散在 workspace/provider/context 状态文件，导致同一技能在不同入口表现不一致。
-      // 现在只按 SKILL.md 路径写入 CLI config 的 skills 字段，避免额外迁移或旧文件副作用。
-      const normalizedPath = normalizeSkillConfigPath(path);
-      if (enable) {
-        // 开启态是默认值，不应落盘成 `{ enable: true }`；删除 override 才能跟随插件/默认配置变化。
-        delete skillsConfig[normalizedPath];
-      } else {
-        skillsConfig[normalizedPath] = { enable };
-      }
-    }
-    if (Object.keys(skillsConfig).length > 0) {
-      config.skills = skillsConfig;
-    } else {
-      delete config.skills;
-    }
-    return config;
-  });
-}
-
 interface SkillRootDescriptor {
   scope: SkillScope;
   rootPath: string;
+  sourceId?: string;
+  sourceLabel?: string;
+  displayPath?: string;
+  defaultEnabled: boolean;
+  deletable: boolean;
   pluginName?: string;
   pluginId?: string;
+}
+
+function sourceLabelForDefinition(definition: SkillSourceDefinition): string {
+  switch (definition.id) {
+    case PROJECT_SKILL_SOURCE_ID:
+      return "Project skills";
+    case "harnex-home":
+      return "Harnex";
+    case "agents-home":
+      return "Agents";
+    case "codex-home":
+      return "Codex CLI";
+    case "claude-home":
+      return "Claude Code";
+    default:
+      return definition.label;
+  }
+}
+
+function projectDisplayPath(rootPath: string, workspacePath: string): string {
+  const normalizedRoot = rootPath.replaceAll("\\", "/");
+  const normalizedWorkspace = workspacePath.replaceAll("\\", "/").replace(/\/+$/, "");
+  if (normalizedRoot === `${normalizedWorkspace}/.agents/skills`) {
+    return `${basename(normalizedWorkspace)}/.agents/skills`;
+  }
+  const marker = "/.agents/skills";
+  const idx = normalizedRoot.lastIndexOf(marker);
+  const base = idx >= 0 ? normalizedRoot.slice(0, idx) : normalizedRoot;
+  return `${basename(base)}/.agents/skills`;
 }
 
 interface PluginConfigSummary {
@@ -657,20 +753,20 @@ function readStorageDirFromConfig(config: Record<string, unknown>): string {
     : "~/.harnex";
 }
 
-function resolveConfigPath(path: string): string {
+function resolveConfigPath(path: string, homeDirectory?: string): string {
   const expanded = path.startsWith(HOME_PREFIX)
-    ? join(resolveUserHomeDir(), path.slice(HOME_PREFIX.length))
+    ? join(resolveUserHomeDir(homeDirectory), path.slice(HOME_PREFIX.length))
     : path;
   return isAbsolute(expanded) ? expanded : resolve(expanded);
 }
 
-function resolveCliStorageRoot(storageDir: string): string {
-  const storageRoot = resolveConfigPath(storageDir);
+function resolveCliStorageRoot(storageDir: string, homeDirectory?: string): string {
+  const storageRoot = resolveConfigPath(storageDir, homeDirectory);
   return basename(storageRoot) === "cli" ? storageRoot : join(storageRoot, "cli");
 }
 
-function resolvePluginStorageRoot(storageDir: string): string {
-  return join(resolveCliStorageRoot(storageDir), "plugins");
+function resolvePluginStorageRoot(storageDir: string, homeDirectory?: string): string {
+  return join(resolveCliStorageRoot(storageDir, homeDirectory), "plugins");
 }
 
 function parsePathList(value: unknown): string[] {
@@ -784,20 +880,22 @@ function resolvePluginSkillRoots(params: {
   return roots;
 }
 
-async function resolvePluginSkillRootDescriptors(): Promise<SkillRootDescriptor[]> {
-  const config = readPluginConfigFromConfig(await readCliConfigFile());
+async function resolvePluginSkillRootDescriptors(
+  homeDirectory?: string,
+): Promise<SkillRootDescriptor[]> {
+  const config = readPluginConfigFromConfig(await readCliConfigFile(homeDirectory));
   if (!config.enabled) {
     return [];
   }
 
-  const pluginStorageRoot = resolvePluginStorageRoot(config.storageDir);
+  const pluginStorageRoot = resolvePluginStorageRoot(config.storageDir, homeDirectory);
   const officialCacheRoots = await scanOfficialPluginCacheRoots(pluginStorageRoot);
   const installedRoots = await readInstalledPluginRoots(pluginStorageRoot);
   const candidates: PluginRootCandidate[] = [
     ...config.dirs.map((dir) => ({
       defaultEnabled: true,
       marketplace: ZCODE_INLINE_PLUGIN_MARKETPLACE,
-      rootPath: resolveConfigPath(dir),
+      rootPath: resolveConfigPath(dir, homeDirectory),
     })),
     ...officialCacheRoots.map((rootPath) => ({
       defaultEnabled: false,
@@ -841,6 +939,8 @@ async function resolvePluginSkillRootDescriptors(): Promise<SkillRootDescriptor[
       descriptors.push({
         scope: "plugin",
         rootPath,
+        defaultEnabled: true,
+        deletable: false,
         pluginName: manifest.name,
         pluginId,
       });
@@ -855,39 +955,57 @@ async function discoverSkills(params: {
   workspaceIdentity?: string;
   includeUserSkills: boolean;
   provider: ZCodeProvider;
+  homeDirectory?: string;
+  /** 为 "user" 时同名覆盖只在用户目录之间计算，对应本机用户视图。 */
+  scopeFilter?: "user" | "workspace";
 }): Promise<DiscoverResult> {
+  const homeDirectory = resolveUserHomeDir(params.homeDirectory);
   const workspaceRoots = dedupeRoots(await resolveAncestorWorkspaceRoots(params.workspacePath));
+  const projectDefinition = SKILL_SOURCE_DEFINITIONS.find(
+    (definition) => definition.id === PROJECT_SKILL_SOURCE_ID,
+  );
   const roots: SkillRootDescriptor[] = workspaceRoots.map((rootPath) => ({
     scope: "workspace" as const,
     rootPath,
+    sourceId: PROJECT_SKILL_SOURCE_ID,
+    sourceLabel: projectDefinition ? sourceLabelForDefinition(projectDefinition) : "Project skills",
+    displayPath: projectDisplayPath(rootPath, params.workspacePath),
+    defaultEnabled: true,
+    deletable: true,
   }));
   if (params.includeUserSkills) {
-    // 用户级技能是全局资源，`.harnex/skills` 里只要存在一个技能就截断
-    // `.agents/skills` 会导致外部 Agent 的全局技能在导入后从设置页消失。
-    roots.push({
-      scope: "user" as const,
-      rootPath: getUserZcodeSkillRoot(),
-    });
-    roots.push({
-      scope: "user" as const,
-      rootPath: getUserAgentsSkillRoot(),
-    });
+    for (const definition of SKILL_SOURCE_DEFINITIONS) {
+      if (definition.scope !== "user") continue;
+      const rootPath = resolveUserSkillRoot(definition, homeDirectory);
+      if (definition.tier === "other-external" && !(await exists(rootPath))) continue;
+      roots.push({
+        scope: "user",
+        rootPath,
+        sourceId: definition.id,
+        sourceLabel: sourceLabelForDefinition(definition),
+        displayPath: definition.displayPath,
+        defaultEnabled: definition.defaultEnabled,
+        deletable: definition.deletable,
+      });
+    }
   }
-  roots.push(...(await resolvePluginSkillRootDescriptors()));
+  roots.push(...(await resolvePluginSkillRootDescriptors(homeDirectory)));
 
+  const overrides = await readSkillOverrideMap(homeDirectory);
   const diagnostics: SkillDiagnostic[] = [];
   const skills: SkillSummary[] = [];
   const seenSkillPaths = new Set<string>();
-  const userZcodeSkillNameKeys = params.includeUserSkills
-    ? await collectSkillNameKeysInRoot(getUserZcodeSkillRoot())
-    : new Set<string>();
   // 插件的父、子声明都是独立入口，不能按递归覆盖关系裁掉父入口。
   const standaloneRoots = await filterNestedScanRoots(
-    roots.filter((root) => root.scope !== "plugin").map((root) => root.rootPath),
+    roots
+      .filter((root) => root.scope !== "plugin")
+      .flatMap((root) => (root.rootPath ? [root.rootPath] : [])),
   );
   const scanRootPaths = await dedupeScanRootsByRealpath([
     ...standaloneRoots,
-    ...roots.filter((root) => root.scope === "plugin").map((root) => root.rootPath),
+    ...roots
+      .filter((root) => root.scope === "plugin")
+      .flatMap((root) => (root.rootPath ? [root.rootPath] : [])),
   ]);
   const rootByPath = new Map(roots.map((root) => [root.rootPath, root]));
 
@@ -906,15 +1024,6 @@ async function discoverSkills(params: {
       root.scope === "plugin",
     );
     for (const skillPath of skillPaths) {
-      if (
-        await isUserAgentsSkillCoveredByZcode({
-          skillPath,
-          rootPath: root.rootPath,
-          userZcodeSkillNameKeys,
-        })
-      ) {
-        continue;
-      }
       const canonicalSkillPath = await realpath(skillPath).catch(() => skillPath);
       if (seenSkillPaths.has(canonicalSkillPath)) {
         continue;
@@ -971,6 +1080,15 @@ async function discoverSkills(params: {
 
       const body = parsed.body.trim();
       const metadata = await readSkillMetadata(skillPath);
+      const normalizedCanonicalPath = canonicalSkillPath.replaceAll("\\", "/");
+      const normalizedSourcePath = skillPath.replaceAll("\\", "/");
+      const rawOverride =
+        root.scope === "plugin"
+          ? undefined
+          : (overrides[normalizedCanonicalPath] ?? overrides[normalizedSourcePath]);
+      const rawEnabled =
+        root.scope === "plugin" ? true : (rawOverride ?? root.defaultEnabled);
+
       skills.push({
         id: buildSkillId({
           provider: params.provider,
@@ -988,11 +1106,31 @@ async function discoverSkills(params: {
         // 原始扫描路径（未 realpath）。软链技能删除时用它定位链接本体，避免误删目标目录。
         sourcePath: skillPath,
         scope: root.scope,
-        enabled: true,
+        enabled: rawEnabled,
+        sourceId: root.sourceId,
+        sourceLabel: root.sourceLabel,
+        rootPath: root.rootPath,
+        displayPath: root.displayPath,
+        defaultEnabled: root.scope === "plugin" ? true : root.defaultEnabled,
+        deletable: root.scope === "plugin" ? false : root.deletable,
         ...(root.pluginName ? { pluginName: root.pluginName } : {}),
         ...(root.pluginId ? { pluginId: root.pluginId } : {}),
         ...(metadata ? { metadata } : {}),
       });
+    }
+  }
+
+  // 同名覆盖按目录优先级从高到低竞争，首个已启用的同名技能胜出，其余低优先级同名项置灰锁定。
+  // 插件技能使用 qualifiedName 独立命名空间，不参与目录覆盖。
+  // 用户视图只在自己的用户目录之间竞争：项目技能不在该视图展示，也不该锁住用户级配置。
+  const userScopedOverrides = collectSameNameOverrides(skills, "user");
+  const effectiveOverrides = collectSameNameOverrides(skills, "workspace");
+  const scopedOverrides = params.scopeFilter === "user" ? userScopedOverrides : effectiveOverrides;
+  for (const skill of skills) {
+    const origin = scopedOverrides.get(skill.id);
+    if (origin) {
+      skill.overriddenBy = origin;
+      skill.enabled = false;
     }
   }
 
@@ -1005,7 +1143,33 @@ async function discoverSkills(params: {
     return byScope !== 0 ? byScope : left.path.localeCompare(right.path);
   });
 
-  return { skills, diagnostics };
+  return { skills, diagnostics, userScopedOverrides, effectiveOverrides };
+}
+
+/** 读取尚未被覆盖改写的原始启用状态，返回每个被覆盖技能 id 对应的胜出者来源。 */
+function collectSameNameOverrides(
+  skills: readonly SkillSummary[],
+  scopeFilter: "user" | "workspace",
+): ReadonlyMap<string, SkillOverrideOrigin> {
+  const overrides = new Map<string, SkillOverrideOrigin>();
+  const enabledWinnerByName = new Map<string, SkillSummary>();
+  for (const skill of skills) {
+    if (skill.scope === "plugin") continue;
+    if (scopeFilter === "user" && skill.scope !== "user") continue;
+    const nameKey = normalizeSkillNameKey(skill.name);
+    const winner = enabledWinnerByName.get(nameKey);
+    if (winner) {
+      overrides.set(skill.id, {
+        sourceId: winner.sourceId ?? PROJECT_SKILL_SOURCE_ID,
+        label: winner.sourceLabel ?? "",
+        rootPath: winner.rootPath ?? "",
+        ...(winner.displayPath ? { displayPath: winner.displayPath } : {}),
+      });
+    } else if (skill.enabled) {
+      enabledWinnerByName.set(nameKey, skill);
+    }
+  }
+  return overrides;
 }
 
 async function collectSkillMarkdownPaths(
@@ -1040,39 +1204,89 @@ function resolveCapabilities(options?: SkillsServiceOptions): SkillsCapability {
   return { userScopeAvailable: false, userScopeReason: "desktop_only" };
 }
 
-function attachEnabledState(
-  skills: SkillSummary[],
-  enabledByPath: Record<string, boolean>,
-): SkillSummary[] {
-  return skills.map((skill) => ({
-    ...skill,
-    enabled: enabledByPath[normalizeSkillConfigPath(skill.path)] ?? true,
-  }));
+async function collectStaleEnabledPaths(
+  overrides: Record<string, boolean>,
+): Promise<CleanedStaleSkill[]> {
+  const stale: CleanedStaleSkill[] = [];
+  for (const [path, enabled] of Object.entries(overrides)) {
+    if (enabled !== true) continue;
+    if (await isReadableSkillFile(path)) continue;
+    stale.push({
+      name: basename(dirname(path)),
+      path,
+    });
+  }
+  return stale.sort((left, right) => left.path.localeCompare(right.path));
+}
+
+function overrideValueForSkill(skill: SkillSummary, enabled: boolean): boolean | undefined {
+  const defaultEnabled = skill.defaultEnabled ?? skill.scope !== "plugin";
+  return enabled === defaultEnabled ? undefined : enabled;
 }
 
 export function createSkillsService(options?: SkillsServiceOptions): ISkillsService {
+  const homeDirectory = options?.homeDirectory;
   let writeQueue = Promise.resolve();
+
+  const listSkills = async (params: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    provider?: ZCodeProvider;
+    pruneStale?: boolean;
+    scopeFilter?: "user" | "workspace";
+  }): Promise<SkillsListResult> => {
+    const capability = resolveCapabilities(options);
+    const provider = "glm";
+    let cleanedStaleSkills: CleanedStaleSkill[] = [];
+    // 失效清理只在显式刷新时执行；普通列表与后台读取不改动用户配置。
+    if (params.pruneStale === true) {
+      const overrides = await readSkillOverrideMap(homeDirectory);
+      cleanedStaleSkills = await collectStaleEnabledPaths(overrides);
+      if (cleanedStaleSkills.length > 0) {
+        await writeSkillOverrideUpdates(
+          homeDirectory,
+          cleanedStaleSkills.map((item) => ({ path: item.path, value: undefined })),
+        );
+      }
+    }
+    const { skills, diagnostics } = await discoverSkills({
+      workspacePath: params.workspacePath,
+      workspaceIdentity: params.workspaceIdentity,
+      includeUserSkills: capability.userScopeAvailable,
+      provider,
+      homeDirectory,
+      scopeFilter: params.scopeFilter,
+    });
+    return {
+      skills,
+      capability,
+      diagnostics,
+      ...(cleanedStaleSkills.length > 0 ? { cleanedStaleSkills } : {}),
+    };
+  };
+
+  const writeOverrides = async (
+    compute: () => Promise<Array<{ path: string; value: boolean | undefined }>>,
+  ): Promise<void> => {
+    const runUpdate = async () => {
+      const updates = await compute();
+      if (updates.length === 0) return;
+      await writeSkillOverrideUpdates(homeDirectory, updates);
+    };
+    const queued = writeQueue.then(runUpdate, runUpdate);
+    writeQueue = queued.catch(() => {});
+    await queued;
+  };
 
   return {
     async list(params: {
       workspacePath: string;
       workspaceIdentity?: string;
       provider?: ZCodeProvider;
+      pruneStale?: boolean;
+      scopeFilter?: "user" | "workspace";
     }): Promise<SkillsListResult> {
-      const capability = resolveCapabilities(options);
-      const provider = "glm";
-      const { skills: discovered, diagnostics } = await discoverSkills({
-        workspacePath: params.workspacePath,
-        workspaceIdentity: params.workspaceIdentity,
-        includeUserSkills: capability.userScopeAvailable,
-        provider,
-      });
-      const enabledByPath = await readSkillEnabledMap();
-      return {
-        skills: attachEnabledState(discovered, enabledByPath),
-        capability,
-        diagnostics,
-      };
+      return listSkills(params);
     },
 
     async setEnabled(params: {
@@ -1083,27 +1297,67 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
       skillId: string;
       enabled: boolean;
     }): Promise<void> {
-      const runUpdate = async () => {
+      await writeOverrides(async () => {
         const provider = "glm";
         const capability = resolveCapabilities(options);
-        const { skills } = await discoverSkills({
+        const { skills, userScopedOverrides, effectiveOverrides } = await discoverSkills({
           workspacePath: params.workspacePath,
           workspaceIdentity: params.workspaceIdentity,
           includeUserSkills: capability.userScopeAvailable,
           provider,
+          homeDirectory,
         });
         const skill = skills.find((item) => item.id === params.skillId);
         if (!skill) {
           throw new Error(`Skill not found: ${params.skillId}`);
         }
-        const enabledByPath = await readSkillEnabledMap();
-        enabledByPath[normalizeSkillConfigPath(skill.path)] = params.enabled;
-        await writeSkillEnabledMap(enabledByPath);
-      };
+        if (skill.scope === "plugin") {
+          throw new Error("插件提供的技能请通过插件开关管理");
+        }
+        // 用户级技能只在用户目录之间判定锁定；项目技能只在项目层之间判定。
+        const familyOverrides =
+          skill.scope === "user" ? userScopedOverrides : effectiveOverrides;
+        if (familyOverrides.has(skill.id)) {
+          throw new Error("该技能已被更高优先级同名技能覆盖，不能单独切换");
+        }
+        const value = overrideValueForSkill(skill, params.enabled);
+        return [{ path: normalizeSkillConfigPath(skill.path), value }];
+      });
+    },
 
-      const queued = writeQueue.then(runUpdate, runUpdate);
-      writeQueue = queued.catch(() => {});
-      await queued;
+    async setBatchEnabled(params: {
+      workspacePath: string;
+      workspaceIdentity?: string;
+      provider?: ZCodeProvider;
+      skillIds: string[];
+      enabled: boolean;
+    }): Promise<void> {
+      await writeOverrides(async () => {
+        const provider = "glm";
+        const capability = resolveCapabilities(options);
+        const { skills, userScopedOverrides, effectiveOverrides } = await discoverSkills({
+          workspacePath: params.workspacePath,
+          workspaceIdentity: params.workspaceIdentity,
+          includeUserSkills: capability.userScopeAvailable,
+          provider,
+          homeDirectory,
+        });
+        const byId = new Map(skills.map((skill) => [skill.id, skill]));
+        const updates: Array<{ path: string; value: boolean | undefined }> = [];
+        for (const skillId of params.skillIds) {
+          const skill = byId.get(skillId);
+          if (!skill) continue;
+          if (skill.scope === "plugin") continue;
+          const familyOverrides =
+            skill.scope === "user" ? userScopedOverrides : effectiveOverrides;
+          if (familyOverrides.has(skill.id)) continue;
+          updates.push({
+            path: normalizeSkillConfigPath(skill.path),
+            value: overrideValueForSkill(skill, params.enabled),
+          });
+        }
+        return updates;
+      });
     },
 
     async buildPromptContext(params: {
@@ -1117,13 +1371,16 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
         return { prompt: params.prompt, activatedSkillNames: [] };
       }
 
-      const { skills } = await this.list({
+      const { skills } = await listSkills({
         workspacePath: params.workspacePath,
         workspaceIdentity: params.workspaceIdentity,
         provider: params.provider,
       });
       const activatedSkills = skills.filter(
-        (skill) => skill.enabled && mentionedSkillNames.has(skill.name),
+        (skill) =>
+          skill.enabled &&
+          !skill.overriddenBy &&
+          mentionedSkillNames.has(skill.name),
       );
       if (activatedSkills.length === 0) {
         return { prompt: params.prompt, activatedSkillNames: [] };
@@ -1136,6 +1393,7 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
         workspacePath: params.workspacePath,
         workspaceIdentity: params.workspaceIdentity,
         activatedSkillNames,
+        homeDirectory,
       });
       return {
         prompt: `${params.prompt}\n\n${buildActivatedSkillsPromptBlock(activatedSkills)}`,
@@ -1149,7 +1407,7 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
       skillId: string;
     }): Promise<{ newPath: string }> {
       // 从所有 provider 扫描结果中找目标 skill（list 已经扫过全量路径）
-      const { skills } = await this.list({
+      const { skills } = await listSkills({
         workspacePath: params.workspacePath,
         workspaceIdentity: params.workspaceIdentity,
       });
@@ -1161,8 +1419,8 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
       // 通用目录根据 skill 原 scope 确定 user 还是 workspace 级
       const commonRoot =
         skill.scope === "workspace"
-          ? getWorkspaceZcodeSkillRoot(params.workspacePath)
-          : getUserZcodeSkillRoot();
+          ? getWorkspaceAgentsSkillRoot(params.workspacePath)
+          : getUserHarnexSkillRoot(homeDirectory);
       const targetDir = join(commonRoot, basename(sourceDir));
       // 不覆盖已有目录
       if (await exists(targetDir)) {
@@ -1178,7 +1436,7 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
       workspaceIdentity?: string;
       skillId: string;
     }): Promise<void> {
-      const { skills } = await this.list({
+      const { skills } = await listSkills({
         workspacePath: params.workspacePath,
         workspaceIdentity: params.workspaceIdentity,
       });
@@ -1187,8 +1445,10 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
         throw new Error(`Skill not found: ${params.skillId}`);
       }
       const normalizedPath = skill.path.replaceAll("\\", "/").toLowerCase();
-      const userCommonRoot = getUserZcodeSkillRoot().replaceAll("\\", "/").toLowerCase();
-      const workspaceCommonRoot = getWorkspaceZcodeSkillRoot(params.workspacePath)
+      const userCommonRoot = getUserHarnexSkillRoot(homeDirectory)
+        .replaceAll("\\", "/")
+        .toLowerCase();
+      const workspaceCommonRoot = getWorkspaceAgentsSkillRoot(params.workspacePath)
         .replaceAll("\\", "/")
         .toLowerCase();
       const inUserCommon = normalizedPath.includes(`${userCommonRoot}/`);
@@ -1204,7 +1464,7 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
       workspaceIdentity?: string;
       skillId: string;
     }): Promise<void> {
-      const { skills } = await this.list({
+      const { skills } = await listSkills({
         workspacePath: params.workspacePath,
         workspaceIdentity: params.workspaceIdentity,
       });
@@ -1215,6 +1475,9 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
       // plugin 作用域的技能由其所属插件管理，应通过卸载插件移除，这里拒绝单独删除。
       if (skill.scope === "plugin") {
         throw new Error("插件提供的技能不可单独删除，请卸载对应插件");
+      }
+      if (skill.deletable === false) {
+        throw new Error("外部工具目录中的技能受保护，不可删除");
       }
 
       // 用发现阶段命中的原始路径（sourcePath，未 realpath）定位技能目录项。
@@ -1232,10 +1495,10 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
       }
 
       // 安全护栏：删除是 `rm -rf` 目录的破坏性操作，仅允许命中受控技能根。
-      // 收集工作区各层级（沿 worktree 向上）的 .zcode/skills 与 .agents/skills，外加用户级两根。
+      // 项目各层只认 `.agents/skills`，外加用户级 `.harnex/skills` 与 `.agents/skills` 两根。
       const allowedRootCandidates = await resolveAncestorWorkspaceRoots(params.workspacePath);
-      allowedRootCandidates.push(getUserZcodeSkillRoot());
-      allowedRootCandidates.push(getUserAgentsSkillRoot());
+      allowedRootCandidates.push(getUserHarnexSkillRoot(homeDirectory));
+      allowedRootCandidates.push(getUserAgentsSkillRoot(homeDirectory));
 
       // 用 realpath 后的父目录与 realpath 后的根比较：父目录必须落在（或等于）某个受控根内。
       // 两侧都 realpath，`/tmp`→`/private/tmp` 这类系统软链会在两侧抵消，不会误判越界。
@@ -1259,6 +1522,17 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
         recursive: true,
         force: true,
       });
+      // 仅在确实留有该技能的显式开关时才回写配置，避免删除动作凭空创建 config.json。
+      const overridePaths = [skill.path, skill.sourcePath ?? skill.path].map(
+        normalizeSkillConfigPath,
+      );
+      const overrides = await readSkillOverrideMap(homeDirectory);
+      if (overridePaths.some((path) => path in overrides)) {
+        await writeSkillOverrideUpdates(
+          homeDirectory,
+          overridePaths.map((path) => ({ path, value: undefined })),
+        );
+      }
     },
   };
 }

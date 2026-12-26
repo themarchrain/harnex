@@ -105,7 +105,7 @@ async function disableWorkspacePlugin(): Promise<void> {
 
 async function writeWorkspaceSkill(): Promise<void> {
   const { workspace } = getE2EAppDataPaths();
-  const directory = join(workspace, ".zcode", "skills", LIVE_SKILL_NAME);
+  const directory = join(workspace, ".agents", "skills", LIVE_SKILL_NAME);
   await mkdir(directory, { recursive: true });
   await writeFile(
     join(directory, "SKILL.md"),

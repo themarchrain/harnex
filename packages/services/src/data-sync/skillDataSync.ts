@@ -7,7 +7,11 @@ import type {
   DataSyncListItem,
   SkillDataSyncPayload,
 } from "@zcode/shared";
-import { pathExists, updateJsonObjectFile } from "#src/fs/atomicFileUtils.js";
+import { pathExists } from "#src/fs/atomicFileUtils.js";
+import {
+  readSkillOverrideMap,
+  writeSkillOverrideUpdates,
+} from "#src/skills/skillsService.js";
 import { createServiceLogger } from "#src/logger/serviceLogger.js";
 import { checkRemoteSyncDirectoriesWriteAccess } from "#src/remote-sync/remoteSyncWriteAccess.js";
 import {
@@ -82,25 +86,13 @@ async function resolveUserSkills(): Promise<Map<string, ResolvedUserSkill>> {
   return result;
 }
 
-/** 只读展示：config.json 损坏时按空配置处理。写入走 updateJsonObjectFile。 */
-async function readSkillEnabledOverrides(): Promise<Record<string, unknown>> {
-  try {
-    const parsed = JSON.parse(await readFile(getCliConfigPath(), "utf-8")) as unknown;
-    const skills =
-      parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>).skills : undefined;
-    return skills && typeof skills === "object" ? (skills as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
+/** 只读展示：config.json 损坏时按空覆盖处理。写入走 writeSkillOverrideUpdates。 */
+async function readSkillEnabledOverrides(): Promise<Record<string, boolean>> {
+  return readSkillOverrideMap(undefined);
 }
 
-function isSkillEnabled(overrides: Record<string, unknown>, skillFilePath: string): boolean {
-  const override = overrides[normalizeSkillConfigPath(skillFilePath)];
-  return !(
-    override &&
-    typeof override === "object" &&
-    (override as Record<string, unknown>).enable === false
-  );
+function isSkillEnabled(overrides: Record<string, boolean>, skillFilePath: string): boolean {
+  return overrides[normalizeSkillConfigPath(skillFilePath)] !== false;
 }
 
 /** 版本只取技能商店安装元数据（_meta.json），没有时不比较版本。 */
@@ -171,7 +163,7 @@ export function createSkillDataSyncMethods(options: {
 
   async function listItem(
     skill: ResolvedUserSkill,
-    overrides: Record<string, unknown>,
+    overrides: Record<string, boolean>,
     parentKey: string | undefined,
   ): Promise<DataSyncListItem> {
     const contentRoot = await realpath(skill.directoryPath);
@@ -501,20 +493,13 @@ async function applyCreatedEnabledState(
   });
   if (entries.length === 0) return;
   try {
-    await updateJsonObjectFile(getCliConfigPath(), (config) => {
-      const next = { ...config };
-      const skills =
-        config.skills && typeof config.skills === "object" && !Array.isArray(config.skills)
-          ? { ...(config.skills as Record<string, unknown>) }
-          : {};
-      for (const { configKey, disabled } of entries) {
-        if (disabled) skills[configKey] = { enable: false };
-        else delete skills[configKey];
-      }
-      if (Object.keys(skills).length > 0) next.skills = skills;
-      else delete next.skills;
-      return next;
-    });
+    await writeSkillOverrideUpdates(
+      undefined,
+      entries.map(({ configKey, disabled }) => ({
+        path: configKey,
+        value: disabled ? false : undefined,
+      })),
+    );
   } catch (error) {
     const removed = entries.map(({ result }) => result.createdPath!);
     for (const { result } of entries) {

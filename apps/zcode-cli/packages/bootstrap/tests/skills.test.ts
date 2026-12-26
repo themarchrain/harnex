@@ -7,7 +7,7 @@ import { inspectZCodeSkill, listZCodeSkills } from "../src/skills.js";
 describe("inspectZCodeSkill", () => {
   it("loads one discovered skill through the configured skill adapter", async () => {
     const dir = await mkdtemp(join(tmpdir(), "zcode-bootstrap-skill-"));
-    const skillDir = join(dir, ".zcode", "skills", "demo");
+    const skillDir = join(dir, ".agents", "skills", "demo");
 
     try {
       await mkdir(skillDir, { recursive: true });
@@ -83,14 +83,17 @@ describe("inspectZCodeSkill", () => {
     }
   });
 
-  it("discovers bundled content skills through default-enabled official plugins", async () => {
+  it("discovers bundled content skills through default-enabled official plugins in office work mode", async () => {
     const dir = await mkdtemp(join(tmpdir(), "zcode-bootstrap-document-skills-"));
 
     try {
       const env = { ZCODE_STORAGE_DIR: join(dir, "storage") };
+      const userConfigPath = join(dir, "user-config.json");
+      await writeFile(userConfigPath, JSON.stringify({ plugins: { workMode: "office" } }));
       const outcome = await listZCodeSkills({
         env,
-        skipUserConfig: true,
+        skipUserConfig: false,
+        userConfigPath,
         workingDirectory: dir,
       });
       const bundledSkills = outcome.skills.filter((skill) =>
@@ -126,7 +129,8 @@ describe("inspectZCodeSkill", () => {
       const pptxInspection = await inspectZCodeSkill({
         env,
         name: "pptx",
-        skipUserConfig: true,
+        skipUserConfig: false,
+        userConfigPath,
         workingDirectory: dir,
       });
       expect(pptxInspection.skill.content).toContain("pptxgenjs");

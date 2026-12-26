@@ -302,6 +302,7 @@ export function createWorkflowChildSkillPort(
       extraRoots: deps.configResult.config.skills.roots,
       extraResolvedRoots: [...deps.pluginSkillRoots],
       // 脚本 workflow child runtime 不能绕过用户禁用的 SKILL.md 路径。
+      skillOverrides: deps.configResult.config.skillOverrides,
       disabledPaths: collectDisabledPaths(deps.configResult.config.skillOverrides),
     })
   );

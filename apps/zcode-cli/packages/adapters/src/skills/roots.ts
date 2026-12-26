@@ -2,13 +2,16 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { SkillRoot, SkillSource } from "@zcode/contracts";
+import {
+  PROJECT_SKILL_SOURCE_ID,
+  SKILL_SOURCE_DEFINITIONS,
+  type SkillSourceDefinition,
+} from "@zcode/shared";
 
 const GIT_MARKER = ".git";
 const HOME_PREFIX = "~/";
 const PRIORITY_STEP = 10;
 const SKILLS_DIR = "skills";
-const ZCODE_USER_DIR = ".harnex";
-const ZCODE_PROJECT_DIR = ".zcode";
 const AGENTS_DIR = ".agents";
 
 export interface SkillRootResolutionOptions {
@@ -16,6 +19,7 @@ export interface SkillRootResolutionOptions {
   additionalDirectories?: readonly string[];
   extraRoots?: string[];
   extraResolvedRoots?: SkillRoot[];
+  /** 保留旧选项；关闭时跳过默认技能目录注册表。 */
   includeZcodeSkills?: boolean;
 }
 
@@ -25,13 +29,42 @@ export async function resolveDefaultSkillRoots(
 ): Promise<SkillRoot[]> {
   const resolvedWorkingDirectory = resolve(workingDirectory);
   const roots: SkillRoot[] = [];
-  const includeZcode = options.includeZcodeSkills ?? true;
-  const home = options.homeDirectory ?? homedir();
+  const includeDefaults = options.includeZcodeSkills ?? true;
+  const home = resolve(options.homeDirectory ?? homedir());
   let priority = 0;
   const nextPriority = () => {
     priority += PRIORITY_STEP;
     return priority;
   };
+
+  if (includeDefaults) {
+    const projectDirectories = await resolveProjectSkillDirectories(resolvedWorkingDirectory);
+    for (const directory of projectDirectories) {
+      // 项目根目录纯净卫生：每层只识别 `.agents/skills`，绝不读取 `.zcode/skills` / `.harnex/skills`。
+      roots.push(
+        root(
+          join(directory, AGENTS_DIR, SKILLS_DIR),
+          "project",
+          "agents",
+          nextPriority(),
+          PROJECT_SKILL_SOURCE_ID,
+          true,
+        ),
+      );
+    }
+  }
+
+  for (const directory of new Set(
+    (options.additionalDirectories ?? []).map((path) => resolve(path)),
+  )) {
+    if (directory === resolvedWorkingDirectory) continue;
+    roots.push(
+      ...projectRootsForBase(directory, nextPriority).map((item) => ({
+        ...item,
+        namespace: basename(directory),
+      })),
+    );
+  }
 
   for (const extraRoot of options.extraRoots ?? []) {
     roots.push(
@@ -44,32 +77,45 @@ export async function resolveDefaultSkillRoots(
     );
   }
 
-  if (includeZcode) {
-    roots.push(...skillRootsForBase(home, "user", nextPriority));
-  }
-
-  const projectDirectories = await resolveProjectSkillDirectories(resolvedWorkingDirectory);
-  for (const directory of projectDirectories) {
-    if (includeZcode) {
-      roots.push(...skillRootsForBase(directory, "project", nextPriority));
+  if (includeDefaults) {
+    for (const definition of SKILL_SOURCE_DEFINITIONS) {
+      if (definition.scope !== "user") continue;
+      const path = join(home, ...definition.segments);
+      // 其他外部工具目录只收集磁盘上实际存在的目录；主目录固定参与优先级排序。
+      if (definition.tier === "other-external" && !(await pathExists(path))) continue;
+      roots.push(
+        root(
+          path,
+          "user",
+          sourceForDefinition(definition),
+          nextPriority(),
+          definition.id,
+          definition.defaultEnabled,
+        ),
+      );
     }
-  }
-
-  for (const directory of new Set(
-    (options.additionalDirectories ?? []).map((path) => resolve(path)),
-  )) {
-    if (directory === resolvedWorkingDirectory) continue;
-    roots.push(
-      ...skillRootsForBase(directory, "project", nextPriority).map((item) => ({
-        ...item,
-        namespace: basename(directory),
-      })),
-    );
   }
 
   roots.push(...(options.extraResolvedRoots ?? []));
 
   return roots;
+}
+
+function projectRootsForBase(baseDirectory: string, nextPriority: () => number): SkillRoot[] {
+  return [
+    root(
+      join(baseDirectory, AGENTS_DIR, SKILLS_DIR),
+      "project",
+      "agents",
+      nextPriority(),
+      PROJECT_SKILL_SOURCE_ID,
+      true,
+    ),
+  ];
+}
+
+function sourceForDefinition(definition: SkillSourceDefinition): SkillSource {
+  return definition.id === "harnex-home" ? "zcode" : "agents";
 }
 
 async function resolveProjectSkillDirectories(workingDirectory: string): Promise<string[]> {
@@ -106,31 +152,21 @@ async function pathExists(path: string): Promise<boolean> {
   }
 }
 
-function skillRootsForBase(
-  baseDirectory: string,
-  scope: SkillRoot["scope"],
-  nextPriority: () => number,
-): SkillRoot[] {
-  // 合并而不是 fallback：用户可能同时安装原生 zcode skill 和兼容 `.agents` skill。
-  // 同一级别仍保持原生 skill 优先，后续同名按 root 顺序解析；用户级数据根与项目级配置目录分离。
-  const zcodeDir = scope === "user" ? ZCODE_USER_DIR : ZCODE_PROJECT_DIR;
-  return [
-    root(join(baseDirectory, zcodeDir, SKILLS_DIR), scope, "zcode", nextPriority()),
-    root(join(baseDirectory, AGENTS_DIR, SKILLS_DIR), scope, "agents", nextPriority()),
-  ];
-}
-
 function root(
   path: string,
   scope: SkillRoot["scope"],
   source: SkillSource,
   priority: number,
+  sourceId?: string,
+  defaultEnabled?: boolean,
 ): SkillRoot {
   return {
     path: resolve(path),
     scope,
     source,
     priority,
+    ...(sourceId ? { sourceId } : {}),
+    ...(defaultEnabled !== undefined ? { defaultEnabled } : {}),
   };
 }
 

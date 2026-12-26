@@ -340,6 +340,7 @@ async function createWorkflowChildRuntime(
             createNodeSkillAdapter({
               extraRoots: deps.configResult.config.skills.roots,
               // workflow 子 agent 复用同一套 skill 发现逻辑，也必须继承主配置里的禁用路径。
+              skillOverrides: deps.configResult.config.skillOverrides,
               disabledPaths: collectDisabledPaths(deps.configResult.config.skillOverrides),
             }))
           : undefined,

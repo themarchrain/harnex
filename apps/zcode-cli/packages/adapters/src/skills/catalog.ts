@@ -16,7 +16,11 @@ import type {
   SkillRoot,
 } from "@zcode/contracts";
 import { DefaultRuntimeConfig, SkillNotFoundError } from "@zcode/contracts";
-import { SKILL_FILE_NAME, shouldWalkSkillDirectoryEntry } from "@zcode/shared";
+import {
+  SKILL_FILE_NAME,
+  SKILL_SOURCE_DEFINITIONS,
+  shouldWalkSkillDirectoryEntry,
+} from "@zcode/shared";
 import { PLUGIN_SKILL_ROOT_PRIORITY, resolvePluginSkillRoots } from "../plugins/index.js";
 import {
   createLiveFileReader,
@@ -224,6 +228,9 @@ async function createSharedSkillCatalogEntry(
     bounds: [
       join(home, ZCODE_DIR),
       join(home, AGENTS_DIR),
+      ...SKILL_SOURCE_DEFINITIONS.filter((definition) => definition.scope === "user").map(
+        (definition) => join(home, ...definition.segments),
+      ),
       projectBound,
       ...(options.additionalDirectories ?? []),
       options.pluginStorageRoot,
@@ -300,6 +307,7 @@ export function createSkillCatalogLoader(
       additionalDirectories: options.additionalDirectories,
       extraRoots: merged.skills?.roots ?? [],
       extraResolvedRoots: [...pluginRoots, ...options.bundledRoots],
+      skillOverrides: merged.skillOverrides ?? {},
       disabledPaths: [
         ...Object.entries(merged.skillOverrides ?? {})
           .filter(([, override]) => override.enable === false)

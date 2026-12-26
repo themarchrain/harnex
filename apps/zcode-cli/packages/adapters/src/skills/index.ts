@@ -14,6 +14,7 @@ import type {
   SkillRoot,
 } from "@zcode/contracts";
 import { SkillNotFoundError } from "@zcode/contracts";
+import { normalizeSkillOverrideValue } from "@zcode/shared";
 import { resolveDefaultSkillRoots, type SkillRootResolutionOptions } from "./roots.js";
 import { scanSkillFilesUnderRoot, type ScanSkillFilesOptions } from "./scan.js";
 
@@ -40,6 +41,8 @@ export interface NodeSkillAdapterOptions extends SkillRootResolutionOptions {
   // 被禁用的 SKILL.md 绝对路径集合（来自 config.json 的 skill.<path>.enable=false）。
   // 命中的 skill 在发现阶段直接剔除，使 discover/load/inspect 全链路保持一致。
   disabledPaths?: Iterable<string>;
+  /** 技能启用覆盖（来自 config.json 的 skillOverrides / skill）；外部默认关闭目录需显式为 true。 */
+  skillOverrides?: Readonly<Record<string, unknown>>;
   /** 跨实例共用的插件名缓存：实时目录每次重读都新建 adapter，传同一份避免重复向上查找 manifest。 */
   pluginNameCache?: Map<string, Promise<string | undefined>>;
 }
@@ -47,6 +50,7 @@ export interface NodeSkillAdapterOptions extends SkillRootResolutionOptions {
 export class NodeSkillAdapter implements SkillPort {
   private readonly disabledPathList: string[];
   private disabledPaths?: Promise<ReadonlySet<string>>;
+  private overrideValues?: Promise<ReadonlyMap<string, boolean>>;
   private readonly pluginNameBySkillRoot: Map<string, Promise<string | undefined>>;
 
   constructor(private readonly options: NodeSkillAdapterOptions = {}) {
@@ -64,6 +68,7 @@ export class NodeSkillAdapter implements SkillPort {
     const roots = request.roots ?? (await resolveDefaultSkillRoots(workingDirectory, this.options));
     const diagnostics: SkillDiagnostic[] = [];
     const selected = new Map<string, SkillMetadata>();
+    const selectedManagedNames = new Set<string>();
     let totalDiscovered = 0;
 
     for (const root of roots.toSorted((a, b) => a.priority - b.priority)) {
@@ -73,11 +78,19 @@ export class NodeSkillAdapter implements SkillPort {
         throwIfAborted(options);
         const parsed = await this.parseSkill(path, root, diagnostics);
         if (!parsed) continue;
-        if (await this.isDisabledSkillPath(parsed.path)) continue;
+        if (!(await this.isSkillEnabledForRoot(parsed.path, root))) continue;
         totalDiscovered++;
-        // 同名技能可能来自不同技能生态或版本，不能只按 name 去重；路径才是安装项身份。
         if (selected.has(parsed.path)) {
           continue;
+        }
+        // 注册表目录（项目 + 用户级固定优先级）按规范化名称去重：高优先级同名技能胜出，
+        // 低优先级同名项绝不重复注入上下文。附加目录/配置根/插件保留各自限定名命名空间。
+        const managed =
+          root.sourceId !== undefined && root.namespace === undefined && root.source !== "plugin";
+        if (managed) {
+          const nameKey = parsed.name.trim().toLowerCase();
+          if (selectedManagedNames.has(nameKey)) continue;
+          selectedManagedNames.add(nameKey);
         }
         selected.set(parsed.path, parsed);
       }
@@ -263,6 +276,33 @@ export class NodeSkillAdapter implements SkillPort {
       }),
     ).then((paths) => new Set(paths.flat()));
     return this.disabledPaths;
+  }
+
+  private async isSkillEnabledForRoot(path: string, root: SkillRoot): Promise<boolean> {
+    if (await this.isDisabledSkillPath(path)) return false;
+    const defaultEnabled = root.defaultEnabled !== false;
+    const overrideValues = await this.resolveOverrideValues();
+    if (overrideValues.size === 0) return defaultEnabled;
+    const resolvedPath = resolve(path);
+    const canonicalPath = await realpath(resolvedPath).catch(() => resolvedPath);
+    return overrideValues.get(resolvedPath) ?? overrideValues.get(canonicalPath) ?? defaultEnabled;
+  }
+
+  private resolveOverrideValues(): Promise<ReadonlyMap<string, boolean>> {
+    this.overrideValues ??= Promise.all(
+      Object.entries(this.options.skillOverrides ?? {}).map(async ([key, rawValue]) => {
+        const value = normalizeSkillOverrideValue(rawValue);
+        if (value === undefined) return [] as Array<[string, boolean]>;
+        const resolvedPath = resolve(key);
+        const canonicalPath = await realpath(resolvedPath).catch(() => undefined);
+        const entries: Array<[string, boolean]> = [[resolvedPath, value]];
+        if (canonicalPath && canonicalPath !== resolvedPath) {
+          entries.push([canonicalPath, value]);
+        }
+        return entries;
+      }),
+    ).then((entries) => new Map(entries.flat()));
+    return this.overrideValues;
   }
 
   private async resolvePluginSkillAlias(

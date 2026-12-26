@@ -226,7 +226,8 @@ it("watches skill roots but not existing skills, plain subdirectories or bundled
     [
       join(fixture.home, ".harnex", "skills"),
       userRoot,
-      join(fixture.workspace, ".zcode", "skills"),
+      join(fixture.home, ".codex", "skills"),
+      join(fixture.home, ".claude", "skills"),
       join(fixture.workspace, ".agents", "skills"),
     ].toSorted(),
   );
