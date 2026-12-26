@@ -70,6 +70,7 @@ import {
 } from "@/settings/pluginStoreListing.js";
 import { useScopedPluginManagementStore } from "@/store/pluginManagementStore.js";
 import { hasWorkModeBuiltinOverrides } from "@/store/pluginManagementStoreEnabled.js";
+import { usePluginListWorkModeSync } from "@/lib/workModeSwitch.js";
 import { useZCodeStoreWithDefault } from "@/store/StoreProvider.js";
 import { useTabStore } from "@/store/TabStoreProvider.js";
 import type { ConfigWorkspaceTarget } from "@/workspace-config-catalog/index.js";
@@ -133,6 +134,35 @@ interface PluginsSectionProps {
 
 function workspaceKey(tab: ConfigWorkspaceTarget): string {
   return getPluginWorkspaceKey(tab);
+}
+
+export function PluginWorkModeSelect({
+  workMode,
+  onValueChange,
+}: {
+  workMode: string;
+  onValueChange: (workMode: string) => void;
+}) {
+  const { intl } = useZCodeIntl();
+  return (
+    <Select value={normalizeWorkModeId(workMode)} onValueChange={onValueChange}>
+      <SelectTrigger
+        size="default"
+        className="h-7 w-[188px] min-w-0"
+        data-testid="plugin-work-mode-select"
+        aria-label={intl.formatMessage({ id: "settings.interfaceMode" })}
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {listWorkModes().map((definition) => (
+          <SelectItem key={definition.id} value={definition.id}>
+            {intl.formatMessage({ id: definition.labelKey })}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
 }
 
 function PluginList({
@@ -213,7 +243,6 @@ function PluginList({
   const activeOperations = usePluginManagementStore((state) => state.activeOperations);
   const workMode = usePluginManagementStore((state) => state.workMode);
   const modeEnabledPlugins = usePluginManagementStore((state) => state.modeEnabledPlugins);
-  const enabledPlugins = usePluginManagementStore((state) => state.enabledPlugins);
   const hasLoaded = usePluginManagementStore((state) => state.hasLoaded);
   const syncWorkMode = usePluginManagementStore((state) => state.syncWorkMode);
   const setStoreWorkMode = usePluginManagementStore((state) => state.setWorkMode);
@@ -255,27 +284,13 @@ function PluginList({
     storeKey === targetKey &&
     currentAuthorityKey === (cacheAuthorityKey?.trim() || null) &&
     currentConfigScope === configScope;
-  const serverWorkModeSyncedRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!storeMatchesTarget) {
-      serverWorkModeSyncedRef.current = null;
-      return;
-    }
-    if (!hasLoaded) return;
-    if (serverWorkModeSyncedRef.current === null) {
-      serverWorkModeSyncedRef.current = workMode;
-      if (globalWorkMode !== workMode) setGlobalWorkMode(workMode);
-      return;
-    }
-    if (globalWorkMode !== workMode) syncWorkMode(globalWorkMode);
-  }, [
-    globalWorkMode,
-    hasLoaded,
-    setGlobalWorkMode,
+  usePluginListWorkModeSync({
     storeMatchesTarget,
-    syncWorkMode,
+    hasLoaded,
     workMode,
-  ]);
+    globalWorkMode,
+    syncWorkMode,
+  });
   const storeItemById = useMemo(
     () =>
       new Map(
@@ -468,7 +483,6 @@ function PluginList({
   const hasModeOverrides = hasWorkModeBuiltinOverrides({
     workMode,
     modeEnabledPlugins,
-    enabledPlugins,
   });
   const handleTrustWorkspacePlugin = useCallback(
     async (pluginId: string) => {
@@ -1050,33 +1064,12 @@ function PluginList({
             </h3>
             {configScope === "user" ? (
               <div className="flex flex-wrap items-center gap-2">
-                <Select
-                  value={normalizeWorkModeId(workMode)}
+                <PluginWorkModeSelect
+                  workMode={workMode}
                   onValueChange={(value) => {
                     void handleWorkModeChange(value);
                   }}
-                >
-                  <SelectTrigger
-                    size="default"
-                    className="h-7 w-[188px] min-w-0"
-                    data-testid="plugin-work-mode-select"
-                    aria-label={intl.formatMessage({ id: "settings.interfaceMode" })}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {listWorkModes().map((definition) => (
-                      <SelectItem key={definition.id} value={definition.id}>
-                        {intl.formatMessage(
-                          { id: "settings.plugins.workMode.current" },
-                          {
-                            mode: intl.formatMessage({ id: definition.labelKey }),
-                          },
-                        )}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                />
                 <Button
                   type="button"
                   variant="outline"

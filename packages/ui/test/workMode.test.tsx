@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { IPluginManagementService } from "@zcode/services";
+import type { IBroadcastService, IPluginManagementService } from "@zcode/services";
 import {
   DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
   DEFAULT_WORK_MODE_ID,
@@ -13,10 +14,18 @@ import {
   resolvePluginEnabled,
   type ZCodePluginInfo,
 } from "@zcode/shared";
+import zhCN from "@/i18n/locales/zh-CN.js";
+import enUS from "@/i18n/locales/en-US.js";
 import { ZCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { usePluginListWorkModeSync } from "@/lib/workModeSwitch.js";
+import { PluginWorkModeSelect } from "@/settings/PluginsSection.js";
 import { GeneralSectionContent } from "@/settingsPageHelpers.js";
 import { createPluginManagementStore } from "@/store/pluginManagementStore.js";
 import { hasWorkModeBuiltinOverrides } from "@/store/pluginManagementStoreEnabled.js";
+import { StoreContext, useZCodeStore } from "@/store/StoreProvider.js";
+import { createZCodeStore } from "@/store/index.js";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const OFFICIAL = "zcode-plugins-official";
 const BUILTIN_DOC_IDS = [
@@ -31,6 +40,19 @@ const OTHER_DEFAULT_ON_IDS = ["browser-use", "plugin-creator", "skill-creator", 
   (name) => `${name}@${OFFICIAL}`,
 );
 const THIRD_PARTY_ID = "team-tools@custom-market";
+
+if (!("ResizeObserver" in globalThis)) {
+  class ResizeObserverStub {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  (globalThis as unknown as { ResizeObserver: typeof ResizeObserverStub }).ResizeObserver =
+    ResizeObserverStub;
+}
+if (!HTMLElement.prototype.scrollIntoView) {
+  HTMLElement.prototype.scrollIntoView = () => {};
+}
 
 function makePlugin(
   id: string,
@@ -155,7 +177,7 @@ describe("work mode registry and effective plugin state", () => {
     expect(normalizeWorkModeId(null)).toBe("coding");
   });
 
-  it("applies workspace, mode override, legacy user map, then mode default precedence", () => {
+  it("applies workspace and mode overrides, ignores legacy official user toggles, then mode defaults", () => {
     const docs = "documents@zcode-plugins-official";
     expect(resolveBuiltinPluginEnabled({ pluginId: docs, workMode: "coding" })).toBe(false);
     expect(
@@ -164,12 +186,25 @@ describe("work mode registry and effective plugin state", () => {
         workMode: "coding",
         enabledPlugins: { [docs]: true },
       }),
+    ).toBe(false);
+    expect(
+      resolveBuiltinPluginEnabled({
+        pluginId: docs,
+        workMode: "office",
+        enabledPlugins: { [docs]: false },
+      }),
     ).toBe(true);
     expect(
       resolveBuiltinPluginEnabled({
         pluginId: docs,
         workMode: "coding",
-        enabledPlugins: { [docs]: true },
+        modeEnabledPlugins: { coding: { [docs]: true } },
+      }),
+    ).toBe(true);
+    expect(
+      resolveBuiltinPluginEnabled({
+        pluginId: docs,
+        workMode: "coding",
         modeEnabledPlugins: { coding: { [docs]: false } },
       }),
     ).toBe(false);
@@ -177,10 +212,10 @@ describe("work mode registry and effective plugin state", () => {
       resolveBuiltinPluginEnabled({
         pluginId: docs,
         workMode: "coding",
-        modeEnabledPlugins: { coding: { [docs]: false } },
-        workspaceEnabledPlugins: { [docs]: true },
+        modeEnabledPlugins: { coding: { [docs]: true } },
+        workspaceEnabledPlugins: { [docs]: false },
       }),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       resolvePluginEnabled({
         source: "cache",
@@ -205,7 +240,18 @@ describe("work mode registry and effective plugin state", () => {
       resolveBuiltinPluginEnabled({ pluginId: hostId, workMode: "coding" }),
     ).toBe(true);
     expect(
-      resolveBuiltinPluginEnabled({ pluginId: hostId, workMode: "office" }),
+      resolveBuiltinPluginEnabled({
+        pluginId: hostId,
+        workMode: "coding",
+        enabledPlugins: { [hostId]: false },
+      }),
+    ).toBe(false);
+    expect(
+      resolveBuiltinPluginEnabled({
+        pluginId: hostId,
+        workMode: "office",
+        enabledPlugins: { [hostId]: true },
+      }),
     ).toBe(true);
   });
 });
@@ -340,6 +386,27 @@ describe("plugin management store work mode actions", () => {
     });
   });
 
+  it("derives reset availability only from overrides in the active mode", async () => {
+    const docsId = BUILTIN_DOC_IDS[0]!;
+    const legacy = await createStore({
+      enabledPlugins: { [docsId]: true, [THIRD_PARTY_ID]: true },
+    });
+    expect(hasWorkModeBuiltinOverrides(legacy.store.getState())).toBe(false);
+    expect(
+      legacy.store.getState().plugins.find((plugin) => plugin.id === docsId)?.enabled,
+    ).toBe(false);
+
+    const otherMode = await createStore({
+      modeEnabledPlugins: { office: { [docsId]: false } },
+    });
+    expect(hasWorkModeBuiltinOverrides(otherMode.store.getState())).toBe(false);
+
+    const activeMode = await createStore({
+      modeEnabledPlugins: { coding: { [docsId]: true } },
+    });
+    expect(hasWorkModeBuiltinOverrides(activeMode.store.getState())).toBe(true);
+  });
+
   it("projects external global switches without touching third-party plugins", async () => {
     const { store } = await createStore();
     store.getState().syncWorkMode("office");
@@ -350,6 +417,81 @@ describe("plugin management store work mode actions", () => {
     expect(
       store.getState().plugins.find((plugin) => plugin.id === THIRD_PARTY_ID)?.enabled,
     ).toBe(true);
+  });
+
+  it("keeps global and cached plugin page work mode on office after remount", async () => {
+    window.localStorage.clear();
+    const broadcast = {
+      send: vi.fn(async () => {}),
+      onMessage: vi.fn(() => () => {}),
+    } as unknown as IBroadcastService;
+    const globalStore = createZCodeStore(broadcast);
+    const { store: pluginStore } = await createStore({ workMode: "coding" });
+    expect(pluginStore.getState().hasLoaded).toBe(true);
+    expect(pluginStore.getState().workMode).toBe("coding");
+
+    function PluginListWorkModeHarness() {
+      const workMode = pluginStore((state) => state.workMode);
+      const hasLoaded = pluginStore((state) => state.hasLoaded);
+      const syncWorkMode = pluginStore((state) => state.syncWorkMode);
+      const globalWorkMode = useZCodeStore((state) => state.workMode);
+      usePluginListWorkModeSync({
+        storeMatchesTarget: true,
+        hasLoaded,
+        workMode,
+        globalWorkMode,
+        syncWorkMode,
+      });
+      return (
+        <div data-testid="plugin-page-work-mode" data-work-mode={workMode}>
+          <PluginWorkModeSelect workMode={workMode} onValueChange={() => {}} />
+        </div>
+      );
+    }
+
+    const container = document.createElement("div");
+    document.body.append(container);
+    let root = createRoot(container);
+    const renderPluginPage = async () => {
+      await act(async () => {
+        root.render(
+          <StoreContext.Provider value={globalStore}>
+            <ZCodeIntlProvider initialLocale="zh-CN">
+              <PluginListWorkModeHarness />
+            </ZCodeIntlProvider>
+          </StoreContext.Provider>,
+        );
+        await Promise.resolve();
+      });
+    };
+
+    await renderPluginPage();
+    expect(container.textContent).toContain("编程模式");
+    await act(async () => {
+      root.unmount();
+    });
+    await act(async () => {
+      globalStore.getState().setWorkMode("office");
+    });
+
+    root = createRoot(container);
+    await renderPluginPage();
+    expect(globalStore.getState().workMode).toBe("office");
+    expect(pluginStore.getState().workMode).toBe("office");
+    expect(
+      container
+        .querySelector('[data-testid="plugin-page-work-mode"]')
+        ?.getAttribute("data-work-mode"),
+    ).toBe("office");
+    expect(
+      container.querySelector('[data-testid="plugin-work-mode-select"]')?.textContent,
+    ).toContain("通用模式");
+    expect(pluginStore.getState().plugins.find((plugin) => plugin.id === BUILTIN_DOC_IDS[0])?.enabled).toBe(
+      true,
+    );
+    await act(async () => {
+      root.unmount();
+    });
   });
 });
 
@@ -395,5 +537,62 @@ describe("general settings work mode row", () => {
       expect(markup).not.toContain(id);
     }
     expect(markup).not.toContain("documents");
+  });
+});
+
+describe("plugin work mode selector labels", () => {
+  async function readSelectOptionLabels(trigger: HTMLElement): Promise<(string | null)[]> {
+    await act(async () => {
+      trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await Promise.resolve();
+    });
+    const labels = Array.from(document.querySelectorAll('[role="option"]')).map((option) =>
+      option.textContent?.trim() ?? null,
+    );
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await Promise.resolve();
+    });
+    return labels;
+  }
+
+  it("renders plain registry labels without a current-mode prefix in trigger and options", async () => {
+    expect(zhCN).not.toHaveProperty("settings.plugins.workMode.current");
+    expect(enUS).not.toHaveProperty("settings.plugins.workMode.current");
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(
+          <ZCodeIntlProvider initialLocale="zh-CN">
+            <PluginWorkModeSelect workMode="coding" onValueChange={() => {}} />
+          </ZCodeIntlProvider>,
+        );
+        await Promise.resolve();
+      });
+      let trigger = container.querySelector<HTMLElement>('[data-testid="plugin-work-mode-select"]')!;
+      expect(trigger.textContent).toContain("编程模式");
+      expect(trigger.textContent).not.toContain("当前：");
+      expect(await readSelectOptionLabels(trigger)).toEqual(["编程模式", "通用模式"]);
+
+      await act(async () => {
+        root.render(
+          <ZCodeIntlProvider key="en" initialLocale="en-US">
+            <PluginWorkModeSelect workMode="office" onValueChange={() => {}} />
+          </ZCodeIntlProvider>,
+        );
+        await Promise.resolve();
+      });
+      trigger = container.querySelector<HTMLElement>('[data-testid="plugin-work-mode-select"]')!;
+      expect(trigger.textContent).toContain("General Mode");
+      expect(trigger.textContent).not.toContain("Current:");
+      expect(await readSelectOptionLabels(trigger)).toEqual(["Coding Mode", "General Mode"]);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      container.remove();
+    }
   });
 });

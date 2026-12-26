@@ -3982,7 +3982,6 @@ const enUS: Record<string, string> = {
   "settings.interfaceMode.officeDescription": "Focuses on task progress and result summaries.",
   "settings.interfaceMode.adjustInPlugins": "Adjust in Plugins →",
   "settings.interfaceMode.switchFailed": "Failed to switch work mode. Restored the previous mode.",
-  "settings.plugins.workMode.current": "Current: {mode}",
   "settings.plugins.workMode.reset": "Reset to default",
   "settings.plugins.workMode.resetFailed": "Failed to reset built-in plugins. Please try again.",
   "settings.plugins.installedModeNote": "Applies globally and is unaffected by work mode switching",

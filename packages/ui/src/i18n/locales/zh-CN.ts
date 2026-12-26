@@ -3704,7 +3704,6 @@ const zhCN: Record<string, string> = {
   "settings.interfaceMode.officeDescription": "侧重任务进度与结果摘要。",
   "settings.interfaceMode.adjustInPlugins": "前往插件页调整 →",
   "settings.interfaceMode.switchFailed": "切换工作模式失败，已恢复原模式。",
-  "settings.plugins.workMode.current": "当前：{mode}",
   "settings.plugins.workMode.reset": "重置为默认",
   "settings.plugins.workMode.resetFailed": "重置内置插件失败，请重试。",
   "settings.plugins.installedModeNote": "全局生效，不受工作模式切换影响",

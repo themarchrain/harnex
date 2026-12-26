@@ -1,4 +1,4 @@
-import { useCallback, useContext } from "react";
+import { useCallback, useContext, useEffect } from "react";
 import type { IPluginManagementService } from "@zcode/services";
 import {
   normalizeWorkModeId,
@@ -27,6 +27,35 @@ function beginRequest(service: IPluginManagementService): number {
   }
   tracker.id += 1;
   return tracker.id;
+}
+
+export interface PluginListWorkModeSyncOptions {
+  hasLoaded: boolean;
+  storeMatchesTarget: boolean;
+  workMode: string;
+  globalWorkMode: string;
+  syncWorkMode: (workMode: string) => void;
+}
+
+/**
+ * 全局工作模式是常规页、插件页与侧栏的共同状态源；插件页加载或命中缓存时
+ * 只把全局模式投影到插件列表，不用残留的列表模式反向覆盖全局状态。
+ */
+export function usePluginListWorkModeSync({
+  hasLoaded,
+  storeMatchesTarget,
+  workMode,
+  globalWorkMode,
+  syncWorkMode,
+}: PluginListWorkModeSyncOptions): void {
+  const normalizedWorkMode = normalizeWorkModeId(workMode);
+  const normalizedGlobalWorkMode = normalizeWorkModeId(globalWorkMode);
+  useEffect(() => {
+    if (!storeMatchesTarget || !hasLoaded) return;
+    if (normalizedWorkMode !== normalizedGlobalWorkMode) {
+      syncWorkMode(normalizedGlobalWorkMode);
+    }
+  }, [hasLoaded, normalizedGlobalWorkMode, normalizedWorkMode, storeMatchesTarget, syncWorkMode]);
 }
 
 /**

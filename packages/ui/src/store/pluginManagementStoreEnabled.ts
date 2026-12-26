@@ -122,12 +122,11 @@ function projectPluginsForReset(
 }
 
 export function hasWorkModeBuiltinOverrides(
-  state: Pick<PluginManagementState, "workMode" | "modeEnabledPlugins" | "enabledPlugins">,
+  state: Pick<PluginManagementState, "workMode" | "modeEnabledPlugins">,
 ): boolean {
   const workMode = normalizeWorkModeId(state.workMode);
   const modeOverrides = state.modeEnabledPlugins[workMode];
-  if (modeOverrides && Object.keys(modeOverrides).length > 0) return true;
-  return Object.keys(state.enabledPlugins).some(isOfficialUserFacingPluginId);
+  return Boolean(modeOverrides && Object.keys(modeOverrides).length > 0);
 }
 
 export function syncWorkModeProjection(

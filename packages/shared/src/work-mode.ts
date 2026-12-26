@@ -103,9 +103,6 @@ export function resolveBuiltinPluginEnabled(input: ResolveBuiltinPluginEnabledIn
   );
   if (modeOverride !== undefined) return modeOverride;
 
-  const legacyOverride = hasOwnBoolean(input.enabledPlugins, input.pluginId);
-  if (legacyOverride !== undefined) return legacyOverride;
-
   return resolveDefaultBuiltinPluginEnabledForMode(workMode, input.pluginId, defaultEnabled);
 }
 

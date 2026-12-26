@@ -429,7 +429,7 @@ it("keeps the system watch handle count independent of the number of skills", as
   }
 });
 
-it("filters official builtin plugin skills through work mode defaults, overrides and legacy toggles", async () => {
+it("filters official builtin plugin skills through work mode defaults, overrides and ignores legacy toggles", async () => {
   const id = "documents@zcode-plugins-official";
   const pluginRoot = join(fixture.root, "official-documents");
   await writeJson(join(pluginRoot, ".zcode-plugin", "plugin.json"), { name: "documents" });
@@ -451,6 +451,11 @@ it("filters official builtin plugin skills through work mode defaults, overrides
 
   await writeJson(fixture.userConfig, {
     plugins: { workMode: "coding", enabledPlugins: { [id]: true } },
+  });
+  expect(names((await load(options)).outcome)).toEqual([]);
+
+  await writeJson(fixture.userConfig, {
+    plugins: { workMode: "office", enabledPlugins: { [id]: false } },
   });
   expect(names((await load(options)).outcome)).toEqual(["documents:docx"]);
 

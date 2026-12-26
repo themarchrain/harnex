@@ -329,8 +329,11 @@ describe("ZCode plugins", () => {
           userConfigPath,
           JSON.stringify({
             plugins: {
-              enabledPlugins:
-                enabled === undefined ? {} : { "design@zcode-plugins-official": enabled },
+              workMode: "coding",
+              modeEnabledPlugins:
+                enabled === undefined
+                  ? {}
+                  : { coding: { "design@zcode-plugins-official": enabled } },
             },
           }),
         );
@@ -370,7 +373,9 @@ describe("ZCode plugins", () => {
         JSON.stringify({
           plugins: {
             workMode: "office",
-            enabledPlugins: { "documents@zcode-plugins-official": false },
+            modeEnabledPlugins: {
+              office: { "documents@zcode-plugins-official": false },
+            },
           },
         }),
       );
@@ -1931,8 +1936,11 @@ describe("ZCode plugins", () => {
         configPath,
         JSON.stringify({
           plugins: {
-            enabledPlugins: {
-              [RESTORE_LEGACY_SESSIONS_PLUGIN_ID]: true,
+            workMode: "coding",
+            modeEnabledPlugins: {
+              coding: {
+                [RESTORE_LEGACY_SESSIONS_PLUGIN_ID]: true,
+              },
             },
           },
         }),
@@ -1994,8 +2002,11 @@ describe("ZCode plugins", () => {
         configPath,
         JSON.stringify({
           plugins: {
-            enabledPlugins: {
-              [IOS_SIMULATOR_PLUGIN_ID]: true,
+            workMode: "coding",
+            modeEnabledPlugins: {
+              coding: {
+                [IOS_SIMULATOR_PLUGIN_ID]: true,
+              },
             },
           },
         }),
@@ -2075,8 +2086,11 @@ describe("ZCode plugins", () => {
         configPath,
         JSON.stringify({
           plugins: {
-            enabledPlugins: {
-              [ANDROID_EMULATOR_PLUGIN_ID]: true,
+            workMode: "coding",
+            modeEnabledPlugins: {
+              coding: {
+                [ANDROID_EMULATOR_PLUGIN_ID]: true,
+              },
             },
             options: {
               [ANDROID_EMULATOR_PLUGIN_ID]: {
