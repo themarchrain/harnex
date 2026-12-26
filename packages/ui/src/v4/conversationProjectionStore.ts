@@ -376,8 +376,8 @@ export function countConversationTurns(rows: readonly ConversationRow[]): number
 
 /**
  * 从 rows/range 累积的历史行中选出最近 turnLimit 个完整轮次。
- * 最早入选轮次的首行必须是 turnHeader（或已抵达分支首行）才算完整；
- * 否则返回 null 让调用方继续向前翻页，不把半轮并入窗口。
+ * 未抵达分支起点时必须凑满 turnLimit 个轮次，且最早入选轮次的首行是 turnHeader
+ * 才返回；否则返回 null 让调用方继续向前翻页，不把半轮或不足一页并入窗口。
  */
 export function selectOlderTurnPageRows(
   rows: readonly ConversationRow[],
@@ -388,9 +388,11 @@ export function selectOlderTurnPageRows(
   if (rows.length === 0) return null;
   const slice = resolveTrailingTurnSlice(rows, turnLimit);
   if (slice.startIndex >= rows.length || slice.turnCount === 0) return null;
-  const leading = rows[slice.startIndex]!;
-  const completeLeadingTurn = leading.kind === "turnHeader" || leading.rowId === firstRowId;
-  if (!completeLeadingTurn && !reachedBranchStart) return null;
+  if (!reachedBranchStart) {
+    const leading = rows[slice.startIndex]!;
+    const completeLeadingTurn = leading.kind === "turnHeader" || leading.rowId === firstRowId;
+    if (!completeLeadingTurn || slice.turnCount < turnLimit) return null;
+  }
   return slice.rows;
 }
 

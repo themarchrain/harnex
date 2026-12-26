@@ -76,6 +76,50 @@ function makeRows(turnCount: number, options: { rowsPerTurn?: number } = {}): Co
   return rows;
 }
 
+function makeMixedTurnRows(turnSizes: readonly number[]): ConversationRow[] {
+  const rows: ConversationRow[] = [];
+  let rowId = 1;
+  for (let turn = 1; turn <= turnSizes.length; turn += 1) {
+    const rowCount = Math.max(2, turnSizes[turn - 1]!);
+    const turnId = `turn-${turn}`;
+    const createdAt = 1_700_000_000_000 + turn * 1_000;
+    const base = { turnId, createdAt, createdAtSeq: turn };
+    for (let index = 0; index < rowCount; index += 1) {
+      if (index === 0) {
+        rows.push({
+          ...base,
+          rowId: rowId++,
+          kind: "turnHeader",
+          origin: "userInput",
+          state: "completedSuccess",
+          startedAt: createdAt,
+          endedAt: createdAt + 500,
+        } as ConversationRow);
+      } else if (index === 1) {
+        rows.push({
+          ...base,
+          rowId: rowId++,
+          kind: "userInput",
+          origin: "realUser",
+          entityId: `user-${turn}`,
+          text: `第 ${turn} 轮用户问题`,
+          actions: {},
+        } as ConversationRow);
+      } else {
+        rows.push({
+          ...base,
+          rowId: rowId++,
+          kind: "assistantText",
+          entityId: `assistant-${turn}-${index}`,
+          state: "complete",
+          text: `第 ${turn} 轮输出 ${index - 1}`,
+        } as ConversationRow);
+      }
+    }
+  }
+  return rows;
+}
+
 function makeSnapshot(
   rows: ConversationRow[],
   options: { logEpoch?: string; totalCount?: number; firstRowId?: number | null } = {},
@@ -284,6 +328,30 @@ describe("conversation history 5-turn lazy pagination", () => {
     expect(hasOlderRows(harness.store.getState().snapshot)).toBe(false);
     await harness.store.loadOlderTurns();
     expect(harness.rowsRange).toHaveBeenCalledTimes(4);
+  });
+
+  it("loads all five older turns when short trailing turns precede long tool-heavy turns", async () => {
+    const allRows = makeMixedTurnRows([15, 15, 15, 15, 15, 2, 2, 2, 2, 2]);
+    const tailStartIndex = allRows.findIndex((row) => row.turnId === "turn-6");
+    const wireRows = allRows.slice(tailStartIndex);
+    const harness = createStoreHarness(allRows, { wireRows });
+    await harness.connect();
+
+    expect(windowTurnNumbers(harness.store)).toEqual([6, 7, 8, 9, 10]);
+    expect(countConversationTurns(harness.store.getState().snapshot!.rows.window)).toBe(5);
+
+    await harness.store.loadOlderTurns(5);
+
+    expect(windowTurnNumbers(harness.store)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(countConversationTurns(harness.store.getState().snapshot!.rows.window)).toBe(10);
+    expect(harness.store.getState().snapshot!.rows.window).toHaveLength(85);
+    expect(harness.store.getState().snapshot!.rows.window[0]).toMatchObject({
+      rowId: allRows[0]!.rowId,
+      kind: "turnHeader",
+    });
+    expect(harness.store.getState().loadingOlder).toBe(false);
+    expect(harness.rowsRange.mock.calls.length).toBeLessThanOrEqual(8);
+    expect(hasOlderRows(harness.store.getState().snapshot)).toBe(false);
   });
 
   it("dedupes rowIds while merging fetched history and drops pages from a stale logEpoch", async () => {
