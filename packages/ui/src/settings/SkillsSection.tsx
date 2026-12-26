@@ -5,17 +5,19 @@ import {
   ChevronDown,
   ChevronRight,
   ExternalLink,
-  Import,
+  Lock,
   Plus,
   Trash2,
   UploadCloud,
   WandSparkles,
+  X,
 } from "lucide-react";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { Button } from "@/components/ui/button.js";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog.js";
 import { Switch } from "@/components/ui/switch.js";
 import type {
+  CleanedStaleSkill,
   ZCodeProvider,
   SkillDiagnostic,
   SkillDiagnosticCode,
@@ -50,8 +52,18 @@ import {
   resolvePluginDisplayName,
   resolveUniquePluginListingByName,
 } from "@/settings/pluginStoreListing.js";
-import { groupSkillsByPlugin } from "@/settings/pluginManagedResourceGroups.js";
-import { SkillsImportDialog } from "@/settings/ExternalAgentImportDialog.js";
+import {
+  buildSkillDirectoryGroups,
+  computeGroupMasterState,
+  countActiveOtherExternalSkills,
+  countActiveSkills,
+  groupScopedSkillsBySource,
+  matchesSkillQuery,
+  selectPluginsForScope,
+  selectSkillsForScope,
+  type GroupMasterState,
+  type SkillDirectoryGroup,
+} from "@/settings/pluginCapabilityProjection.js";
 import {
   formatRemoteSyncTargetLabel,
   shouldShowRemoteSyncActions,
@@ -60,11 +72,6 @@ import {
 import { refreshSharedSkillStoreForWorkspace } from "@/lib/skillStoreRefresh.js";
 import { buildSourceSettingsProjectionKey } from "@/settings/settingsSourceWorkspace.js";
 import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
-import {
-  groupScopedSkillsBySource,
-  selectPluginsForScope,
-  selectSkillsForScope,
-} from "@/settings/pluginCapabilityProjection.js";
 
 function getWorkspaceBasename(workspacePath: string | null): string {
   if (!workspacePath) return "";
@@ -140,6 +147,56 @@ function SkillPathDetailField({
         </Button>
       </div>
     </div>
+  );
+}
+
+function GroupMasterSwitch({
+  state,
+  title,
+  groupKey,
+  onToggle,
+}: {
+  state: GroupMasterState;
+  title: string;
+  groupKey: string;
+  onToggle: () => void;
+}) {
+  const checked = state.checked;
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked === "mixed" ? "mixed" : checked ? "true" : "false"}
+      aria-label={title}
+      title={title}
+      disabled={state.disabled}
+      data-skill-group-master={groupKey}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (!state.disabled) onToggle();
+      }}
+      className={[
+        "relative inline-flex h-[18px] w-[32px] shrink-0 items-center rounded-full p-px transition-colors outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused/30",
+        state.disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
+        checked === true
+          ? "bg-primary"
+          : checked === "mixed"
+            ? "bg-primary/50"
+            : "bg-primary/30",
+      ].join(" ")}
+    >
+      <span
+        className={[
+          "pointer-events-none block size-4 rounded-full bg-primary-foreground ring-0 transition-transform",
+          checked === true
+            ? "translate-x-[14px]"
+            : checked === "mixed"
+              ? "translate-x-[7px]"
+              : "translate-x-0",
+        ].join(" ")}
+        aria-hidden="true"
+      />
+    </button>
   );
 }
 
@@ -221,7 +278,8 @@ export function SkillsSection({
   }, [onDetailOpenChange, selectedSkill]);
   const [diagnostics, setDiagnostics] = useState<SkillDiagnostic[]>([]);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
-  const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [cleanedStaleSkills, setCleanedStaleSkills] = useState<CleanedStaleSkill[]>([]);
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const latestRequestIdRef = useRef(0);
   const activeSkillTargetKey = buildSourceSettingsProjectionKey(
     activeWorkspacePath,
@@ -306,7 +364,7 @@ export function SkillsSection({
   );
 
   const loadSkills = useCallback(
-    async (showBlockingLoading: boolean) => {
+    async (showBlockingLoading: boolean, pruneStale = false) => {
       if (!targetServiceResolution.rpcReady) return;
       if (!activeWorkspacePath) {
         setSkills([]);
@@ -330,6 +388,8 @@ export function SkillsSection({
           workspacePath: activeWorkspacePath,
           workspaceIdentity: activeWorkspaceIdentity,
           provider: ZCODE_AGENT_PROVIDER,
+          pruneStale,
+          scopeFilter,
         });
         if (requestId !== latestRequestIdRef.current) {
           return;
@@ -337,6 +397,9 @@ export function SkillsSection({
         setSkills(result.skills);
         setCapability(result.capability);
         setDiagnostics(result.diagnostics);
+        if (pruneStale) {
+          setCleanedStaleSkills(result.cleanedStaleSkills ?? []);
+        }
         setLoadedSkillTargetKey(requestTargetKey);
         setLoading(false);
       } catch (loadError) {
@@ -352,6 +415,7 @@ export function SkillsSection({
       activeWorkspaceIdentity,
       activeWorkspacePath,
       cacheAuthorityKey,
+      scopeFilter,
       skillsService,
       targetServiceResolution.rpcReady,
     ],
@@ -362,16 +426,16 @@ export function SkillsSection({
       latestRequestIdRef.current += 1;
       setLoading(false);
       setError(null);
-      setImportDialogOpen(false);
       return;
     }
     // 首屏或切换 Scope target 时必须显示阻塞 loading；手动刷新仍走后台刷新，
     // 避免有当前 target 数据时整块闪烁。
+    setCleanedStaleSkills([]);
     void loadSkills(true);
   }, [activeWorkspacePath, loadSkills, targetServiceResolution.rpcReady]);
 
   const refresh = useCallback(async () => {
-    await loadSkills(false);
+    await loadSkills(false, true);
   }, [loadSkills]);
 
   const refreshSharedSkillStoreForCurrentWorkspace = useCallback(async () => {
@@ -470,17 +534,32 @@ export function SkillsSection({
     ],
   );
 
-  const scopedProviderSkills = useMemo(() => {
+  const translateSource = useCallback(
+    (id: string, values?: Record<string, string>) => intl.formatMessage({ id }, values),
+    [intl],
+  );
+
+  const { directSkills, pluginSkills } = useMemo(() => {
     const allProviderSkills = filterSkillsForProvider(skills, ZCODE_AGENT_PROVIDER);
     const pluginStoreMatchesTarget =
       (pluginWorkspaceIdentity?.trim() || pluginWorkspacePath || "") ===
         (activeWorkspaceIdentity?.trim() || activeWorkspacePath || "") &&
       pluginConfigScope === scopeFilter;
-    return selectSkillsForScope(
+    const scopedPlugins = pluginStoreMatchesTarget
+      ? selectPluginsForScope(plugins, installedPlugins, scopeFilter)
+      : [];
+    const scopedPluginSkills = selectSkillsForScope(
       allProviderSkills,
-      pluginStoreMatchesTarget ? selectPluginsForScope(plugins, installedPlugins, scopeFilter) : [],
+      scopedPlugins,
       scopeFilter,
-    );
+    ).filter((skill) => skill.scope === "plugin");
+    const scopedDirectSkills = allProviderSkills.filter((skill) => {
+      if (skill.scope === "plugin") return false;
+      if (scopeFilter === "user") return skill.scope === "user";
+      // 项目视图同时展示项目技能与全部全局技能，保持实际进入上下文的技能集合所见即所得。
+      return skill.scope === "workspace" || skill.scope === "user";
+    });
+    return { directSkills: scopedDirectSkills, pluginSkills: scopedPluginSkills };
   }, [
     activeWorkspaceIdentity,
     activeWorkspacePath,
@@ -492,24 +571,36 @@ export function SkillsSection({
     scopeFilter,
     skills,
   ]);
-  const groupedSkills = useMemo(
-    () => groupSkillsByPlugin(scopedProviderSkills, query),
-    [query, scopedProviderSkills],
+
+  const filteredDirectSkills = useMemo(
+    () => directSkills.filter((skill) => matchesSkillQuery(skill, query)),
+    [directSkills, query],
   );
-  const skillSourceGroups = useMemo(() => {
-    return groupScopedSkillsBySource(
-      [...groupedSkills.local, ...groupedSkills.plugin],
-      scopeFilter === "user"
-        ? intl.formatMessage({ id: "settings.scope.user" })
-        : workspaceLabel || intl.formatMessage({ id: "settings.scope.workspace" }),
-    );
-  }, [groupedSkills.local, groupedSkills.plugin, intl, scopeFilter, workspaceLabel]);
-  const filteredSkillCount = groupedSkills.local.length + groupedSkills.plugin.length;
+  const filteredPluginSkills = useMemo(
+    () => pluginSkills.filter((skill) => matchesSkillQuery(skill, query)),
+    [pluginSkills, query],
+  );
+  const groupedPluginSkills = useMemo(
+    () =>
+      groupScopedSkillsBySource(filteredPluginSkills, "").filter(
+        (group) => group.source === "plugin",
+      ),
+    [filteredPluginSkills],
+  );
+  const directoryGroups = useMemo(
+    () =>
+      buildSkillDirectoryGroups({
+        skills: directSkills,
+        scopeFilter,
+        workspacePath: activeWorkspacePath,
+        translate: translateSource,
+      }),
+    [activeWorkspacePath, directSkills, scopeFilter, translateSource],
+  );
+  const filteredSkillCount = filteredDirectSkills.length + filteredPluginSkills.length;
   const hasEmptySearchResult = Boolean(query.trim()) && filteredSkillCount === 0;
-  const directInstalledSkillCount = scopedProviderSkills.filter(
-    (skill) => skill.scope !== "plugin",
-  ).length;
-  const hideInstalledGroup = Boolean(query.trim()) && groupedSkills.local.length === 0;
+  const directInstalledSkillCount = directSkills.length;
+  const hideInstalledGroup = Boolean(query.trim()) && filteredDirectSkills.length === 0;
   const pluginIconItemById = useMemo(
     () =>
       new Map(
@@ -523,6 +614,55 @@ export function SkillsSection({
   useEffect(() => {
     onVisibleCountChange?.(filteredSkillCount);
   }, [filteredSkillCount, onVisibleCountChange]);
+
+  const isGroupExpanded = useCallback(
+    (key: string, defaultOpen: boolean): boolean => {
+      if (query.trim()) return true;
+      return expandedGroups[key] ?? defaultOpen;
+    },
+    [expandedGroups, query],
+  );
+  const toggleGroupExpanded = useCallback((key: string, defaultOpen: boolean) => {
+    setExpandedGroups((prev) => ({ ...prev, [key]: !(prev[key] ?? defaultOpen) }));
+  }, []);
+
+  const setGroupEnabled = useCallback(
+    async (group: SkillDirectoryGroup, enabled: boolean) => {
+      if (!activeWorkspacePath) {
+        return;
+      }
+      const skillIds = group.skills
+        .filter((skill) => !skill.overriddenBy)
+        .map((skill) => skill.id);
+      if (skillIds.length === 0) {
+        return;
+      }
+      try {
+        await skillsService.setBatchEnabled({
+          workspacePath: activeWorkspacePath,
+          workspaceIdentity: activeWorkspaceIdentity,
+          provider: ZCODE_AGENT_PROVIDER,
+          skillIds,
+          enabled,
+        });
+        await invalidateDeferredDraftSessionForSkillChange({
+          workspacePath: activeWorkspacePath,
+          workspaceIdentity: activeWorkspaceIdentity,
+          reason: "settings-skill-group-enabled",
+        });
+        await Promise.all([loadSkills(false), refreshSharedSkillStoreForCurrentWorkspace()]);
+      } catch (batchError) {
+        setError(batchError instanceof Error ? batchError.message : String(batchError));
+      }
+    },
+    [
+      activeWorkspaceIdentity,
+      activeWorkspacePath,
+      loadSkills,
+      refreshSharedSkillStoreForCurrentWorkspace,
+      skillsService,
+    ],
+  );
   const handleCreateSkill = () => {
     if (!activeWorkspacePath || !onCreateTask) {
       return;
@@ -597,10 +737,40 @@ export function SkillsSection({
             listing: resolveUniquePluginListingByName(availablePlugins, skill.pluginName),
           }
         : undefined;
+    const overridden = Boolean(skill.overriddenBy);
+    const overriddenPath =
+      skill.overriddenBy?.displayPath ??
+      skill.overriddenBy?.rootPath ??
+      skill.overriddenBy?.label ??
+      "";
+    const overrideBadge = intl.formatMessage(
+      { id: "settings.skills.skill.overriddenBadge" },
+      { path: overriddenPath },
+    );
+    const overrideTitle = intl.formatMessage(
+      { id: "settings.skills.skill.overriddenTitle" },
+      { path: overriddenPath },
+    );
+    const overrideHint = intl.formatMessage(
+      { id: "settings.skills.skill.overriddenHint" },
+      { path: overriddenPath },
+    );
+    const deleteLabel = intl.formatMessage({ id: "common.delete" });
+    const readonlyLabel = intl.formatMessage({ id: "settings.skills.skill.readonlyTooltip" });
+    const switchTitle = overridden
+      ? overrideTitle
+      : skill.enabled
+        ? intl.formatMessage({ id: "settings.skills.skill.switch.disable" })
+        : intl.formatMessage({ id: "settings.skills.skill.switch.enable" });
     return (
       <div
         key={skill.id}
-        className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 transition-colors hover:bg-hover"
+        data-skill-row={skill.id}
+        data-skill-overridden={overridden ? "true" : undefined}
+        className={[
+          "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 transition-colors",
+          overridden ? "bg-surface/50 opacity-60" : "hover:bg-hover",
+        ].join(" ")}
       >
         {skill.scope === "plugin" && pluginIconItem ? (
           <PluginStoreAvatar item={pluginIconItem} className="size-9 bg-background" />
@@ -625,7 +795,23 @@ export function SkillsSection({
           }}
         >
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="truncate text-ui-base font-medium text-foreground">{skill.name}</span>
+            <span
+              className={[
+                "truncate text-ui-base font-medium",
+                overridden ? "text-foreground-subtle line-through" : "text-foreground",
+              ].join(" ")}
+            >
+              {skill.name}
+            </span>
+            {overridden ? (
+              <span
+                data-skill-override-badge="true"
+                className="shrink-0 rounded-md bg-background px-1.5 py-0.5 text-ui-xs text-foreground-subtle"
+                title={overrideHint}
+              >
+                {overrideBadge}
+              </span>
+            ) : null}
           </div>
           <div className="mt-0.5 truncate text-ui-sm text-foreground-subtle">
             {skill.description ||
@@ -637,23 +823,40 @@ export function SkillsSection({
         <div className="flex shrink-0 items-center gap-2">
           {skill.scope === "plugin" ? null : (
             <>
-              <Switch
-                checked={skill.enabled}
-                onCheckedChange={(checked) => {
-                  void setEnabled(skill.id, checked);
-                }}
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="shrink-0 text-foreground-subtle hover:bg-destructive/10 hover:text-destructive"
-                aria-label={intl.formatMessage({ id: "common.delete" })}
-                title={intl.formatMessage({ id: "common.delete" })}
-                onClick={() => void handleDeleteSkill(skill)}
-              >
-                <Trash2 className="size-3.5" aria-hidden="true" />
-              </Button>
+              <span className="inline-flex" title={switchTitle}>
+                <Switch
+                  checked={overridden ? false : skill.enabled}
+                  disabled={overridden}
+                  aria-label={switchTitle}
+                  data-skill-switch={skill.id}
+                  onCheckedChange={(checked) => {
+                    void setEnabled(skill.id, checked);
+                  }}
+                />
+              </span>
+              {skill.deletable === false ? (
+                <span
+                  data-skill-readonly="true"
+                  className="flex size-7 shrink-0 items-center justify-center text-foreground-subtlest"
+                  title={readonlyLabel}
+                  aria-label={readonlyLabel}
+                >
+                  <Lock className="size-3.5" aria-hidden="true" />
+                </span>
+              ) : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="shrink-0 text-foreground-subtle hover:bg-destructive/10 hover:text-destructive"
+                  aria-label={deleteLabel}
+                  title={deleteLabel}
+                  data-skill-delete={skill.id}
+                  onClick={() => void handleDeleteSkill(skill)}
+                >
+                  <Trash2 className="size-3.5" aria-hidden="true" />
+                </Button>
+              )}
             </>
           )}
         </div>
@@ -661,7 +864,7 @@ export function SkillsSection({
     );
   };
 
-  const renderSkillList = (groupSkills: SkillSummary[]) => (
+  const renderSkillRows = (groupSkills: SkillSummary[]) => (
     <SettingsResourceList
       items={groupSkills}
       getKey={(skill) => skill.id}
@@ -669,13 +872,204 @@ export function SkillsSection({
     />
   );
 
+  const renderDirectoryGroup = (group: SkillDirectoryGroup) => {
+    const visibleSkills = group.skills.filter((skill) => matchesSkillQuery(skill, query));
+    if (query.trim() && visibleSkills.length === 0) {
+      return null;
+    }
+    const open = isGroupExpanded(group.key, true);
+    const master = computeGroupMasterState(group);
+    const masterTitle = translateSource(master.labelKey);
+    const activeCount = countActiveSkills(group.skills);
+    const defaultTag = intl.formatMessage({
+      id: group.defaultEnabled
+        ? "settings.skills.group.defaultEnabled"
+        : "settings.skills.group.defaultDisabled",
+    });
+    return (
+      <div
+        key={group.key}
+        data-skill-group={group.sourceId}
+        data-skill-group-key={group.key}
+        className="space-y-2"
+      >
+        <div className="flex items-center justify-between gap-3 rounded-lg bg-surface px-3 py-2">
+          <button
+            type="button"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+            aria-expanded={open}
+            data-skill-group-toggle={group.key}
+            onClick={() => toggleGroupExpanded(group.key, true)}
+          >
+            {open ? (
+              <ChevronDown className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
+            )}
+            <span className="truncate text-ui-base font-medium text-foreground">
+              {group.label}
+            </span>
+            {group.displayPath ? (
+              <span className="truncate font-mono text-ui-sm text-foreground-subtle">
+                {group.displayPath}
+              </span>
+            ) : null}
+            <span className="shrink-0 rounded-md bg-background px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
+              {defaultTag}
+            </span>
+          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="text-ui-sm tabular-nums text-foreground-subtle">
+              {activeCount} / {group.skills.length}
+            </span>
+            <GroupMasterSwitch
+              state={master}
+              title={masterTitle}
+              groupKey={group.key}
+              onToggle={() => void setGroupEnabled(group, master.checked !== true)}
+            />
+          </div>
+        </div>
+        {open ? (
+          visibleSkills.length > 0 ? (
+            renderSkillRows(visibleSkills)
+          ) : (
+            <div className="rounded-xl bg-surface px-4 py-4 text-center text-ui-sm text-foreground-subtlest">
+              {intl.formatMessage({ id: "settings.skills.group.empty" })}
+            </div>
+          )
+        ) : null}
+      </div>
+    );
+  };
+
+  const renderMoreExternalGroups = () => {
+    if (directoryGroups.otherGroups.length === 0) return null;
+    const open = isGroupExpanded("more-external", false);
+    const counts = countActiveOtherExternalSkills(directoryGroups.otherGroups);
+    return (
+      <div
+        data-more-external-box="true"
+        className="rounded-xl border border-dashed border-border bg-surface px-2 py-1"
+      >
+        <div className="flex items-center justify-between gap-3 px-1 py-2">
+          <button
+            type="button"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+            aria-expanded={open}
+            data-more-external-toggle="true"
+            onClick={() => toggleGroupExpanded("more-external", false)}
+          >
+            {open ? (
+              <ChevronDown className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
+            )}
+            <span className="truncate text-ui-base font-medium text-foreground">
+              {intl.formatMessage(
+                { id: "settings.skills.group.moreExternal" },
+                { count: String(directoryGroups.otherGroups.length) },
+              )}
+            </span>
+            <span className="shrink-0 rounded-md bg-background px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
+              {intl.formatMessage({ id: "settings.skills.group.moreExternalHint" })}
+            </span>
+          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="text-ui-sm tabular-nums text-foreground-subtle">
+              {counts.active} / {counts.total}
+            </span>
+          </div>
+        </div>
+        {open ? (
+          <div className="space-y-2 px-1 pb-2">
+            {directoryGroups.otherGroups.map(renderDirectoryGroup)}
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
+  const renderPluginGroup = (group: (typeof groupedPluginSkills)[number]) => {
+    const open = isGroupExpanded(group.id, true);
+    const title = resolvePluginDisplayName(
+      {
+        name: group.label,
+        listing:
+          (group.pluginId ? pluginListingById.get(group.pluginId) : undefined) ??
+          resolveUniquePluginListingByName(availablePlugins, group.label),
+      },
+      locale,
+    );
+    return (
+      <section key={group.id} data-plugin-skill-group={group.id} className="space-y-2">
+        <button
+          type="button"
+          className="flex w-full items-center gap-2 rounded-lg bg-surface px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+          aria-expanded={open}
+          data-skill-group-toggle={group.id}
+          onClick={() => toggleGroupExpanded(group.id, true)}
+        >
+          {open ? (
+            <ChevronDown className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
+          ) : (
+            <ChevronRight className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
+          )}
+          <span className="min-w-0 flex-1 truncate text-ui-base font-medium text-foreground">
+            {title}
+          </span>
+          <span className="shrink-0 text-ui-sm tabular-nums text-foreground-subtle">
+            {group.skills.length}
+          </span>
+        </button>
+        {open ? renderSkillRows(group.skills) : null}
+      </section>
+    );
+  };
+
+  const renderStaleCleanupBanner = () => {
+    if (cleanedStaleSkills.length === 0) return null;
+    const items = cleanedStaleSkills
+      .map((item) => `${item.name} (${item.path})`)
+      .join(", ");
+    return (
+      <div
+        role="status"
+        data-stale-cleanup-banner="true"
+        className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-ui-base text-foreground"
+      >
+        <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-500" aria-hidden="true" />
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <div className="font-medium">
+            {intl.formatMessage(
+              { id: "settings.skills.staleCleanup.title" },
+              { count: String(cleanedStaleSkills.length) },
+            )}
+          </div>
+          <div className="break-words text-ui-sm text-foreground-subtle">
+            {intl.formatMessage(
+              { id: "settings.skills.staleCleanup.description" },
+              { items },
+            )}
+          </div>
+        </div>
+        <button
+          type="button"
+          className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-foreground-subtle hover:bg-hover hover:text-foreground"
+          aria-label={intl.formatMessage({ id: "settings.skills.staleCleanup.dismiss" })}
+          title={intl.formatMessage({ id: "settings.skills.staleCleanup.dismiss" })}
+          onClick={() => setCleanedStaleSkills([])}
+        >
+          <X className="size-3.5" aria-hidden="true" />
+        </button>
+      </div>
+    );
+  };
+
   const skillHeaderActions = (
     <SettingsResourceHeaderActions
       onRefresh={() => void Promise.all([refresh(), refreshSharedSkillStoreForCurrentWorkspace()])}
-      onImport={() => setImportDialogOpen(true)}
       onNew={handleCreateSkill}
-      importDisabled={!capability?.userScopeAvailable}
-      importActionId="settings.skills.import.open"
       newActionId="settings.skills.create.open"
     />
   );
@@ -819,19 +1213,29 @@ export function SkillsSection({
         />
       ) : (
         <div className="space-y-6">
+          {renderStaleCleanupBanner()}
           <section className={hideInstalledGroup ? "hidden" : "space-y-4"}>
             <div data-skills-plugin-direct-actions="true">
               <SettingsResourceGroupHeader
                 actions={skillHeaderActions}
-                count={groupedSkills.local.length}
+                count={filteredDirectSkills.length}
                 title={intl.formatMessage({
                   id: "settings.plugin.skills.installed",
                 })}
               />
             </div>
-            {groupedSkills.local.length > 0 ? (
-              renderSkillList(groupedSkills.local)
-            ) : directInstalledSkillCount === 0 && !query.trim() ? (
+            {directInstalledSkillCount > 0 ? (
+              <div className="space-y-3">
+                {scopeFilter === "workspace" ? (
+                  <div className="rounded-lg border border-border bg-surface px-3 py-2 text-ui-sm text-foreground-subtle">
+                    {intl.formatMessage({ id: "settings.skills.projectHygieneNote" })}
+                  </div>
+                ) : null}
+                {directoryGroups.projectGroups.map(renderDirectoryGroup)}
+                {directoryGroups.primaryGroups.map(renderDirectoryGroup)}
+                {renderMoreExternalGroups()}
+              </div>
+            ) : !query.trim() ? (
               <PluginInstallEmptyState
                 title={intl.formatMessage({
                   id: "settings.plugin.skills.emptyInstalledTitle",
@@ -840,49 +1244,24 @@ export function SkillsSection({
                   id: "settings.plugin.skills.emptyInstalledDescription",
                 })}
                 actions={
-                  <>
-                    <Button type="button" variant="default" size="lg" onClick={handleCreateSkill}>
-                      <Plus data-icon="inline-start" aria-hidden="true" />
-                      {intl.formatMessage({
-                        id: "settings.plugin.skills.newSkill",
-                      })}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="lg"
-                      disabled={!capability?.userScopeAvailable}
-                      onClick={() => setImportDialogOpen(true)}
-                    >
-                      <Import data-icon="inline-start" aria-hidden="true" />
-                      {intl.formatMessage({
-                        id: "settings.skills.import.action",
-                      })}
-                    </Button>
-                  </>
+                  <Button type="button" variant="default" size="lg" onClick={handleCreateSkill}>
+                    <Plus data-icon="inline-start" aria-hidden="true" />
+                    {intl.formatMessage({
+                      id: "settings.plugin.skills.newSkill",
+                    })}
+                  </Button>
                 }
               />
             ) : null}
           </section>
-          {skillSourceGroups
-            .filter((group) => group.id.startsWith("plugin:"))
-            .map((group) => (
-              <section key={group.id} className="space-y-4">
-                <SettingsResourceGroupHeader
-                  count={group.skills.length}
-                  title={resolvePluginDisplayName(
-                    {
-                      name: group.label,
-                      listing:
-                        (group.pluginId ? pluginListingById.get(group.pluginId) : undefined) ??
-                        resolveUniquePluginListingByName(availablePlugins, group.label),
-                    },
-                    locale,
-                  )}
-                />
-                {renderSkillList(group.skills)}
-              </section>
-            ))}
+          {groupedPluginSkills.length > 0 ? (
+            <section className="space-y-3">
+              <div className="border-t border-border pt-4 text-ui-xs text-foreground-subtlest">
+                {intl.formatMessage({ id: "settings.skills.pluginSectionNote" })}
+              </div>
+              {groupedPluginSkills.map(renderPluginGroup)}
+            </section>
+          ) : null}
         </div>
       )}
       <Dialog
@@ -979,21 +1358,6 @@ export function SkillsSection({
           ) : null}
         </DialogContent>
       </Dialog>
-      <SkillsImportDialog
-        open={importDialogOpen && targetServiceResolution.rpcReady}
-        workspacePath={activeWorkspacePath}
-        workspaceIdentity={activeWorkspaceIdentity}
-        settingsSyncService={targetServiceResolution.services.settingsSyncService}
-        onOpenChange={setImportDialogOpen}
-        onImported={async () => {
-          await invalidateDeferredDraftSessionForSkillChange({
-            workspacePath: activeWorkspacePath,
-            workspaceIdentity: activeWorkspaceIdentity,
-            reason: "settings-skill-import",
-          });
-          await refresh();
-        }}
-      />
       {dataSync.dialog}
     </div>
   );

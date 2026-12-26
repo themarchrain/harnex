@@ -5878,6 +5878,38 @@ const enUS: Record<string, string> = {
   "settings.skills.empty": "No skills found",
   "settings.skills.footerSummary": "{total} skills · {enabled} enabled",
   "settings.skills.noDescription": "No description",
+  "settings.skills.source.project": "Project skills",
+  "settings.skills.source.harnex-home": "Harnex directory",
+  "settings.skills.source.agents-home": "Shared Agents directory",
+  "settings.skills.source.codex-home": "Codex CLI directory",
+  "settings.skills.source.claude-home": "Claude Code directory",
+  "settings.skills.group.defaultEnabled": "Enabled by default",
+  "settings.skills.group.defaultDisabled": "Disabled by default",
+  "settings.skills.group.empty": "No skills in this directory",
+  "settings.skills.group.moreExternal": "More external tool directories ({count} found)",
+  "settings.skills.group.moreExternalHint": "Collapsed by default · disabled by default",
+  "settings.skills.group.toggle.enableAll": "Enable all skills in this group",
+  "settings.skills.group.toggle.disableAll": "Disable all skills in this group",
+  "settings.skills.group.toggle.enableAllPartial": "Partially enabled; click to enable all",
+  "settings.skills.group.toggle.allOverridden": "All overridden by higher-priority skills",
+  "settings.skills.group.toggle.empty": "No skills in this group",
+  "settings.skills.skill.switch.enable":
+    "Enable (path-only config; files stay untouched)",
+  "settings.skills.skill.switch.disable": "Disable",
+  "settings.skills.skill.overriddenBadge": "Overridden by {path}",
+  "settings.skills.skill.overriddenTitle": "Overridden by a same-name skill in {path}",
+  "settings.skills.skill.overriddenHint":
+    "An enabled same-name skill exists in higher-priority directory {path}; disable it to unlock this skill",
+  "settings.skills.skill.readonlyTooltip":
+    "External tool directories are protected and cannot be deleted here",
+  "settings.skills.projectHygieneNote":
+    "Project roots only use .agents/skills (never .harnex/skills or .zcode/skills) and rank above all global directories below.",
+  "settings.skills.pluginSectionNote":
+    "Plugin skills (grouped by plugin, follow work mode and plugin switches)",
+  "settings.skills.staleCleanup.title": "Cleaned up {count} stale enabled skill paths",
+  "settings.skills.staleCleanup.description":
+    "{items} removed from enabled config and no longer injected into prompts.",
+  "settings.skills.staleCleanup.dismiss": "Dismiss",
   "settings.skills.group.local": "Workspace and personal skills",
   "settings.skills.group.plugin": "Plugin skills",
   "settings.skills.filter.label": "Source filter",
@@ -6121,7 +6153,7 @@ const enUS: Record<string, string> = {
   "settings.plugin.skills.emptyInstalledTitle": "No skills installed",
   "settings.plugin.skills.installed": "Installed",
   "settings.plugin.skills.emptyInstalledDescription":
-    "Create a skill or import one from an external agent.",
+    "Create a skill, or enable existing skills from external agents.",
   "settings.plugin.skills.newSkill": "New skill",
   "settings.plugin.skills.searchEmpty": "No skills match your search",
   "settings.plugin.commands.installed": "Installed",

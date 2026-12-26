@@ -195,5 +195,6 @@
   "packages/ui/test/settingsAppearance.test.tsx",
   "packages/ui/test/conversationHistoryPagination.test.ts",
   "packages/ui/test/workMode.test.tsx",
-  "packages/services/test/skillsService.test.ts"
+  "packages/services/test/skillsService.test.ts",
+  "packages/ui/test/skillsSection.test.tsx"
 ]

@@ -9,7 +9,16 @@ import type {
   ZCodePluginInfo,
   ZCodePluginScope,
 } from "@zcode/shared";
-import { compareDocumentPluginPriority, isPluginCommand, isUserCommand } from "@zcode/shared";
+import {
+  PROJECT_SKILL_SOURCE_ID,
+  SKILL_SOURCE_BY_ID,
+  SKILL_SOURCE_DEFINITIONS,
+  compareDocumentPluginPriority,
+  isDeletableSkillSource,
+  isDefaultEnabledSkillSource,
+  isPluginCommand,
+  isUserCommand,
+} from "@zcode/shared";
 import { pluginSearchMatches } from "@/settings/pluginSearch.js";
 
 function canonicalPluginName(value: string): string {
@@ -185,4 +194,237 @@ export function groupScopedSkillsBySource(
       left.label.localeCompare(right.label),
     ),
   ];
+}
+
+const PRIMARY_USER_SOURCE_IDS = [
+  "harnex-home",
+  "agents-home",
+  "codex-home",
+  "claude-home",
+];
+
+const SOURCE_LABEL_KEYS: Record<string, string> = {
+  [PROJECT_SKILL_SOURCE_ID]: "settings.skills.source.project",
+  "harnex-home": "settings.skills.source.harnex-home",
+  "agents-home": "settings.skills.source.agents-home",
+  "codex-home": "settings.skills.source.codex-home",
+  "claude-home": "settings.skills.source.claude-home",
+};
+
+export interface SkillDirectoryGroup {
+  key: string;
+  sourceId: string;
+  tier: "project" | "primary" | "other-external";
+  label: string;
+  displayPath: string;
+  defaultEnabled: boolean;
+  deletable: boolean;
+  skills: SkillSummary[];
+}
+
+export interface GroupMasterState {
+  checked: boolean | "mixed";
+  disabled: boolean;
+  labelKey: string;
+  controllableCount: number;
+}
+
+export type SkillSourceTranslate = (
+  id: string,
+  values?: Record<string, string>,
+) => string;
+
+function normalizePath(path: string): string {
+  return path.replaceAll("\\", "/");
+}
+
+function workspaceBasename(workspacePath: string | null | undefined): string {
+  if (!workspacePath) return "";
+  return normalizePath(workspacePath).split("/").filter(Boolean).at(-1) ?? workspacePath;
+}
+
+function resolveSkillSourceId(skill: SkillSummary): string {
+  if (skill.sourceId) return skill.sourceId;
+  if (skill.scope === "workspace") return PROJECT_SKILL_SOURCE_ID;
+  const candidatePath = normalizePath(skill.sourcePath ?? skill.path ?? "");
+  for (const definition of SKILL_SOURCE_DEFINITIONS) {
+    if (definition.scope !== "user") continue;
+    const segment = `/${definition.segments.join("/")}/`;
+    if (candidatePath.includes(segment)) return definition.id;
+  }
+  return "unknown";
+}
+
+function labelForSource(
+  sourceId: string,
+  fallback: string | undefined,
+  translate: SkillSourceTranslate,
+): string {
+  const key = SOURCE_LABEL_KEYS[sourceId];
+  if (key) return translate(key);
+  const definition = SKILL_SOURCE_BY_ID[sourceId];
+  return fallback || definition?.label || sourceId;
+}
+
+function groupKeyForSkill(sourceId: string, skill: SkillSummary): string {
+  if (sourceId === PROJECT_SKILL_SOURCE_ID) {
+    return `${sourceId}:${normalizePath(skill.rootPath ?? "")}`;
+  }
+  return sourceId;
+}
+
+export function buildSkillDirectoryGroups(params: {
+  skills: readonly SkillSummary[];
+  scopeFilter: "user" | "workspace";
+  workspacePath?: string | null;
+  translate: SkillSourceTranslate;
+}): {
+  projectGroups: SkillDirectoryGroup[];
+  primaryGroups: SkillDirectoryGroup[];
+  otherGroups: SkillDirectoryGroup[];
+} {
+  const { skills, scopeFilter, workspacePath, translate } = params;
+  const grouped = new Map<string, SkillSummary[]>();
+  for (const skill of skills) {
+    if (skill.scope === "plugin") continue;
+    if (scopeFilter === "user" && skill.scope !== "user") continue;
+    const sourceId = resolveSkillSourceId(skill);
+    const key = groupKeyForSkill(sourceId, skill);
+    const entries = grouped.get(key) ?? [];
+    entries.push(skill);
+    grouped.set(key, entries);
+  }
+
+  const buildGroup = (
+    key: string,
+    sourceId: string,
+    tier: SkillDirectoryGroup["tier"],
+    groupSkills: SkillSummary[],
+  ): SkillDirectoryGroup => {
+    const sample = groupSkills[0];
+    const definition = SKILL_SOURCE_BY_ID[sourceId];
+    const defaultDisplayPath =
+      tier === "project"
+        ? workspaceBasename(workspacePath)
+          ? `${workspaceBasename(workspacePath)}/.agents/skills`
+          : ".agents/skills"
+        : (definition?.displayPath ?? "");
+    return {
+      key,
+      sourceId,
+      tier,
+      label: labelForSource(sourceId, sample?.sourceLabel ?? definition?.label, translate),
+      displayPath: sample?.displayPath ?? defaultDisplayPath,
+      defaultEnabled: sample?.defaultEnabled ?? isDefaultEnabledSkillSource(sourceId),
+      deletable: sample?.deletable ?? isDeletableSkillSource(sourceId),
+      skills: groupSkills,
+    };
+  };
+
+  const projectGroups: SkillDirectoryGroup[] = [];
+  if (scopeFilter === "workspace") {
+    const projectKeys = [...grouped.keys()]
+      .filter((key) => key.startsWith(`${PROJECT_SKILL_SOURCE_ID}:`))
+      .sort((left, right) => right.length - left.length);
+    for (const key of projectKeys) {
+      const groupSkills = grouped.get(key) ?? [];
+      if (groupSkills.length === 0) continue;
+      projectGroups.push(buildGroup(key, PROJECT_SKILL_SOURCE_ID, "project", groupSkills));
+    }
+    if (projectGroups.length === 0) {
+      const fallbackKey = `${PROJECT_SKILL_SOURCE_ID}:${normalizePath(workspacePath ?? "")}`;
+      projectGroups.push(buildGroup(fallbackKey, PROJECT_SKILL_SOURCE_ID, "project", []));
+    }
+  }
+
+  const primaryGroups: SkillDirectoryGroup[] = [];
+  for (const sourceId of PRIMARY_USER_SOURCE_IDS) {
+    primaryGroups.push(
+      buildGroup(sourceId, sourceId, "primary", grouped.get(sourceId) ?? []),
+    );
+  }
+
+  const otherGroups: SkillDirectoryGroup[] = [];
+  const seenOther = new Set<string>();
+  for (const definition of SKILL_SOURCE_DEFINITIONS) {
+    if (definition.tier !== "other-external") continue;
+    const groupSkills = grouped.get(definition.id);
+    if (!groupSkills || groupSkills.length === 0) continue;
+    seenOther.add(definition.id);
+    otherGroups.push(buildGroup(definition.id, definition.id, "other-external", groupSkills));
+  }
+  for (const [key, groupSkills] of grouped) {
+    if (seenOther.has(key) || key.startsWith(`${PROJECT_SKILL_SOURCE_ID}:`)) continue;
+    if (PRIMARY_USER_SOURCE_IDS.includes(key)) continue;
+    if (groupSkills.length === 0) continue;
+    otherGroups.push(buildGroup(key, key, "other-external", groupSkills));
+  }
+
+  return { projectGroups, primaryGroups, otherGroups };
+}
+
+export function computeGroupMasterState(group: SkillDirectoryGroup): GroupMasterState {
+  const controllable = group.skills.filter((skill) => !skill.overriddenBy);
+  if (group.skills.length === 0) {
+    return {
+      checked: false,
+      disabled: true,
+      labelKey: "settings.skills.group.toggle.empty",
+      controllableCount: 0,
+    };
+  }
+  if (controllable.length === 0) {
+    return {
+      checked: false,
+      disabled: true,
+      labelKey: "settings.skills.group.toggle.allOverridden",
+      controllableCount: 0,
+    };
+  }
+  const enabledCount = controllable.filter((skill) => skill.enabled).length;
+  if (enabledCount === 0) {
+    return {
+      checked: false,
+      disabled: false,
+      labelKey: "settings.skills.group.toggle.enableAll",
+      controllableCount: controllable.length,
+    };
+  }
+  if (enabledCount === controllable.length) {
+    return {
+      checked: true,
+      disabled: false,
+      labelKey: "settings.skills.group.toggle.disableAll",
+      controllableCount: controllable.length,
+    };
+  }
+  return {
+    checked: "mixed",
+    disabled: false,
+    labelKey: "settings.skills.group.toggle.enableAllPartial",
+    controllableCount: controllable.length,
+  };
+}
+
+export function matchesSkillQuery(skill: SkillSummary, query: string): boolean {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return true;
+  return [skill.name, skill.description, skill.sourceLabel, skill.pluginName].some(
+    (value) => value?.toLowerCase().includes(normalized),
+  );
+}
+
+export function countActiveSkills(skills: readonly SkillSummary[]): number {
+  return skills.filter((skill) => !skill.overriddenBy && skill.enabled).length;
+}
+
+export function countActiveOtherExternalSkills(groups: readonly SkillDirectoryGroup[]): {
+  active: number;
+  total: number;
+} {
+  const all = groups.flatMap((group) => group.skills);
+  return {
+    active: countActiveSkills(all),
+    total: all.length,
+  };
 }
