@@ -2,10 +2,17 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CleanedStaleSkill, SkillSummary, SkillsListResult } from "@zcode/shared";
+import type {
+  CleanedStaleSkill,
+  SkillDiagnostic,
+  SkillSummary,
+  SkillsListResult,
+  ZCodePluginInfo,
+} from "@zcode/shared";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { ZCodeIntlProvider } from "@/i18n/IntlProvider.js";
 import { SkillsSection } from "@/settings/SkillsSection.js";
+import { describeCleanedStaleSkills } from "@/settings/pluginCapabilityProjection.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -14,6 +21,8 @@ const mocks = vi.hoisted(() => ({
   setEnabled: vi.fn(),
   setBatchEnabled: vi.fn(),
   deleteSkill: vi.fn(),
+  plugins: [] as ZCodePluginInfo[],
+  configScope: "user" as "user" | "workspace",
 }));
 
 vi.mock("@/workspace-config-catalog/index.js", () => {
@@ -35,13 +44,17 @@ vi.mock("@/workspace-config-catalog/index.js", () => {
 
 vi.mock("@/store/pluginManagementStore.js", () => {
   const state = {
-    plugins: [],
-    installedPlugins: [],
-    availablePlugins: [],
     workspacePath: "/workspace/demo",
     workspaceIdentity: "workspace-demo",
-    configScope: "user",
+    get configScope() {
+      return mocks.configScope;
+    },
     initialize: () => {},
+    get plugins() {
+      return mocks.plugins;
+    },
+    installedPlugins: [],
+    availablePlugins: [],
   };
   return {
     usePluginManagementStore: (selector: (current: typeof state) => unknown) => selector(state),
@@ -91,12 +104,15 @@ function skill(overrides: Partial<SkillSummary> & Pick<SkillSummary, "id" | "nam
   };
 }
 
-function listResult(skills: SkillSummary[], cleanedStaleSkills?: CleanedStaleSkill[]): SkillsListResult {
+function listResult(
+  skills: SkillSummary[],
+  options: { cleanedStaleSkills?: CleanedStaleSkill[]; diagnostics?: SkillDiagnostic[] } = {},
+): SkillsListResult {
   return {
     skills,
     capability: { userScopeAvailable: true },
-    diagnostics: [],
-    ...(cleanedStaleSkills ? { cleanedStaleSkills } : {}),
+    diagnostics: options.diagnostics ?? [],
+    ...(options.cleanedStaleSkills ? { cleanedStaleSkills: options.cleanedStaleSkills } : {}),
   };
 }
 
@@ -167,6 +183,11 @@ const SAMPLE_SKILLS: SkillSummary[] = [
   }),
 ];
 
+const CLEANED_SKILLS: CleanedStaleSkill[] = [
+  { name: "claude-review", path: "/home/u/.claude/skills/claude-review/SKILL.md" },
+  { name: "typescript-guard", path: "/home/u/.codex/skills/typescript-guard/SKILL.md" },
+];
+
 async function flush() {
   for (let index = 0; index < 8; index += 1) {
     await Promise.resolve();
@@ -208,11 +229,36 @@ function mount(options: {
 
 let mounted: { container: HTMLDivElement; root: Root } | null = null;
 
+async function click(element: Element | null) {
+  await act(async () => {
+    (element as HTMLElement).click();
+    await flush();
+  });
+}
+
+function groupKeys(container: HTMLElement): (string | null)[] {
+  return [...container.querySelectorAll("[data-skill-group-key]")].map((element) =>
+    element.getAttribute("data-skill-group-key"),
+  );
+}
+
+function expectUnifiedCard(card: Element, toggleSelector: string) {
+  // 头身同卡：折叠按钮、总开关与技能行都在同一张圆角边框卡片里。
+  expect(card.className).toContain("overflow-hidden");
+  expect(card.className).toContain("rounded-xl");
+  expect(card.className).toContain("border-border");
+  expect(card.querySelector(toggleSelector)).not.toBeNull();
+  expect(card.querySelector("[data-skill-row]")).not.toBeNull();
+  expect(card.querySelector(".border-t.border-border.bg-card [data-skill-row]")).not.toBeNull();
+}
+
 beforeEach(() => {
   mocks.list.mockReset();
   mocks.setEnabled.mockReset();
   mocks.setBatchEnabled.mockReset();
   mocks.deleteSkill.mockReset();
+  mocks.plugins = [];
+  mocks.configScope = "user";
 });
 
 afterEach(async () => {
@@ -224,6 +270,40 @@ afterEach(async () => {
     mounted = null;
   }
   document.body.innerHTML = "";
+});
+
+describe("describeCleanedStaleSkills", () => {
+  it("abbreviates registry directories and keeps the tail for unknown roots", () => {
+    expect(
+      describeCleanedStaleSkills([
+        { name: "claude-review", path: "/private/tmp/home/.claude/skills/claude-review/SKILL.md" },
+        {
+          name: "open-sql-review",
+          path: "/private/tmp/home/.config/opencode/skills/group/open-sql-review/SKILL.md",
+        },
+        { name: "legacy", path: "/opt/shared/tools/legacy/SKILL.md" },
+      ]),
+    ).toEqual([
+      {
+        name: "claude-review",
+        path: "/private/tmp/home/.claude/skills/claude-review/SKILL.md",
+        sourceDir: "~/.claude",
+        shortPath: "~/.claude/skills/claude-review",
+      },
+      {
+        name: "open-sql-review",
+        path: "/private/tmp/home/.config/opencode/skills/group/open-sql-review/SKILL.md",
+        sourceDir: "~/.config/opencode",
+        shortPath: "~/.config/opencode/skills/group/open-sql-review",
+      },
+      {
+        name: "legacy",
+        path: "/opt/shared/tools/legacy/SKILL.md",
+        sourceDir: "…/tools",
+        shortPath: "…/tools/legacy",
+      },
+    ]);
+  });
 });
 
 describe("SkillsSection priority groups", () => {
@@ -245,22 +325,27 @@ describe("SkillsSection priority groups", () => {
     ).toBe(false);
     expect(container.textContent).toContain("新建技能");
     expect(container.querySelector("[data-settings-import-action]")).toBeNull();
+    // 目录全空时不渲染任何目录分组，由空态卡片统一说明。
+    expect(groupKeys(container)).toEqual([]);
+    expect(container.querySelector("[data-more-external-box]")).toBeNull();
   });
 
-  it("renders priority groups, overridden rows, read-only external rows and a switch-free more-external box", async () => {
+  it("renders unified priority cards and hides directories without skills", async () => {
     mocks.list.mockResolvedValue(listResult(SAMPLE_SKILLS));
     mounted = mount();
     const container = await mounted.render();
 
-    const groupOrder = [...container.querySelectorAll("[data-skill-group-key]")].map((element) =>
-      element.getAttribute("data-skill-group-key"),
-    );
-    expect(groupOrder.slice(0, 4)).toEqual([
-      "harnex-home",
-      "agents-home",
-      "codex-home",
-      "claude-home",
-    ]);
+    // agents-home 与 claude-home 没有技能，不再渲染 0/0 空分组。
+    expect(groupKeys(container)).toEqual(["harnex-home", "codex-home"]);
+    expect(container.textContent).not.toContain("该目录暂无技能");
+    expect(container.textContent).not.toContain("该组暂无技能");
+    for (const card of container.querySelectorAll("[data-skill-group-key]")) {
+      expectUnifiedCard(card, "[data-skill-group-toggle]");
+      expect(card.querySelector("[data-skill-group-master]")).not.toBeNull();
+      // 总开关自然靠右：标题按钮占满剩余宽度，右侧没有对齐占位。
+      const toggle = card.querySelector("[data-skill-group-toggle]")!;
+      expect(toggle.className).toContain("flex-1");
+    }
 
     const overriddenRow = container.querySelector('[data-skill-row="glm:codex-shared"]');
     expect(overriddenRow?.getAttribute("data-skill-overridden")).toBe("true");
@@ -273,40 +358,37 @@ describe("SkillsSection priority groups", () => {
       expect.objectContaining({ scopeFilter: "user" }),
     );
 
-    const moreExternal = container.querySelector("[data-more-external-box]");
-    expect(moreExternal).not.toBeNull();
-    const moreHeaderRow = moreExternal!.firstElementChild!;
+    const moreExternal = container.querySelector("[data-more-external-box]")!;
+    expect(moreExternal.textContent).toContain("更多外部工具目录（1）");
+    expect(moreExternal.textContent).not.toContain("默认折叠");
+    const moreHeaderRow = moreExternal.firstElementChild!;
     expect(moreHeaderRow.querySelector('[role="switch"]')).toBeNull();
     expect(moreHeaderRow.querySelector("[data-skill-group-master]")).toBeNull();
 
-    const moreToggle = container.querySelector<HTMLButtonElement>("[data-more-external-toggle]")!;
-    await act(async () => {
-      moreToggle.click();
-      await flush();
-    });
-    expect(container.querySelector('[data-skill-group-key="open-code"]')).not.toBeNull();
-    expect(container.querySelector('[data-skill-group-master="open-code"]')).not.toBeNull();
+    await click(container.querySelector("[data-more-external-toggle]"));
+    const openCodeCard = container.querySelector('[data-skill-group-key="open-code"]')!;
+    expect(openCodeCard).not.toBeNull();
+    expectUnifiedCard(openCodeCard, '[data-skill-group-toggle="open-code"]');
+    // 容器头与内部卡片在同一虚线盒内，以虚线分割线衔接。
+    expect(moreExternal.className).toContain("overflow-hidden");
+    expect(moreExternal.children[1]?.className).toContain("border-t");
+    expect(moreExternal.children[1]?.className).toContain("border-dashed");
+    expect(openCodeCard.closest("[data-more-external-box]")).toBe(moreExternal);
 
     const externalRow = container.querySelector('[data-skill-row="glm:open-only"]');
     expect(externalRow?.querySelector("[data-skill-delete]")).toBeNull();
     expect(externalRow?.querySelector("[data-skill-readonly]")).not.toBeNull();
   });
 
-  it("toggles a whole group with one batch atomic call and shows the stale cleanup banner on refresh", async () => {
+  it("toggles a whole group with one batch atomic call and shows the neutral cleanup notice", async () => {
     mocks.list.mockResolvedValueOnce(listResult(SAMPLE_SKILLS));
     mounted = mount();
     const container = await mounted.render();
 
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>("[data-more-external-toggle]")!.click();
-      await flush();
-    });
+    await click(container.querySelector("[data-more-external-toggle]"));
     mocks.setBatchEnabled.mockResolvedValueOnce(undefined);
     mocks.list.mockResolvedValueOnce(listResult(SAMPLE_SKILLS));
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>('[data-skill-group-master="open-code"]')!.click();
-      await flush();
-    });
+    await click(container.querySelector('[data-skill-group-master="open-code"]'));
     expect(mocks.setBatchEnabled).toHaveBeenCalledTimes(1);
     expect(mocks.setBatchEnabled).toHaveBeenCalledWith({
       workspacePath: "/workspace/demo",
@@ -320,45 +402,158 @@ describe("SkillsSection priority groups", () => {
     const cleaned: CleanedStaleSkill[] = [
       { name: "old-skill", path: "/home/u/.codex/skills/old-skill/SKILL.md" },
     ];
-    mocks.list.mockResolvedValueOnce(listResult(SAMPLE_SKILLS, cleaned));
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>('button[aria-label="刷新"]')!.click();
-      await flush();
-    });
+    mocks.list.mockResolvedValueOnce(listResult(SAMPLE_SKILLS, { cleanedStaleSkills: cleaned }));
+    await click(container.querySelector('button[aria-label="刷新"]'));
     expect(mocks.list).toHaveBeenLastCalledWith(
       expect.objectContaining({ pruneStale: true }),
     );
-    const banner = container.querySelector("[data-stale-cleanup-banner]");
-    expect(banner?.textContent).toContain("已清理 1 个失效的已启用技能路径");
-    expect(banner?.textContent).toContain("old-skill");
-    expect(banner?.textContent).toContain("/home/u/.codex/skills/old-skill/SKILL.md");
 
-    await act(async () => {
-      banner!.querySelector<HTMLButtonElement>("button")!.click();
-      await flush();
-    });
+    // 只有清理、没有诊断：退回中性样式，默认收起为单行，右侧直接提供关闭。
+    const notice = container.querySelector("[data-stale-cleanup-banner]")!;
+    expect(notice.getAttribute("data-skill-diagnostics-notice")).toBeNull();
+    expect(notice.className).toContain("bg-surface");
+    expect(notice.className).not.toContain("amber");
+    expect(notice.textContent).toContain("已清理 1 个失效技能");
+    expect(notice.textContent).not.toContain("已从启用配置中移除");
+    const chip = notice.querySelector("[data-stale-skill-chip='old-skill']")!;
+    expect(chip.textContent).toBe("old-skill~/.codex");
+    expect(chip.getAttribute("title")).toBe("/home/u/.codex/skills/old-skill/SKILL.md");
+    expect(notice.querySelector("[data-stale-cleanup-detail]")).toBeNull();
+    expect(notice.querySelectorAll("[data-stale-cleanup-dismiss]")).toHaveLength(1);
+
+    await click(notice.querySelector("[data-skill-notice-toggle]"));
+    const expandedChip = container.querySelector(
+      "[data-stale-cleanup-detail] [data-stale-skill-chip='old-skill']",
+    );
+    expect(expandedChip?.textContent).toBe("old-skill~/.codex/skills/old-skill");
+    expect(expandedChip?.getAttribute("title")).toBe("/home/u/.codex/skills/old-skill/SKILL.md");
+
+    await click(
+      container.querySelector("[data-stale-cleanup-detail] [data-stale-cleanup-dismiss]"),
+    );
     expect(container.querySelector("[data-stale-cleanup-banner]")).toBeNull();
   });
 
-  it("shows the project group first with global groups in project scope", async () => {
-    mocks.list.mockResolvedValue(listResult(SAMPLE_SKILLS));
+  it("merges diagnostics and stale cleanup into one amber collapsible notice", async () => {
+    mocks.list.mockResolvedValueOnce(listResult(SAMPLE_SKILLS));
+    mounted = mount();
+    const container = await mounted.render();
+
+    mocks.list.mockResolvedValueOnce(
+      listResult(SAMPLE_SKILLS, {
+        cleanedStaleSkills: CLEANED_SKILLS,
+        diagnostics: [
+          {
+            code: "skill_read_failed",
+            severity: "warning",
+            message: "EACCES: permission denied",
+            path: "/home/u/.claude/skills/locked/SKILL.md",
+          },
+        ],
+      }),
+    );
+    await click(container.querySelector('button[aria-label="刷新"]'));
+
+    // 诊断与清理落在同一条琥珀色提示上，不再上下叠两块横幅。
+    const notice = container.querySelector("[data-stale-cleanup-banner]")!;
+    expect(notice.getAttribute("data-skill-diagnostics-notice")).toBe("true");
+    expect(container.querySelectorAll(".bg-amber-500\\/10")).toHaveLength(1);
+    expect(notice.textContent).toContain(
+      "技能加载诊断：0 个错误，1 个警告 · 已清理 2 个失效技能",
+    );
+    expect(notice.textContent).not.toContain("已从启用配置中移除");
+    const collapsedChips = [
+      ...notice.querySelectorAll("[data-stale-skill-chip]"),
+    ].map((chip) => [chip.textContent, chip.getAttribute("title")]);
+    expect(collapsedChips).toEqual([
+      ["claude-review~/.claude", "/home/u/.claude/skills/claude-review/SKILL.md"],
+      ["typescript-guard~/.codex", "/home/u/.codex/skills/typescript-guard/SKILL.md"],
+    ]);
+    expect(notice.querySelector("[data-stale-cleanup-detail]")).toBeNull();
+    expect(notice.querySelector("[data-skill-diagnostics-detail]")).toBeNull();
+
+    await click(notice.querySelector("[data-skill-notice-toggle]"));
+    const cleanupDetail = container.querySelector("[data-stale-cleanup-detail]")!;
+    expect(cleanupDetail.textContent).toContain("已清理 2 个失效技能");
+    expect(cleanupDetail.textContent).toContain("~/.claude/skills/claude-review");
+    expect(cleanupDetail.textContent).toContain("~/.codex/skills/typescript-guard");
+    const diagnosticsDetail = container.querySelector("[data-skill-diagnostics-detail]")!;
+    expect(diagnosticsDetail.textContent).toContain("加载诊断明细");
+    expect(diagnosticsDetail.textContent).toContain("读取 SKILL.md 失败");
+    expect(
+      cleanupDetail.compareDocumentPosition(diagnosticsDetail) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    // 单独关闭清理段后，同一条提示无缝退回纯诊断条，并保持展开。
+    await click(cleanupDetail.querySelector("[data-stale-cleanup-dismiss]"));
+    const remaining = container.querySelector("[data-skill-diagnostics-notice]")!;
+    expect(remaining.className).toContain("bg-amber-500/10");
+    expect(remaining.hasAttribute("data-stale-cleanup-banner")).toBe(false);
+    expect(remaining.textContent).not.toContain("已清理");
+    expect(remaining.textContent).toContain("技能加载诊断：0 个错误，1 个警告");
+    expect(remaining.textContent).toContain("读取 SKILL.md 失败");
+    expect(remaining.textContent).not.toContain("加载诊断明细");
+    expect(container.querySelectorAll(".bg-amber-500\\/10")).toHaveLength(1);
+  });
+
+  it("shows the project card first without the hygiene note and renders plugin groups as unified cards", async () => {
+    mocks.plugins = [
+      { id: "browser@official", name: "Browser", enabled: true } as ZCodePluginInfo,
+    ];
+    mocks.configScope = "workspace";
+    mocks.list.mockResolvedValue(
+      listResult([
+        ...SAMPLE_SKILLS,
+        skill({
+          id: "plugin-skill",
+          name: "control-browser",
+          scope: "plugin",
+          pluginName: "Browser",
+          pluginId: "browser@official",
+        }),
+      ]),
+    );
     mounted = mount({ scopeFilter: "workspace" });
     const container = await mounted.render();
 
-    const groupOrder = [...container.querySelectorAll("[data-skill-group-key]")].map((element) =>
-      element.getAttribute("data-skill-group-key"),
-    );
-    expect(groupOrder[0]).toContain("project-agents:");
-    expect(groupOrder.slice(1, 5)).toEqual([
-      "harnex-home",
-      "agents-home",
-      "codex-home",
-      "claude-home",
-    ]);
-    expect(container.textContent).toContain("项目根目录仅识别通用 .agents/skills");
-    expect(container.querySelector('[data-skill-group-key^="project-agents:"]')).not.toBeNull();
-    expect(mocks.list).toHaveBeenCalledWith(
-      expect.objectContaining({ scopeFilter: "workspace" }),
-    );
+    const keys = groupKeys(container);
+    expect(keys[0]).toContain("project-agents:");
+    // 项目视图同样隐藏空目录，只保留项目与有技能的用户目录。
+    expect(keys.slice(1)).toEqual(["harnex-home", "codex-home"]);
+    expect(container.textContent).not.toContain("项目根目录仅识别通用 .agents/skills");
+    expect(container.textContent).not.toContain("按所属插件分组");
+    const projectCard = container.querySelector('[data-skill-group-key^="project-agents:"]')!;
+    expectUnifiedCard(projectCard, "[data-skill-group-toggle]");
+
+    const pluginCard = container.querySelector("[data-plugin-skill-group]")!;
+    expect(pluginCard.getAttribute("data-plugin-skill-group")).toBe("plugin:browser@official");
+    expectUnifiedCard(pluginCard, '[data-skill-group-toggle="plugin:browser@official"]');
+    expect(pluginCard.querySelector('[role="switch"]')).toBeNull();
+    // 插件区与已安装区之间只留分割线与间距。
+    expect(pluginCard.parentElement?.className).toContain("border-t");
+    expect(pluginCard.previousElementSibling).toBeNull();
+  });
+
+  it("hides the empty project group and keeps the empty state only when nothing is installed", async () => {
+    const userOnly = SAMPLE_SKILLS.filter((item) => item.scope === "user");
+    mocks.list.mockResolvedValue(listResult(userOnly));
+    mounted = mount({ scopeFilter: "workspace" });
+    const container = await mounted.render();
+
+    expect(groupKeys(container)).toEqual(["harnex-home", "codex-home"]);
+    expect(container.querySelector("[data-skill-group-key^='project-agents:']")).toBeNull();
+    expect(container.textContent).not.toContain("尚未安装技能");
+
+    await act(async () => {
+      mounted!.root.unmount();
+    });
+    mounted!.container.remove();
+    mounted = null;
+    mocks.list.mockResolvedValue(listResult([]));
+    mounted = mount({ scopeFilter: "workspace" });
+    const emptyContainer = await mounted.render();
+    expect(groupKeys(emptyContainer)).toEqual([]);
+    expect(emptyContainer.textContent).toContain("尚未安装技能");
   });
 });

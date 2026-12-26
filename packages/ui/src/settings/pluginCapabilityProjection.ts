@@ -3,6 +3,7 @@ import {
   type StorePluginItem,
 } from "@/settings/pluginStoreListing.js";
 import type {
+  CleanedStaleSkill,
   SkillSummary,
   ZCodeCommand,
   ZCodeInstalledPluginSummary,
@@ -321,27 +322,24 @@ export function buildSkillDirectoryGroups(params: {
     };
   };
 
+  // 只保留扫描到技能的目录：未安装或已删空的目录不渲染空分组，交由空态卡片统一说明。
   const projectGroups: SkillDirectoryGroup[] = [];
   if (scopeFilter === "workspace") {
     const projectKeys = [...grouped.keys()]
       .filter((key) => key.startsWith(`${PROJECT_SKILL_SOURCE_ID}:`))
       .sort((left, right) => right.length - left.length);
     for (const key of projectKeys) {
-      const groupSkills = grouped.get(key) ?? [];
-      if (groupSkills.length === 0) continue;
-      projectGroups.push(buildGroup(key, PROJECT_SKILL_SOURCE_ID, "project", groupSkills));
-    }
-    if (projectGroups.length === 0) {
-      const fallbackKey = `${PROJECT_SKILL_SOURCE_ID}:${normalizePath(workspacePath ?? "")}`;
-      projectGroups.push(buildGroup(fallbackKey, PROJECT_SKILL_SOURCE_ID, "project", []));
+      projectGroups.push(
+        buildGroup(key, PROJECT_SKILL_SOURCE_ID, "project", grouped.get(key) ?? []),
+      );
     }
   }
 
   const primaryGroups: SkillDirectoryGroup[] = [];
   for (const sourceId of PRIMARY_USER_SOURCE_IDS) {
-    primaryGroups.push(
-      buildGroup(sourceId, sourceId, "primary", grouped.get(sourceId) ?? []),
-    );
+    const groupSkills = grouped.get(sourceId);
+    if (!groupSkills) continue;
+    primaryGroups.push(buildGroup(sourceId, sourceId, "primary", groupSkills));
   }
 
   const otherGroups: SkillDirectoryGroup[] = [];
@@ -365,14 +363,6 @@ export function buildSkillDirectoryGroups(params: {
 
 export function computeGroupMasterState(group: SkillDirectoryGroup): GroupMasterState {
   const controllable = group.skills.filter((skill) => !skill.overriddenBy);
-  if (group.skills.length === 0) {
-    return {
-      checked: false,
-      disabled: true,
-      labelKey: "settings.skills.group.toggle.empty",
-      controllableCount: 0,
-    };
-  }
   if (controllable.length === 0) {
     return {
       checked: false,
@@ -427,4 +417,43 @@ export function countActiveOtherExternalSkills(groups: readonly SkillDirectoryGr
     active: countActiveSkills(all),
     total: all.length,
   };
+}
+
+export interface CleanedStaleSkillDisplay {
+  name: string;
+  path: string;
+  /** 收起态展示的来源目录，例如 ~/.claude。 */
+  sourceDir: string;
+  /** 展开态展示的短路径，例如 ~/.claude/skills/claude-review。 */
+  shortPath: string;
+}
+
+/** 失效路径是 realpath，命中注册表的用户目录时改用 ~ 前缀展示，其余只保留末尾两级。 */
+export function describeCleanedStaleSkills(
+  items: readonly CleanedStaleSkill[],
+): CleanedStaleSkillDisplay[] {
+  return items.map((item) => {
+    const segments = normalizePath(item.path).split("/").filter(Boolean);
+    const directory = `/${segments.slice(0, -1).join("/")}`;
+    const definition = SKILL_SOURCE_DEFINITIONS.find(
+      (candidate) =>
+        candidate.scope === "user" && directory.includes(`/${candidate.segments.join("/")}/`),
+    );
+    if (!definition) {
+      return {
+        name: item.name,
+        path: item.path,
+        sourceDir: `…/${segments.at(-3) ?? ""}`,
+        shortPath: `…/${segments.slice(-3, -1).join("/")}`,
+      };
+    }
+    const root = definition.segments.join("/");
+    const start = directory.indexOf(`/${root}/`);
+    return {
+      name: item.name,
+      path: item.path,
+      sourceDir: definition.displayPath.slice(0, definition.displayPath.lastIndexOf("/")),
+      shortPath: `${definition.displayPath}${directory.slice(start + root.length + 1)}`,
+    };
+  });
 }

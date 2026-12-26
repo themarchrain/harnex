@@ -5885,14 +5885,11 @@ const enUS: Record<string, string> = {
   "settings.skills.source.claude-home": "Claude Code directory",
   "settings.skills.group.defaultEnabled": "Enabled by default",
   "settings.skills.group.defaultDisabled": "Disabled by default",
-  "settings.skills.group.empty": "No skills in this directory",
-  "settings.skills.group.moreExternal": "More external tool directories ({count} found)",
-  "settings.skills.group.moreExternalHint": "Collapsed by default · disabled by default",
+  "settings.skills.group.moreExternal": "More external tool directories ({count})",
   "settings.skills.group.toggle.enableAll": "Enable all skills in this group",
   "settings.skills.group.toggle.disableAll": "Disable all skills in this group",
   "settings.skills.group.toggle.enableAllPartial": "Partially enabled; click to enable all",
   "settings.skills.group.toggle.allOverridden": "All overridden by higher-priority skills",
-  "settings.skills.group.toggle.empty": "No skills in this group",
   "settings.skills.skill.switch.enable":
     "Enable (path-only config; files stay untouched)",
   "settings.skills.skill.switch.disable": "Disable",
@@ -5902,13 +5899,7 @@ const enUS: Record<string, string> = {
     "An enabled same-name skill exists in higher-priority directory {path}; disable it to unlock this skill",
   "settings.skills.skill.readonlyTooltip":
     "External tool directories are protected and cannot be deleted here",
-  "settings.skills.projectHygieneNote":
-    "Project roots only use .agents/skills (never .harnex/skills or .zcode/skills) and rank above all global directories below.",
-  "settings.skills.pluginSectionNote":
-    "Plugin skills (grouped by plugin, follow work mode and plugin switches)",
-  "settings.skills.staleCleanup.title": "Cleaned up {count} stale enabled skill paths",
-  "settings.skills.staleCleanup.description":
-    "{items} removed from enabled config and no longer injected into prompts.",
+  "settings.skills.staleCleanup.title": "Cleaned up {count} stale skills",
   "settings.skills.staleCleanup.dismiss": "Dismiss",
   "settings.skills.group.local": "Workspace and personal skills",
   "settings.skills.group.plugin": "Plugin skills",
@@ -6003,6 +5994,7 @@ const enUS: Record<string, string> = {
     "Skill diagnostics: {errorCount} error(s), {warningCount} warning(s)",
   "settings.skills.diagnostics.expand": "Expand diagnostics",
   "settings.skills.diagnostics.collapse": "Collapse diagnostics",
+  "settings.skills.diagnostics.detailTitle": "Load diagnostics",
   "settings.skills.diagnostics.code.skill_root_not_found": "Skill root directory not found",
   "settings.skills.diagnostics.code.skill_scan_failed": "Failed to scan skill directory",
   "settings.skills.diagnostics.code.skill_read_failed": "Failed to read SKILL.md",

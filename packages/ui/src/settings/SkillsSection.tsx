@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   ExternalLink,
+  Info,
   Lock,
   Plus,
   Trash2,
@@ -38,10 +39,7 @@ import { filterSkillsForProvider } from "@/lib/skillSourceFilter.js";
 import { invalidateDeferredDraftSessionForSkillChange } from "@/lib/zcodeDraftSkillInvalidation.js";
 import { PluginStoreAvatar } from "@/settings/PluginStoreAvatar.js";
 import { SettingsResourceHeaderActions } from "@/settings/SettingsResourceHeaderActions.js";
-import {
-  SettingsResourceGroupHeader,
-  SettingsResourceList,
-} from "@/settings/SettingsResourceGroup.js";
+import { SettingsResourceGroupHeader } from "@/settings/SettingsResourceGroup.js";
 import { SettingsBreadcrumbReporter } from "@/settings/SettingsHeaderBreadcrumb.js";
 import {
   PluginInstallEmptyState,
@@ -57,6 +55,7 @@ import {
   computeGroupMasterState,
   countActiveOtherExternalSkills,
   countActiveSkills,
+  describeCleanedStaleSkills,
   groupScopedSkillsBySource,
   matchesSkillQuery,
   selectPluginsForScope,
@@ -277,7 +276,7 @@ export function SkillsSection({
     onDetailOpenChange?.(selectedSkill !== null);
   }, [onDetailOpenChange, selectedSkill]);
   const [diagnostics, setDiagnostics] = useState<SkillDiagnostic[]>([]);
-  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const [noticeOpen, setNoticeOpen] = useState(false);
   const [cleanedStaleSkills, setCleanedStaleSkills] = useState<CleanedStaleSkill[]>([]);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const latestRequestIdRef = useRef(0);
@@ -864,12 +863,11 @@ export function SkillsSection({
     );
   };
 
+  // 分组头身同卡：列表区自带顶部分割线，底色用 card 与组头的 surface 轻微区分。
   const renderSkillRows = (groupSkills: SkillSummary[]) => (
-    <SettingsResourceList
-      items={groupSkills}
-      getKey={(skill) => skill.id}
-      renderItem={renderSkillRow}
-    />
+    <div className="divide-y divide-border/50 border-t border-border bg-card">
+      {groupSkills.map(renderSkillRow)}
+    </div>
   );
 
   const renderDirectoryGroup = (group: SkillDirectoryGroup) => {
@@ -891,9 +889,9 @@ export function SkillsSection({
         key={group.key}
         data-skill-group={group.sourceId}
         data-skill-group-key={group.key}
-        className="space-y-2"
+        className="overflow-hidden rounded-xl border border-border bg-surface"
       >
-        <div className="flex items-center justify-between gap-3 rounded-lg bg-surface px-3 py-2">
+        <div className="flex items-center justify-between gap-3 px-3 py-2">
           <button
             type="button"
             className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
@@ -930,15 +928,7 @@ export function SkillsSection({
             />
           </div>
         </div>
-        {open ? (
-          visibleSkills.length > 0 ? (
-            renderSkillRows(visibleSkills)
-          ) : (
-            <div className="rounded-xl bg-surface px-4 py-4 text-center text-ui-sm text-foreground-subtlest">
-              {intl.formatMessage({ id: "settings.skills.group.empty" })}
-            </div>
-          )
-        ) : null}
+        {open ? renderSkillRows(visibleSkills) : null}
       </div>
     );
   };
@@ -950,9 +940,9 @@ export function SkillsSection({
     return (
       <div
         data-more-external-box="true"
-        className="rounded-xl border border-dashed border-border bg-surface px-2 py-1"
+        className="overflow-hidden rounded-xl border border-dashed border-border"
       >
-        <div className="flex items-center justify-between gap-3 px-1 py-2">
+        <div className="flex items-center justify-between gap-3 px-3 py-2">
           <button
             type="button"
             className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
@@ -971,9 +961,6 @@ export function SkillsSection({
                 { count: String(directoryGroups.otherGroups.length) },
               )}
             </span>
-            <span className="shrink-0 rounded-md bg-background px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
-              {intl.formatMessage({ id: "settings.skills.group.moreExternalHint" })}
-            </span>
           </button>
           <div className="flex shrink-0 items-center gap-2">
             <span className="text-ui-sm tabular-nums text-foreground-subtle">
@@ -982,7 +969,7 @@ export function SkillsSection({
           </div>
         </div>
         {open ? (
-          <div className="space-y-2 px-1 pb-2">
+          <div className="space-y-3 border-t border-dashed border-border p-2">
             {directoryGroups.otherGroups.map(renderDirectoryGroup)}
           </div>
         ) : null}
@@ -1002,66 +989,197 @@ export function SkillsSection({
       locale,
     );
     return (
-      <section key={group.id} data-plugin-skill-group={group.id} className="space-y-2">
-        <button
-          type="button"
-          className="flex w-full items-center gap-2 rounded-lg bg-surface px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
-          aria-expanded={open}
-          data-skill-group-toggle={group.id}
-          onClick={() => toggleGroupExpanded(group.id, true)}
-        >
-          {open ? (
-            <ChevronDown className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
-          ) : (
-            <ChevronRight className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
-          )}
-          <span className="min-w-0 flex-1 truncate text-ui-base font-medium text-foreground">
-            {title}
-          </span>
-          <span className="shrink-0 text-ui-sm tabular-nums text-foreground-subtle">
-            {group.skills.length}
-          </span>
-        </button>
+      <section
+        key={group.id}
+        data-plugin-skill-group={group.id}
+        className="overflow-hidden rounded-xl border border-border bg-surface"
+      >
+        <div className="px-3 py-2">
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+            aria-expanded={open}
+            data-skill-group-toggle={group.id}
+            onClick={() => toggleGroupExpanded(group.id, true)}
+          >
+            {open ? (
+              <ChevronDown className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
+            )}
+            <span className="min-w-0 flex-1 truncate text-ui-base font-medium text-foreground">
+              {title}
+            </span>
+            <span className="shrink-0 text-ui-sm tabular-nums text-foreground-subtle">
+              {group.skills.length}
+            </span>
+          </button>
+        </div>
         {open ? renderSkillRows(group.skills) : null}
       </section>
     );
   };
 
-  const renderStaleCleanupBanner = () => {
-    if (cleanedStaleSkills.length === 0) return null;
-    const items = cleanedStaleSkills
-      .map((item) => `${item.name} (${item.path})`)
-      .join(", ");
+  // 诊断与失效清理共用一条可折叠提示：带诊断时是琥珀色，只有清理时退回中性样式，
+  // 避免顶部上下叠两块横幅。
+  const renderSkillNotice = () => {
+    const hasDiagnostics = targetServiceResolution.rpcReady && diagnostics.length > 0;
+    const hasCleanedSkills = targetServiceResolution.rpcReady && cleanedStaleSkills.length > 0;
+    if (!hasDiagnostics && !hasCleanedSkills) return null;
+    const cleanedItems = describeCleanedStaleSkills(cleanedStaleSkills);
+    const cleanedTitle = intl.formatMessage(
+      { id: "settings.skills.staleCleanup.title" },
+      { count: String(cleanedStaleSkills.length) },
+    );
+    const dismissLabel = intl.formatMessage({ id: "settings.skills.staleCleanup.dismiss" });
+    const summary = [
+      hasDiagnostics ? diagnosticsSummary : "",
+      hasCleanedSkills ? cleanedTitle : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const renderDismissButton = () => (
+      <button
+        type="button"
+        data-stale-cleanup-dismiss="true"
+        className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-foreground-subtle hover:bg-hover hover:text-foreground"
+        aria-label={dismissLabel}
+        title={dismissLabel}
+        onClick={() => setCleanedStaleSkills([])}
+      >
+        <X className="size-3.5" aria-hidden="true" />
+      </button>
+    );
+    const renderCleanedChips = (expanded: boolean) => (
+      <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+        {cleanedItems.map((item) => (
+          <span
+            key={item.path}
+            data-stale-skill-chip={item.name}
+            title={item.path}
+            className="inline-flex cursor-help items-center gap-1.5 rounded-md border border-border bg-card px-2 py-0.5 font-mono text-ui-sm text-foreground"
+          >
+            <span>{item.name}</span>
+            <span className="text-foreground-subtlest">
+              {expanded ? item.shortPath : item.sourceDir}
+            </span>
+          </span>
+        ))}
+      </span>
+    );
     return (
       <div
-        role="status"
-        data-stale-cleanup-banner="true"
-        className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-ui-base text-foreground"
+        role={hasCleanedSkills ? "status" : undefined}
+        data-stale-cleanup-banner={hasCleanedSkills ? "true" : undefined}
+        data-skill-diagnostics-notice={hasDiagnostics ? "true" : undefined}
+        className={[
+          "overflow-hidden rounded-lg border text-ui-base text-foreground",
+          hasDiagnostics ? "border-amber-500/40 bg-amber-500/10" : "border-border bg-surface",
+        ].join(" ")}
       >
-        <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-500" aria-hidden="true" />
-        <div className="min-w-0 flex-1 space-y-0.5">
-          <div className="font-medium">
-            {intl.formatMessage(
-              { id: "settings.skills.staleCleanup.title" },
-              { count: String(cleanedStaleSkills.length) },
+        <div className="flex items-center">
+          <button
+            type="button"
+            data-skill-notice-toggle="true"
+            className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+            onClick={() => setNoticeOpen((prev) => !prev)}
+            aria-expanded={noticeOpen}
+            aria-label={
+              hasCleanedSkills
+                ? undefined
+                : noticeOpen
+                  ? intl.formatMessage({
+                      id: "settings.skills.diagnostics.collapse",
+                    })
+                  : intl.formatMessage({
+                      id: "settings.skills.diagnostics.expand",
+                    })
+            }
+          >
+            {noticeOpen ? (
+              <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
             )}
-          </div>
-          <div className="break-words text-ui-sm text-foreground-subtle">
-            {intl.formatMessage(
-              { id: "settings.skills.staleCleanup.description" },
-              { items },
+            {hasDiagnostics ? (
+              <AlertTriangle className="size-3.5 shrink-0 text-amber-500" aria-hidden="true" />
+            ) : (
+              <Info className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
             )}
-          </div>
+            <span
+              className={
+                hasCleanedSkills ? "shrink-0 font-medium" : "flex-1 truncate font-medium"
+              }
+            >
+              {summary}
+            </span>
+            {hasCleanedSkills && !noticeOpen ? renderCleanedChips(false) : null}
+          </button>
+          {hasCleanedSkills && !hasDiagnostics && !noticeOpen ? (
+            <div className="pr-1.5">{renderDismissButton()}</div>
+          ) : null}
         </div>
-        <button
-          type="button"
-          className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-foreground-subtle hover:bg-hover hover:text-foreground"
-          aria-label={intl.formatMessage({ id: "settings.skills.staleCleanup.dismiss" })}
-          title={intl.formatMessage({ id: "settings.skills.staleCleanup.dismiss" })}
-          onClick={() => setCleanedStaleSkills([])}
-        >
-          <X className="size-3.5" aria-hidden="true" />
-        </button>
+        {noticeOpen ? (
+          <div
+            className={[
+              "space-y-2 border-t px-3 py-2",
+              hasDiagnostics ? "border-amber-500/30" : "border-border",
+            ].join(" ")}
+          >
+            {hasCleanedSkills ? (
+              <div data-stale-cleanup-detail="true" className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium">{cleanedTitle}</span>
+                  {renderDismissButton()}
+                </div>
+                {renderCleanedChips(true)}
+              </div>
+            ) : null}
+            {hasDiagnostics ? (
+              <div data-skill-diagnostics-detail="true" className="space-y-1">
+                {hasCleanedSkills ? (
+                  <div className="border-t border-amber-500/30 pt-2 text-ui-sm font-medium">
+                    {intl.formatMessage({ id: "settings.skills.diagnostics.detailTitle" })}
+                  </div>
+                ) : null}
+                <ul className="space-y-1">
+                  {diagnostics.map((diagnostic, index) => (
+                    <li
+                      key={`${diagnostic.code}-${diagnostic.path ?? "no-path"}-${index}`}
+                      className="min-w-0"
+                    >
+                      <div className="flex flex-wrap items-baseline gap-x-2">
+                        <span
+                          className={
+                            diagnostic.severity === "error"
+                              ? "shrink-0 text-ui-xs font-semibold uppercase tracking-wide text-destructive"
+                              : "shrink-0 text-ui-xs font-semibold uppercase tracking-wide text-amber-500"
+                          }
+                        >
+                          {diagnostic.severity}
+                        </span>
+                        <span className="font-medium text-foreground">
+                          {renderDiagnosticCodeLabel(diagnostic.code)}
+                        </span>
+                        {diagnostic.skillName ? (
+                          <span className="text-foreground-subtle">· {diagnostic.skillName}</span>
+                        ) : null}
+                      </div>
+                      <div className="mt-0.5 break-words text-foreground-subtle">
+                        {diagnostic.message}
+                      </div>
+                      {diagnostic.path ? (
+                        <div className="mt-0.5 break-all font-mono text-ui-xs text-foreground-subtle">
+                          {diagnostic.path}
+                        </div>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     );
   };
@@ -1125,69 +1243,7 @@ export function SkillsSection({
         </div>
       ) : null}
 
-      {targetServiceResolution.rpcReady && diagnostics.length > 0 ? (
-        <div className="overflow-hidden rounded-lg border border-amber-500/40 bg-amber-500/10 text-ui-base text-foreground">
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 px-3 py-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
-            onClick={() => setDiagnosticsOpen((prev) => !prev)}
-            aria-expanded={diagnosticsOpen}
-            aria-label={
-              diagnosticsOpen
-                ? intl.formatMessage({
-                    id: "settings.skills.diagnostics.collapse",
-                  })
-                : intl.formatMessage({
-                    id: "settings.skills.diagnostics.expand",
-                  })
-            }
-          >
-            {diagnosticsOpen ? (
-              <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
-            ) : (
-              <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
-            )}
-            <AlertTriangle className="size-3.5 shrink-0 text-amber-500" aria-hidden="true" />
-            <span className="flex-1 truncate font-medium">{diagnosticsSummary}</span>
-          </button>
-          {diagnosticsOpen ? (
-            <ul className="space-y-1 border-t border-amber-500/30 px-3 py-2">
-              {diagnostics.map((diagnostic, index) => (
-                <li
-                  key={`${diagnostic.code}-${diagnostic.path ?? "no-path"}-${index}`}
-                  className="min-w-0"
-                >
-                  <div className="flex flex-wrap items-baseline gap-x-2">
-                    <span
-                      className={
-                        diagnostic.severity === "error"
-                          ? "shrink-0 text-ui-xs font-semibold uppercase tracking-wide text-destructive"
-                          : "shrink-0 text-ui-xs font-semibold uppercase tracking-wide text-amber-500"
-                      }
-                    >
-                      {diagnostic.severity}
-                    </span>
-                    <span className="font-medium text-foreground">
-                      {renderDiagnosticCodeLabel(diagnostic.code)}
-                    </span>
-                    {diagnostic.skillName ? (
-                      <span className="text-foreground-subtle">· {diagnostic.skillName}</span>
-                    ) : null}
-                  </div>
-                  <div className="mt-0.5 break-words text-foreground-subtle">
-                    {diagnostic.message}
-                  </div>
-                  {diagnostic.path ? (
-                    <div className="mt-0.5 break-all font-mono text-ui-xs text-foreground-subtle">
-                      {diagnostic.path}
-                    </div>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
-      ) : null}
+      {renderSkillNotice()}
 
       {targetServiceResolution.rpcReady && !capability?.userScopeAvailable ? (
         <div className="rounded-lg border border-border bg-card px-3 py-2 text-ui-base text-foreground-subtle">
@@ -1213,7 +1269,6 @@ export function SkillsSection({
         />
       ) : (
         <div className="space-y-6">
-          {renderStaleCleanupBanner()}
           <section className={hideInstalledGroup ? "hidden" : "space-y-4"}>
             <div data-skills-plugin-direct-actions="true">
               <SettingsResourceGroupHeader
@@ -1226,11 +1281,6 @@ export function SkillsSection({
             </div>
             {directInstalledSkillCount > 0 ? (
               <div className="space-y-3">
-                {scopeFilter === "workspace" ? (
-                  <div className="rounded-lg border border-border bg-surface px-3 py-2 text-ui-sm text-foreground-subtle">
-                    {intl.formatMessage({ id: "settings.skills.projectHygieneNote" })}
-                  </div>
-                ) : null}
                 {directoryGroups.projectGroups.map(renderDirectoryGroup)}
                 {directoryGroups.primaryGroups.map(renderDirectoryGroup)}
                 {renderMoreExternalGroups()}
@@ -1255,10 +1305,7 @@ export function SkillsSection({
             ) : null}
           </section>
           {groupedPluginSkills.length > 0 ? (
-            <section className="space-y-3">
-              <div className="border-t border-border pt-4 text-ui-xs text-foreground-subtlest">
-                {intl.formatMessage({ id: "settings.skills.pluginSectionNote" })}
-              </div>
+            <section className="space-y-3 border-t border-border pt-4">
               {groupedPluginSkills.map(renderPluginGroup)}
             </section>
           ) : null}
