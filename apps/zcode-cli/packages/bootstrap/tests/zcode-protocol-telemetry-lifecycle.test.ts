@@ -19,8 +19,6 @@ const telemetryMocks = vi.hoisted(() => ({
   appOptions: [] as Array<{ mcpStartupPolicy?: string }>,
   disposeProcessProviderRegistryRuntime: vi.fn(),
   disposeProviderRegistryRuntime: vi.fn(),
-  prepareModelTelemetryEnv: vi.fn(async (env: Record<string, string | undefined>) => env),
-  shutdownPreparedModelTelemetry: vi.fn(async () => {}),
 }));
 
 vi.mock("@zcode/adapters/plugins", async (importOriginal) => {
@@ -172,12 +170,6 @@ vi.mock("../src/app/create-app.js", async (importOriginal) => {
   };
 });
 
-vi.mock("@zcode/telemetry", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@zcode/telemetry")>()),
-  prepareModelTelemetryEnv: telemetryMocks.prepareModelTelemetryEnv,
-  shutdownPreparedModelTelemetry: telemetryMocks.shutdownPreparedModelTelemetry,
-}));
-
 import { runZCodeProtocolAgent } from "../src/zcode-protocol-entrypoint.js";
 
 describe("ZCode Protocol telemetry lifecycle", () => {
@@ -215,31 +207,19 @@ describe("ZCode Protocol telemetry lifecycle", () => {
   it.each([
     ["缺少注入时", undefined],
     ["保留远程 Host 注入时", "remote_workspace_host"],
-  ] as const)("遥测初始化已禁用，%s不准备 OTLP 导出器", async (_label, injectedSurface) => {
-    await runProtocolAgent(injectedSurface);
-
-    expect(telemetryMocks.prepareModelTelemetryEnv).not.toHaveBeenCalled();
-    expect(telemetryMocks.shutdownPreparedModelTelemetry).toHaveBeenCalledOnce();
+  ] as const)("遥测入口已删除，%s不触发 OTLP 导出器接线", async (_label, injectedSurface) => {
+    await expect(runProtocolAgent(injectedSurface)).resolves.toBeUndefined();
   });
 
-  it("OTLP Owner 关闭失败保持旁路", async () => {
-    telemetryMocks.shutdownPreparedModelTelemetry.mockRejectedValueOnce(
-      new Error("exporter shutdown failed"),
-    );
-
-    await expect(runProtocolAgent(undefined)).resolves.toBeUndefined();
-  });
-
-  it("MCP 关闭失败仍继续关闭 OTLP Owner", async () => {
+  it("MCP 关闭失败仍完成运行时收尾", async () => {
     telemetryMocks.closeMcp.mockRejectedValueOnce(new Error("mcp close failed"));
 
     await expect(runProtocolAgent(undefined)).resolves.toBeUndefined();
 
     expect(telemetryMocks.closeMcp).toHaveBeenCalledOnce();
-    expect(telemetryMocks.shutdownPreparedModelTelemetry).toHaveBeenCalledOnce();
   });
 
-  it("MCP 关闭悬空时有界等待并继续关闭 OTLP Owner", async () => {
+  it("MCP 关闭悬空时有界等待并完成运行时收尾", async () => {
     telemetryMocks.closeMcp.mockImplementationOnce(
       async () => await new Promise<void>(() => undefined),
     );
@@ -247,7 +227,6 @@ describe("ZCode Protocol telemetry lifecycle", () => {
     await expect(runProtocolAgent(undefined)).resolves.toBeUndefined();
 
     expect(telemetryMocks.closeMcp).toHaveBeenCalledOnce();
-    expect(telemetryMocks.shutdownPreparedModelTelemetry).toHaveBeenCalledOnce();
   }, 5_000);
 
   it("MCP 资源数组从入口发到新通知，旧 memory 内部事实不再发上协议", async () => {

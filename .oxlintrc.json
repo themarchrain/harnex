@@ -123,6 +123,8 @@
       "files": [
         // 插件市场沿用上游存量大文件，只补充目录字段投影；不为行数机械拆分安装流程。
         "**/apps/zcode-cli/packages/adapters/src/plugins/marketplace.ts",
+        // 插件启用判定改为共用 resolvePluginEnabled 后超出 800 行；不为行数拆分插件发现流程。
+        "**/apps/zcode-cli/packages/adapters/src/plugins/index.ts",
         // MCP 连接入口沿用上游存量实现；连接屏障修复与异步启动只补充快照与逐服务等待，
         // 不为行数重排整个 adapter。
         "**/apps/zcode-cli/packages/adapters/src/mcp/index.ts",

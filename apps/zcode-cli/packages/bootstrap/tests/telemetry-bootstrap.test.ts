@@ -27,10 +27,7 @@ describe("prepareZCodeTelemetryEnv", () => {
         KEEP_ME: "kept",
       };
 
-      const prepared = await prepareZCodeTelemetryEnv(env, {
-        cliVersion: "0.0.0-test",
-        runtimeSurface: "standalone_cli",
-      });
+      const prepared = prepareZCodeTelemetryEnv(env);
 
       expect(prepared.OTEL_EXPORTER_OTLP_HEADERS).toBeUndefined();
       expect(prepared.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT).toBeUndefined();

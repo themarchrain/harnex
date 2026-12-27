@@ -13,10 +13,7 @@ import {
   initArmsBrowserRumOnce,
   scheduleArmsBrowserRumInit,
 } from "../src/shared/armsBrowserInit.js";
-import {
-  prepareZCodeTelemetryEnv,
-  shutdownZCodeTelemetry,
-} from "../../../apps/zcode-cli/packages/bootstrap/src/telemetry-bootstrap.js";
+import { prepareZCodeTelemetryEnv } from "../../../apps/zcode-cli/packages/bootstrap/src/telemetry-bootstrap.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -122,7 +119,6 @@ describe("telemetry network paths", () => {
       KEEP_ME: "1",
       ZCODE_TELEMETRY_DEVICE_MID: "device-test",
     });
-    await expect(shutdownZCodeTelemetry()).resolves.toBeUndefined();
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
