@@ -5,7 +5,6 @@ import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { BUILTIN_MODEL_PROVIDER_IDS } from "@zcode/shared";
 import { createMarketingTouchFixture } from "./marketing-touch-fixture.js";
-import { rewardsWebsiteFixture } from "./rewards-website-fixture.js";
 
 export type CodingPlanUpgradeMockScenario =
   | "manual-claim-experience"
@@ -168,7 +167,7 @@ export async function startCodingPlanUpgradeMockServer(
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
         });
-        response.end(rewardsWebsiteFixture);
+        response.end("<!doctype html><html><body>Rewards mock</body></html>");
         return;
       }
       if (await marketing?.handle(request, response)) return;

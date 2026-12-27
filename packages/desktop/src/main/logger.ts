@@ -1,5 +1,5 @@
 import { mkdirSync, appendFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { formatTimestamp } from "@zcode/shared";
 import { cleanupExpiredLogFiles, LOG_RETENTION_DAYS } from "./logRetention.js";
 import { getAppConfigDir, maybeThrowInjectedFsFault } from "@zcode/services/node";
@@ -136,11 +136,3 @@ export const logger = {
  * Web remote control relay message trace 专用日志。
  * 仅用于高频链路排障，独立落盘避免淹没主日志文件。
  */
-export const webRemoteControlRelayLogger = {
-  info: (...args: unknown[]) =>
-    writeDedicated("web-remote-control-relay", "info", "web-remote-control-relay", ...args),
-  warn: (...args: unknown[]) =>
-    writeDedicated("web-remote-control-relay", "warn", "web-remote-control-relay", ...args),
-  error: (...args: unknown[]) =>
-    writeDedicated("web-remote-control-relay", "error", "web-remote-control-relay", ...args),
-};

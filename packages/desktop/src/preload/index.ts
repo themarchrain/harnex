@@ -66,7 +66,6 @@ import type {
   EmbeddedBrowserSitePermissionsSnapshot,
   Locale,
   OAuthStateRegistration,
-  WebRemoteControlAuthStateChange,
   OpenInEditorOptions,
   FileApplicationTarget,
   RemoteTarget,
@@ -89,13 +88,6 @@ import type {
   CaptureBrowserGuestPageRequest,
   CaptureBrowserGuestPageResult,
   SSHConfigAliasOption,
-  WebRemoteControlContext,
-  WebRemoteControlReconnectWorkspaceRequest,
-  WebRemoteControlReconnectWorkspaceResult,
-  WebRemoteControlRendererActionRequest,
-  WebRemoteControlRendererActionResult,
-  WebRemoteControlStatus,
-  WebRemoteControlWorkspaceTarget,
   RemoteConnectionRuntimeLog,
   WindowControlsOverlayMetrics,
   WindowControlsOverlayReadyPayload,
@@ -310,19 +302,6 @@ contextBridge.exposeInMainWorld("zcode", {
   }): Promise<BindRemoteWorkspaceSessionContextIpcResult> =>
     // 原样返回结构化结果：在 preload 抛出的 Error 跨 contextBridge 会丢失 code，由 renderer 还原。
     ipcRenderer.invoke(PlatformChannels.BindRemoteWorkspaceSessionContext, context),
-  startWebRemoteControl: (context: WebRemoteControlContext) =>
-    ipcRenderer.invoke(PlatformChannels.StartWebRemoteControl, context),
-  stopWebRemoteControl: (): Promise<void> =>
-    ipcRenderer.invoke(PlatformChannels.StopWebRemoteControl),
-  getWebRemoteControlStatus: () => ipcRenderer.invoke(PlatformChannels.GetWebRemoteControlStatus),
-  onWebRemoteControlStatusChanged: (
-    callback: (status: WebRemoteControlStatus) => void,
-  ): (() => void) => {
-    const handler = (_event: unknown, payload: WebRemoteControlStatus) => callback(payload);
-    ipcRenderer.on(PlatformChannels.WebRemoteControlStatusChanged, handler);
-    return () =>
-      ipcRenderer.removeListener(PlatformChannels.WebRemoteControlStatusChanged, handler);
-  },
   disposeRemoteSession: (sessionId: string): Promise<void> =>
     ipcRenderer.invoke(PlatformChannels.DisposeRemoteSession, sessionId),
   isDockerAvailable: (): Promise<boolean> => ipcRenderer.invoke(PlatformChannels.IsDockerAvailable),
@@ -411,52 +390,6 @@ contextBridge.exposeInMainWorld("zcode", {
   /** 同步当前窗口所有 tab 的 workspace 路径到 main 进程 */
   syncWindowTabs: (paths: string[]) => ipcRenderer.send(PlatformChannels.SyncWindowTabs, paths),
   /** 同步当前窗口里 Web 远程控制允许切换的 workspace */
-  syncWebRemoteControlWorkspaces: (workspaces: WebRemoteControlWorkspaceTarget[]) =>
-    ipcRenderer.send(PlatformChannels.SyncWebRemoteControlWorkspaces, workspaces),
-  onWebRemoteControlReconnectWorkspace: (
-    callback: (
-      request: WebRemoteControlReconnectWorkspaceRequest,
-    ) => Promise<WebRemoteControlReconnectWorkspaceResult>,
-  ) => {
-    const handler = async (event: Electron.IpcRendererEvent, payload: unknown) => {
-      const request = payload as WebRemoteControlReconnectWorkspaceRequest;
-      try {
-        const result = await callback(request);
-        event.sender.send(PlatformChannels.WebRemoteControlReconnectWorkspace, result);
-      } catch (error) {
-        event.sender.send(PlatformChannels.WebRemoteControlReconnectWorkspace, {
-          requestId: request.requestId,
-          workspaceKey: request.workspaceKey,
-          success: false,
-          error: error instanceof Error ? error.message : String(error),
-        } satisfies WebRemoteControlReconnectWorkspaceResult);
-      }
-    };
-    ipcRenderer.on(PlatformChannels.WebRemoteControlReconnectWorkspace, handler);
-    return () =>
-      ipcRenderer.removeListener(PlatformChannels.WebRemoteControlReconnectWorkspace, handler);
-  },
-  onWebRemoteControlRendererAction: (
-    callback: (
-      request: WebRemoteControlRendererActionRequest,
-    ) => Promise<WebRemoteControlRendererActionResult>,
-  ) => {
-    const handler = async (event: Electron.IpcRendererEvent, payload: unknown) => {
-      const request = payload as WebRemoteControlRendererActionRequest;
-      try {
-        event.sender.send(PlatformChannels.WebRemoteControlRendererAction, await callback(request));
-      } catch (error) {
-        event.sender.send(PlatformChannels.WebRemoteControlRendererAction, {
-          requestId: request.requestId,
-          success: false,
-          error: error instanceof Error ? error.message : String(error),
-        } satisfies WebRemoteControlRendererActionResult);
-      }
-    };
-    ipcRenderer.on(PlatformChannels.WebRemoteControlRendererAction, handler);
-    return () =>
-      ipcRenderer.removeListener(PlatformChannels.WebRemoteControlRendererAction, handler);
-  },
   /** 同步当前窗口的未读 task 数到 main 进程 */
   syncWindowUnreadCount: (count: number) =>
     ipcRenderer.send(PlatformChannels.SyncWindowUnreadCount, count),
@@ -682,16 +615,6 @@ contextBridge.exposeInMainWorld("zcode", {
     }
     return () => openAttachmentPathsCallbacks.delete(callback);
   },
-  onOpenFeedbackDialog: (callback: () => void): (() => void) => {
-    const handler = () => callback();
-    ipcRenderer.on(PlatformChannels.OpenFeedbackDialog, handler);
-    return () => ipcRenderer.removeListener(PlatformChannels.OpenFeedbackDialog, handler);
-  },
-  onOpenTicketsPanel: (callback: () => void): (() => void) => {
-    const handler = () => callback();
-    ipcRenderer.on(PlatformChannels.OpenTicketsPanel, handler);
-    return () => ipcRenderer.removeListener(PlatformChannels.OpenTicketsPanel, handler);
-  },
   /** 注册窗口全屏状态变化回调，返回 disposer */
   onWindowFullscreenChanged: (callback: (isFullscreen: boolean) => void): (() => void) => {
     const handler = (_event: unknown, isFullscreen: boolean) => callback(isFullscreen);
@@ -791,8 +714,6 @@ contextBridge.exposeInMainWorld("zcode", {
   /** 从权限浮窗拖拽 Helper.app 到 macOS 权限列表。必须是 send —— invoke 的往返会错过手势。 */
   startCuaHelperPermissionDrag: () =>
     ipcRenderer.send(PlatformChannels.StartCuaHelperPermissionDrag),
-  notifyWebRemoteControlAuthStateChanged: (change: WebRemoteControlAuthStateChange) =>
-    ipcRenderer.send(PlatformChannels.WebRemoteControlAuthStateChanged, change),
   /** 上报 OAuth state 用于 deep link 路由 */
   registerOAuthState: (payload: OAuthStateRegistration) =>
     ipcRenderer.send(PlatformChannels.OAuthRegisterState, payload),

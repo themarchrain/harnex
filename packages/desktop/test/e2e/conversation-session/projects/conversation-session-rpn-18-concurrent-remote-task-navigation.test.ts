@@ -523,22 +523,6 @@ const releaseConnect = (index: number) =>
 const armNavHold = () => browser.electron.execute(() => globalThis.__rpn18ConnectProbe?.armNav());
 const readSessionOrder = () => browser.execute(() => [...(window.__rpn21SessionOrder ?? [])]);
 
-/** 走手机远控的“重连 workspace”请求：桌面 renderer 按同一 reconnect helper 发起项目重连。 */
-async function requestWorkspaceReconnectFromMobile(workspaceKey: string) {
-  await browser.electron.execute(
-    (electron, channel, key) => {
-      for (const win of electron.BrowserWindow.getAllWindows())
-        if (!win.isDestroyed())
-          win.webContents.send(channel, {
-            requestId: `e2e-rpn21-${Date.now()}`,
-            workspaceKey: key,
-          });
-    },
-    PlatformChannels.WebRemoteControlReconnectWorkspace,
-    workspaceKey,
-  );
-}
-
 /** 按 scoped port 统计文件树 readdir 走的是哪条 logical session。 */
 async function countReaddirBySession() {
   await browser.execute((channel) => {
@@ -1164,7 +1148,10 @@ describe(`${CASE_MARKER}: 连接在途时并发打开同设备下的远程任务
       "查看文件没有发起自建连接",
     );
     // 窄窗口：导航自建连接已开始，另一入口才开始同一目录的项目重连。
-    await requestWorkspaceReconnectFromMobile(projectA.identity);
+    const reconnectSourceId = parseRemoteWorkspaceIdentity(projectA.identity)?.sourceServerId;
+    if (!reconnectSourceId) throw new Error(`${CASE_MARKER}: 无法从 identity 解析 Source`);
+    await connectRemoteSourceFromSettings(reconnectSourceId, CASE_MARKER);
+    await clickTestIdByDom(TID_SETTINGS_BACK_BUTTON);
     const reconnect = await waitForConnectCall(
       (entry, index) => index > nav.index && entry.connectTrigger === "reconnect",
       "项目重连没有完成真实连接",

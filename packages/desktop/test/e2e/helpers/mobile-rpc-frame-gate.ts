@@ -1,10 +1,26 @@
-import {
-  parseWebRemoteControlRpcTransportPayload,
-  type WebRemoteControlRpcTransportFramePayload,
-} from "@zcode/shared";
-
 type WireMessage = string | Buffer;
-type Frame = WebRemoteControlRpcTransportFramePayload;
+type Frame = {
+  bridgeSessionId: string;
+  bridgeGeneration: number;
+  recoveryId?: string;
+  messageSeq: number;
+  seq: number;
+  dataBase64: string;
+};
+
+function parseWebRemoteControlRpcTransportPayload(
+  value: unknown,
+): (Frame & { zcode_type: string }) | null {
+  if (!value || typeof value !== "object") return null;
+  const record = value as Record<string, unknown>;
+  return record.zcode_type === "rpc-frame" &&
+    typeof record.bridgeSessionId === "string" &&
+    typeof record.bridgeGeneration === "number" &&
+    typeof record.seq === "number" &&
+    typeof record.dataBase64 === "string"
+    ? (value as Frame & { zcode_type: string })
+    : null;
+}
 export const mobileRpcFrameIdentity = (frame: Frame) =>
   JSON.stringify([frame.bridgeSessionId, frame.bridgeGeneration, frame.recoveryId]);
 

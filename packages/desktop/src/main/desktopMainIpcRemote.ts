@@ -22,10 +22,6 @@ import {
   parseOAuthStateRegistration,
   registerOAuthState,
 } from "./desktopOAuthDeepLink.js";
-import {
-  registerWebRemoteControlIpcHandlers,
-  type WebRemoteControlIpcManager,
-} from "./desktopWebRemoteControlIpc.js";
 import { openFileUrlInDefaultApp, openPathInDefaultApp } from "./desktopMainIpcHelpers.js";
 import type { ConfirmExecutableFileOpen } from "@desktop/main/file-open-apps/index.js";
 
@@ -188,7 +184,6 @@ export function registerRemoteIpcHandlers(options: {
     onRendererReady(payload: { hasPendingOAuthCallback: boolean; rendererId: number }): void;
     onOAuthCallbackHandled(payload: { rendererId: number }): void;
   };
-  webRemoteControlManager: WebRemoteControlIpcManager;
   createRemoteWorkspaceSession: (
     win: BrowserWindow,
     target: RemoteTarget,
@@ -246,10 +241,6 @@ export function registerRemoteIpcHandlers(options: {
       attachmentId,
     });
   });
-  registerWebRemoteControlIpcHandlers({
-    webRemoteControlManager: options.webRemoteControlManager,
-  });
-
   ipcMain.on(PlatformChannels.OAuthRegisterState, (event, payload: unknown) => {
     const registration = parseOAuthStateRegistration(payload);
     if (!registration) {

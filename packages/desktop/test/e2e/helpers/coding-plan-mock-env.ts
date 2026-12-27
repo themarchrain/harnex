@@ -25,7 +25,6 @@ const CODING_PLAN_TEAM_SPEC_MARKERS = [
   "conversation-session-ssh-disconnect-experience.test.ts",
   "conversation-session-ssh-remote-cold-reconnect.test.ts",
   "conversation-session-r3-mixed-entries.test.ts",
-  "conversation-session-r3-mobile.test.ts",
   // 远端 Composer 切回已生效套餐：本机与容器（经 SSH 反向隧道）共用同一账号 mock。
   "conversation-session-remote-composer-plan-reselect.test.ts",
   "conversation-session-remote-composer-plan-switch-wait-provisioning.test.ts",

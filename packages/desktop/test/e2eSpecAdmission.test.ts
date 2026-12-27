@@ -84,10 +84,6 @@ async function loadMochaTimeoutConfig(holdMs = 0) {
 describe("desktop E2E environment-gated formal spec admission", () => {
   // 混合文件曾被 SSH 门禁整份排除；分开入口后，本地覆盖不能再依赖远端环境。
   it.each([
-    ...["terminal", "unread"].map((scenario) => {
-      const local = `conversation-session/remote/mobile/conversation-session-web-remote-${scenario}.test.ts`;
-      return [scenario, local, local.replace(".test.ts", "-ssh.test.ts")];
-    }),
     [
       "settings polish",
       "settings/general/settings-ui-polish.test.ts",
@@ -131,7 +127,6 @@ describe("desktop E2E environment-gated formal spec admission", () => {
     expect(readBudget([formal.replace("remote/connection/", "manual-review/pending/")])).toBe(
       20 * 60_000,
     );
-    expect(readBudget([formal, "conversation-session-r3-mobile.test.ts"])).toBe(40 * 60_000);
     // 合并时两侧在同一预算表扩展用例，须同时保留预装工具预算与远端草稿预算。
     expect(
       readBudget([formal, "conversation-session-preinstalled-tools-real-loopback.test.ts"]),
@@ -196,19 +191,12 @@ describe("desktop E2E environment-gated formal spec admission", () => {
         ...resolveEnvironmentGatedFormalSpecExcludes({ env: {}, targeted: false }),
       ],
     });
-    for (const scenario of ["terminal", "unread"]) {
-      const spec = `test/e2e/conversation-session/remote/mobile/conversation-session-web-remote-${scenario}.test.ts`;
-      expect(selected).toContain(spec);
-      const config = { mochaOpts: { timeout: readBudget(patterns) } };
-      applyWorkerBudget(config, [resolve("packages/desktop", spec)]);
-      expect(config.mochaOpts.timeout).toBe(15 * 60_000);
-    }
     const config = { mochaOpts: { timeout: 30 * 60_000 } };
     applyWorkerBudget(config, ["test/e2e/infrastructure/smoke/smoke.test.ts"]);
     expect(config.mochaOpts.timeout).toBe(30 * 60_000);
     const unlimited = { mochaOpts: { timeout: 0 } };
     applyWorkerBudget(unlimited, [
-      "test/e2e/conversation-session/remote/mobile/conversation-session-web-remote-terminal.test.ts",
+      "test/e2e/conversation-session/projects/conversation-session-rpn-18-concurrent-remote-task-navigation.test.ts",
     ]);
     expect(unlimited.mochaOpts.timeout).toBe(0);
   });

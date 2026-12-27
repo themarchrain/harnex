@@ -277,7 +277,6 @@ modules:
       - shared
       - ui
       - conversation-workspace-target
-      - web-remote-control-ui
       - remote-connection-flow
       - data-sync
       - managed-worktree-ui
@@ -570,49 +569,6 @@ modules:
     layers:
       app: .
     owner: conversation
-  # web-remote-relay：由 architecture:adopt 登记
-  - id: web-remote-relay
-    roots:
-      - packages/shared/src/web-remote-relay
-    managed: true
-    requires: []
-    publicEntrypoints:
-      - packages/shared/src/web-remote-relay/index.ts
-      - packages/shared/src/web-remote-relay/contract.ts
-    layers:
-      contract: contract.ts
-      domain: domain
-      adapters: .
-    owner: remote
-    layerOrder:
-      - contract
-      - domain
-      - app
-      - adapters
-      - ui
-  # desktop-web-remote-relay：由 architecture:adopt 登记
-  - id: desktop-web-remote-relay
-    roots:
-      - packages/desktop/src/main/web-remote-relay
-    managed: true
-    requires:
-      - client
-      - desktop
-      - shared
-      - web-remote-relay
-    publicEntrypoints:
-      - packages/desktop/src/main/web-remote-relay/index.ts
-      - packages/desktop/src/main/web-remote-relay/contract.ts
-    layers:
-      contract: contract.ts
-      adapters: .
-    owner: remote
-    layerOrder:
-      - contract
-      - domain
-      - app
-      - adapters
-      - ui
   # mobile-ui：由 architecture:adopt 登记
   - id: mobile-ui
     roots:
@@ -636,65 +592,6 @@ modules:
       - app
       - adapters
       - ui
-  # web-remote-control-ui：由 architecture:adopt 登记
-  - id: web-remote-control-ui
-    roots:
-      - packages/ui/src/web-remote-control
-    managed: true
-    requires:
-      - mobile-ui
-      - services
-      - shared
-      - ui
-    publicEntrypoints:
-      - packages/ui/src/web-remote-control/index.ts
-      - packages/ui/src/web-remote-control/contract.ts
-      - packages/ui/src/web-remote-control/WebRemoteControlDeviceHeader.tsx
-      - packages/ui/src/web-remote-control/app/useWebRemoteControlAuthSync.ts
-    layers:
-      contract: contract.ts
-      domain: domain
-      app: app
-      ui: .
-    owner: remote
-    layerOrder:
-      - contract
-      - domain
-      - app
-      - adapters
-      - ui
-  # web-remote-control：由 architecture:adopt 登记
-  - id: web-remote-control
-    roots:
-      - packages/web/src/web-remote-control
-    managed: true
-    requires:
-      - client
-      - mobile-ui
-      - shared
-      - ui
-      - web
-      - web-auth
-      - web-remote-relay
-    publicEntrypoints:
-      - packages/web/src/web-remote-control/index.ts
-      - packages/web/src/web-remote-control/contract.ts
-      - packages/web/src/web-remote-control/views.ts
-      - packages/web/src/web-remote-control/adapters/webRemoteControlThemeSeed.ts
-    layers:
-      contract: contracts
-      domain: domain
-      app: app
-      adapters: adapters
-      ui: ui
-    owner: remote
-    layerOrder:
-      - contract
-      - domain
-      - app
-      - adapters
-      - ui
-
   # 保留既有源码位置；精确登记源文件，不扩大到整个 CLI 或 handlers 目录。
   - id: cli-arguments
     roots:
@@ -1171,22 +1068,6 @@ modules:
       - packages/desktop/src/main/embedded-browser-permission-contract/contract.ts
     layers:
       adapters: .
-    owner: desktop
-  # marketing-touch-controller：由 architecture:adopt 登记
-  - id: marketing-touch-controller
-    roots:
-      - packages/ui/src/marketing-touch-contract
-      - packages/ui/src/components/marketing-touch/marketingTouchController.ts
-    managed: true
-    requires:
-      - services
-      - shared
-      - ui
-    publicEntrypoints:
-      - packages/ui/src/components/marketing-touch/marketingTouchController.ts
-      - packages/ui/src/marketing-touch-contract/contract.ts
-    layers:
-      app: .
     owner: desktop
   # data-sync-service：数据同步分类服务形状与本机设备同步状态（docs/remote/data-sync.md）
   - id: data-sync-service
@@ -1762,21 +1643,6 @@ modules:
       ui: .
     owner: conversation
 
-  - id: web-auth
-    roots:
-      - packages/web/src/auth
-    managed: true
-    requires:
-      - mobile-ui
-      - shared
-      - ui
-    publicEntrypoints:
-      - packages/web/src/auth/index.ts
-      - packages/web/src/auth/contract.ts
-    layers:
-      app: .
-    owner: identity
-
   - id: credential-security
     roots:
       - packages/shared/src/credential-security
@@ -2020,6 +1886,12 @@ global:
   acceptedUpstreamSnapshot: scripts/architecture/upstream-snapshot.json
 
 exceptions:
+  - id: harnex-official-entry-removal
+    rule: unmanaged-new-file
+    paths:
+      - packages/ui/src/settings/automationStatusFilter.ts
+      - packages/ui/src/sidebar-activity/SidebarBottomActivity.tsx
+    reason: 移除官方闲时任务与手机远控入口时需同步修改上游快照收录的既有筛选与侧栏底部文件；仅做死入口删减，不改变模块归属。
   - id: appearance-theme-typography-ui-files
     rule: unmanaged-new-file
     paths:
@@ -2520,16 +2392,11 @@ exceptions:
   - id: ui-more-locales-existing-edit
     rule: unmanaged-new-file
     paths:
-      - packages/services/src/marketing-touch/marketingTouch.ts
-      - packages/services/src/marketing-touch/marketingTouchService.ts
-      - packages/shared/src/marketingTouch.ts
       - packages/ui/src/app-shell/WorkflowRunHoleParts.tsx
       - packages/ui/src/app-shell/WorkflowRunProvenance.tsx
-      - packages/ui/src/components/marketing-touch/MarketingDialogs.tsx
-      - packages/ui/src/components/marketing-touch/MarketingTouchProvider.tsx
       - packages/ui/src/components/workflow-timeline/WorkflowSettingsChangeRow.tsx
       - packages/ui/src/components/workflow-timeline/WorkflowTimelineFills.tsx
-    reason: 已准入的存量文件只把中英二选一的 locale 类型放宽为全部界面语言（X-Client-Language 带真实界面语言，投放内容仍按中英渲染），时间格式化传入界面语言；owner、签名形态与模块边界不变，接管 marketing-touch/workflow-timeline 目录不在本次范围内。
+    reason: 已准入的存量文件只把中英二选一的 locale 类型放宽为全部界面语言（X-Client-Language 带真实界面语言），时间格式化传入界面语言；owner、签名形态与模块边界不变，接管 workflow-timeline 目录不在本次范围内。
   - id: dwf-held-elsewhere-and-leftovers-existing-edit
     rule: unmanaged-new-file
     paths:

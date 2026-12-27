@@ -22,7 +22,6 @@ import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 import {
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -32,7 +31,6 @@ import {
 } from "react";
 import { Hand } from "lucide-react";
 import {
-  BUILTIN_MODEL_PROVIDER_IDS,
   buildCustomSupplierKey,
   isRemoteWorkspaceIdentity,
   ZCODE_AGENT_PROVIDER,
@@ -147,11 +145,6 @@ import {
   composerScopeKey,
 } from "@/v4/composer/composerDraftStore.js";
 import { resolveProviderLabel } from "@/lib/registryProviderView.js";
-import {
-  publishFeedbackSessionModel,
-  resolveSessionConfigModelId,
-  toFeedbackModelRef,
-} from "@/feedback/feedbackSubmitModelContext.js";
 import { resolveEntitledAccountProviderAccess } from "@/lib/accountProviderAccess.js";
 import { getProviderSettingsSnapshot } from "@/lib/providerSettingsSnapshot.js";
 import {
@@ -209,7 +202,6 @@ import { SessionSubscriptionErrorPanel } from "@/v4/SessionSubscriptionErrorPane
 import { ConversationTimeline } from "@/v4/ConversationTimeline.js";
 import type { ConversationLatestTurnSummary } from "@/v4/conversationTimelineLiveTail.js";
 import { ConversationBottomDockTransition } from "@/v4/ConversationBottomDockTransition.js";
-import { buildConversationTurnRenderUnits } from "@/v4/conversationTurnRenderUnits.js";
 import { SessionPluginReferenceIconBoundary } from "@/v4/SessionPluginReferenceIconProvider.js";
 import type { ConversationStatusPanelWorkflowRunTarget } from "@/v4/conversationStatusPanelModel.js";
 import {
@@ -286,7 +278,6 @@ import {
   type ChatErrorBannerModelConfigTarget,
 } from "@/ChatErrorBanner.js";
 import { isProviderNotReadyError } from "@/lib/chatPrepareError.js";
-import { useOptionalCodingPlanUpgradeDialog } from "@/settings/CodingPlanUpgradeDialogProvider.js";
 import { setPendingSettingsSectionIntent } from "@/lib/settingsNavigation.js";
 import { useOptionalTabStore } from "@/store/TabStoreProvider.js";
 import { useIsMobileTextInputViewport } from "@/lib/mobileTextInput.js";
@@ -370,7 +361,6 @@ export interface SessionPaneProps {
    * 子智能体、划词副屏等侧栏观察视图不传：它们的模型只在反馈指明了该会话时才被读取，
    * 否则从帮助菜单提交的反馈会带上子会话的模型而不是用户所在主会话的。
    */
-  feedbackModelSource?: boolean;
   /** 关闭本窗格（仅非 primary pane 下发；关 pane ≠ 停 session）。 */
   onClosePane?: () => void;
   /** 跨 workspace pane 的归属徽标（pane workspace ≠ shell 当前 workspace 时下发）。 */
@@ -607,7 +597,6 @@ export function SessionPane({
   onSelectionSideChatUnavailable,
   focused = true,
   allowEscapeStopOutsidePane = false,
-  feedbackModelSource = false,
   onClosePane,
   workspaceBadge,
   draftComposerHeader,
@@ -1568,64 +1557,6 @@ export function SessionPane({
   const modelSelectionDisplayView =
     modelSelectionView ??
     (modelSelectionRead.state.status === "loading" ? modelSelectionRead.state.catalog : null);
-  // 反馈单的「当前模型」来源。Bug 根因见 feedbackSubmitModelContext.ts：模型选择已不在
-  // workspace configOptions 里，只有会话窗格知道会话生效配置（快照 config）和输入框选择。
-  const feedbackModelPaneKey = useId();
-  const feedbackSessionConfig =
-    sessionId !== null && snapshot?.sessionId === sessionId ? snapshot.config : null;
-  const feedbackSessionProviderId = feedbackSessionConfig?.provider ?? "";
-  const feedbackSessionModelId = feedbackSessionConfig
-    ? resolveSessionConfigModelId(feedbackSessionConfig)
-    : "";
-  const feedbackSessionThought = feedbackSessionConfig?.thought ?? "";
-  const feedbackComposerProviderId = draftConfig.modelSelection?.providerId ?? "";
-  const feedbackComposerModelId = draftConfig.modelSelection?.modelId ?? "";
-  const feedbackComposerThought = draftConfig.modelSelection?.options?.reasoningLevel ?? "";
-  const feedbackProviderCatalog = modelSelectionDisplayView ?? null;
-  const feedbackSessionProviderName = resolveProviderLabel(
-    feedbackSessionProviderId,
-    feedbackProviderCatalog,
-  );
-  const feedbackComposerProviderName = resolveProviderLabel(
-    feedbackComposerProviderId,
-    feedbackProviderCatalog,
-  );
-  useEffect(() => {
-    publishFeedbackSessionModel(feedbackModelPaneKey, {
-      sessionId,
-      primary: feedbackModelSource,
-      focused,
-      sessionModel: toFeedbackModelRef({
-        providerId: feedbackSessionProviderId,
-        modelId: feedbackSessionModelId,
-        reasoningLevel: feedbackSessionThought,
-        providerName: feedbackSessionProviderName,
-      }),
-      composerModel: toFeedbackModelRef({
-        providerId: feedbackComposerProviderId,
-        modelId: feedbackComposerModelId,
-        reasoningLevel: feedbackComposerThought,
-        providerName: feedbackComposerProviderName,
-      }),
-    });
-  }, [
-    feedbackComposerModelId,
-    feedbackComposerProviderId,
-    feedbackComposerProviderName,
-    feedbackComposerThought,
-    feedbackModelPaneKey,
-    feedbackModelSource,
-    feedbackSessionModelId,
-    feedbackSessionProviderId,
-    feedbackSessionProviderName,
-    feedbackSessionThought,
-    focused,
-    sessionId,
-  ]);
-  useEffect(
-    () => () => publishFeedbackSessionModel(feedbackModelPaneKey, null),
-    [feedbackModelPaneKey],
-  );
   const draftModelSelectionRevisionRef = useRef<number | null>(null);
   useEffect(() => {
     if (sessionId !== null) {
@@ -1674,7 +1605,6 @@ export function SessionPane({
       }),
     [composerDraft.modelSelection, modelSelectionRead.state, sessionId],
   );
-  const codingPlanUpgradeDialog = useOptionalCodingPlanUpgradeDialog();
   const openSettingsTab = useOptionalTabStore((state) => state.openSettingsTab);
   const billingDiscount = useCodingPlanBillingDiscountFromService(
     baseWorkspaceServices.codingPlanSubscriptionService,
@@ -5281,19 +5211,6 @@ export function SessionPane({
     setPendingSettingsSectionIntent("modelProvider");
     openSettingsTab();
   }, [openSettingsTab]);
-  const handleOpenModelUpgrade = useCallback(() => {
-    if (!codingPlanUpgradeDialog) return;
-    const providerId =
-      sharedSettings?.providerFamilyDomain === "bigmodel"
-        ? BUILTIN_MODEL_PROVIDER_IDS.bigmodelIndividualCodingPlan
-        : BUILTIN_MODEL_PROVIDER_IDS.zaiIndividualCodingPlan;
-    codingPlanUpgradeDialog.openCodingPlanUpgrade({ providerId });
-  }, [codingPlanUpgradeDialog, sharedSettings?.providerFamilyDomain]);
-  const handleOpenQuotaUpgrade = useCallback(() => {
-    const providerId = quotaBanner.upgradeProviderId;
-    if (!providerId || !codingPlanUpgradeDialog) return;
-    codingPlanUpgradeDialog.openCodingPlanUpgrade({ providerId });
-  }, [codingPlanUpgradeDialog, quotaBanner.upgradeProviderId]);
 
   const recoverableCommand = recoverableCommands[0] ?? null;
   const handleDismissPendingRecovery = useCallback(() => {
@@ -5563,7 +5480,6 @@ export function SessionPane({
       onRetryInitialization={handleRetrySubscribe}
       onRetryError={retryConfigReadEnabled ? handleRetryConfigRead : undefined}
       onOpenModelSettings={handleOpenModelSettings}
-      onOpenModelUpgrade={handleOpenModelUpgrade}
       modelConfigTarget={modelConfigTarget}
       onOpenCodeViewer={onOpenCodeViewer}
       onOpenAttachmentPreview={onOpenAttachmentPreview ? handleOpenAttachmentPreview : undefined}
@@ -5595,20 +5511,6 @@ export function SessionPane({
         visible={showQuotaBanner}
         state={quotaBanner.state}
         onShown={quotaBanner.markShown}
-        creditsProviderId={quotaBanner.creditsProviderId}
-        creditsScope={quotaBanner.creditsScope}
-        creditsRolloutEnabled={quotaBanner.creditsRolloutEnabled}
-        canOpenCreditsPurchase={quotaBanner.canOpenCreditsPurchase}
-        creditsPurchaseEligibility={quotaBanner.creditsPurchaseEligibility}
-        onCreditsRefresh={quotaBanner.refreshCredits}
-        billingDiscountActive={billingDiscount.active}
-        billingDiscountConfig={billingDiscount.config}
-        upgradeActionLabelId={quotaBanner.upgradeActionLabelId}
-        onUpgrade={
-          quotaBanner.upgradeProviderId && codingPlanUpgradeDialog
-            ? handleOpenQuotaUpgrade
-            : undefined
-        }
         onDismiss={quotaBanner.dismiss}
       />
       {runtimeExitBanner}
@@ -5795,8 +5697,6 @@ export function SessionPane({
                     ? formatConversationSubscriptionError(intl, state.lastError)
                     : intl.formatMessage({ id: "chat.error.connectionLost" })
                 }
-                sessionId={sessionId}
-                workspacePath={workspacePath}
                 onReconnect={handleRetrySubscribe}
                 reconnectLabel={
                   state.lifecycle?.state === "faulted"

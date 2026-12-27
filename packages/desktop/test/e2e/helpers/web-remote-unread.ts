@@ -1,8 +1,20 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { BrowserContext, Page } from "playwright-core";
-import { parseWebRemoteControlAppPayload, type WebRemoteControlStatus } from "@zcode/shared";
-import { parseWebRemoteControlRelayV2IncomingMessage } from "@zcode/shared/web-remote-relay";
+import { parseWebRemoteControlRelayV2IncomingMessage } from "#e2e/helpers/relay-v2-contract";
+
+type WebRemoteControlStatus = {
+  mobileConnected?: boolean;
+  mobileTaskView?: { taskId: string; workspacePath: string; workspaceIdentity?: string } | null;
+};
+
+function parseWebRemoteControlAppPayload(value: unknown): {
+  zcode_type?: string;
+  epoch?: string;
+  result?: { mobileTaskViewEpoch?: string };
+} | null {
+  return value && typeof value === "object" ? (value as { zcode_type?: string }) : null;
+}
 
 /** 只延迟真实回包和丢弃重申；不改 epoch、Reporter 或 Main 查看事实。 */
 export async function replayStaleBootstrapAfterReconnect(context: BrowserContext) {
@@ -29,14 +41,14 @@ export async function replayStaleBootstrapAfterReconnect(context: BrowserContext
       if (payload?.zcode_type === "bootstrap-response") {
         if (!held) {
           held = message;
-          oldEpoch = payload.result.mobileTaskViewEpoch;
+          oldEpoch = payload.result?.mobileTaskViewEpoch;
           // 旧请求仍在 Web 等待时真实断连；新连接必须从自身 bootstrap 恢复查看资格。
           await server.close();
           await route.close();
           return;
         }
         evidence.epochChanged = Boolean(
-          payload.result.mobileTaskViewEpoch && payload.result.mobileTaskViewEpoch !== oldEpoch,
+          payload.result?.mobileTaskViewEpoch && payload.result?.mobileTaskViewEpoch !== oldEpoch,
         );
       }
       route.send(message);
