@@ -20,7 +20,6 @@ import { useServices } from "@/hooks/useServices.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { invalidateDeferredDraftSessionForSkillChange } from "@/lib/zcodeDraftSkillInvalidation.js";
 import { logger } from "@/logger.js";
-import { startUserAction } from "@/lib/userActionTelemetry.js";
 import { SettingsGroupCard, SettingsRow } from "@/settings/SettingsPageParts.js";
 import { FileTreeHtmlOpenSetting } from "@/settings/FileTreeHtmlOpenSetting.js";
 import { DefaultBrowserSettings } from "@/settings/ChromeExtensionBridgeSetting.js";
@@ -139,11 +138,6 @@ export function BrowserSettingsSection({
 
   const handleBrowserEnabledChange = useCallback(
     async (enabled: boolean) => {
-      const trace = startUserAction({
-        featureId: "settings.browser",
-        action: "toggle_browser_use",
-        trigger: "switch",
-      });
       try {
         await setPluginEnabled(OFFICIAL_BROWSER_USE_PLUGIN_ID, enabled, pluginManagementService);
         const refreshedPlugin = usePluginManagementStore
@@ -159,12 +153,7 @@ export function BrowserSettingsSection({
             }),
           );
         }
-        trace.complete({
-          resultSource: "platform_result",
-          stateAfter: enabled ? "enabled" : "disabled",
-        });
       } catch (error) {
-        trace.fail({ failureStage: "plugin_update" });
         throw error;
       }
     },
@@ -174,20 +163,13 @@ export function BrowserSettingsSection({
   const handleImport = useCallback(async () => {
     if (!platform.importChromeBrowserData) return;
     setPendingOperation("import");
-    const trace = startUserAction({
-      featureId: "settings.browser",
-      action: "import_browser_data",
-      trigger: "button",
-    });
     try {
       const result = await platform.importChromeBrowserData();
-      trace.complete({ resultSource: "platform_result" });
       setLastImportResult(result);
       toast(formatImportSummary(result, intl.formatMessage), {
         durationMs: 5000,
       });
     } catch (error) {
-      trace.fail({ failureStage: "browser_data_import" });
       logger.error("[browser-settings] 导入 Chrome 数据失败", {
         error: error instanceof Error ? error.message : String(error),
       });
@@ -201,15 +183,9 @@ export function BrowserSettingsSection({
     async (mode: "cache" | "all") => {
       if (!platform.clearEmbeddedBrowserData) return;
       setPendingOperation(mode === "cache" ? "clear-cache" : "clear-all");
-      const trace = startUserAction({
-        featureId: "settings.browser",
-        action: mode === "cache" ? "clear_cache" : "clear_all_data",
-        trigger: "button",
-      });
       try {
         const result = await platform.clearEmbeddedBrowserData(mode);
         if (result.success && mode === "all") await clearBrowserRecentVisits();
-        trace.complete({ resultSource: "platform_result" });
         toast(
           intl.formatMessage({
             id: result.success
@@ -220,7 +196,6 @@ export function BrowserSettingsSection({
           }),
         );
       } catch (error) {
-        trace.fail({ failureStage: "browser_data_clear" });
         logger.error("[browser-settings] 清理内置浏览器数据失败", {
           error: error instanceof Error ? error.message : String(error),
           mode,

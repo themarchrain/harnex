@@ -36,9 +36,10 @@ const manualSpec = join(
   "test",
   "e2e",
   "conversation-session",
+  "presentation",
   "manual-review",
   "pending",
-  "conversation-session-agent-step-message-scope.test.ts",
+  "conversation-session-selection-streaming.test.ts",
 );
 
 function createOptions(existingPaths: string[]) {
@@ -136,7 +137,7 @@ describe("Upstream replay fixture resolution", () => {
   });
 
   it("replays a manual-review worker when its deterministic case-local fixture exists", () => {
-    const caseFixture = join(caseFixtureDir, "conversation-session-agent-step-message-scope.json");
+    const caseFixture = join(caseFixtureDir, "conversation-session-selection-streaming.json");
     expect(
       hasUpstreamCaseLocalReplayFixtureForWorker({
         caseFixtureDir,
@@ -214,7 +215,7 @@ describe("Upstream replay fixture resolution", () => {
   });
 
   it("includes an existing manual-review case-local fixture in replay paths", () => {
-    const caseFixture = join(caseFixtureDir, "conversation-session-agent-step-message-scope.json");
+    const caseFixture = join(caseFixtureDir, "conversation-session-selection-streaming.json");
     const paths = resolveUpstreamReplayFixturePaths({
       ...createOptions([commonFixturePath, caseFixture]),
       mode: "compatible",

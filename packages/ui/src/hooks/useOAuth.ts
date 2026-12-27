@@ -6,13 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { OAuthProviderId, OAuthProviderMeta } from "@zcode/shared";
-import { isBuiltinOAuthProvider, resolveSafeTelemetryHostname } from "@zcode/shared";
-import {
-  markOAuthLoginAttemptStarted,
-  reportAppTelemetryEvent,
-  reportOAuthLoginResult,
-  resolveProviderTelemetryLabel,
-} from "@/lib/appTelemetry.js";
+import { isBuiltinOAuthProvider } from "@zcode/shared";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import type { LoginEntryPurpose } from "@/store/index.js";
 import { useZCodeStore } from "@/store/StoreProvider.js";
@@ -85,7 +79,6 @@ export function useOAuth() {
   const startLogin = useCallback(
     async (provider: OAuthProviderId, options: { purpose?: LoginEntryPurpose } = {}) => {
       const loginAttempt = ++loginAttemptRef.current;
-      markOAuthLoginAttemptStarted();
       try {
         setStatus("waiting");
         setError(null);
@@ -106,19 +99,6 @@ export function useOAuth() {
         platform.registerOAuthState({ state, provider: startedProvider });
         setOAuthPollingActive(isBuiltinOAuthProvider(startedProvider));
         platform.openExternal(authorizeUrl);
-        void reportAppTelemetryEvent(
-          platform,
-          {
-            elementName: "app_login_ck",
-            eventRegion: "app",
-            eventType: "ck",
-            eventExtraDetail: {
-              // 授权 URL 含 state/凭据参数；埋点只取 hostname，浏览器仍使用上面的完整地址。
-              login_url: resolveSafeTelemetryHostname(authorizeUrl),
-            },
-          },
-          "useOAuth",
-        );
 
         logger.info("[useOAuth] OAuth 流程已启动，等待浏览器回调", {
           provider: startedProvider,
@@ -130,7 +110,6 @@ export function useOAuth() {
           return;
         }
         logger.error("[useOAuth] 启动 OAuth 失败:", err);
-        reportOAuthLoginResult(platform, { result: "failed", reason: "start_failed" }, "useOAuth");
         setOAuthPollingActive(false);
         setStatus("error");
         setAuthorizeUrl(null);
@@ -147,24 +126,13 @@ export function useOAuth() {
     async (provider?: OAuthProviderId) => {
       loginAttemptRef.current += 1;
       setAuthorizeUrl(null);
-      // 用户在等待浏览器授权时点取消；已出结局（成功 / 失败）后再取消不会重复上报。
-      if (status === "waiting") {
-        reportOAuthLoginResult(
-          platform,
-          {
-            result: "cancelled",
-            loginProvider: provider ? resolveProviderTelemetryLabel(provider) : "",
-          },
-          "useOAuth",
-        );
-      }
       await oauthService.cancelPending(provider);
       setOAuthPollingActive(false);
       setStatus("idle");
       setError(null);
       setPendingProvider(null);
     },
-    [oauthService, platform, setOAuthPollingActive, status],
+    [oauthService, setOAuthPollingActive],
   );
 
   const reset = useCallback(() => {

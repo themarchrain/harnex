@@ -44,7 +44,6 @@ import { AutomationScheduledTemplateIcon } from "@/settings/AutomationScheduledT
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useServices } from "@/hooks/useServices.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
-import { usePlatform } from "@/hooks/usePlatform.js";
 import {
   OFF_PEAK_CREATE_TOOLTIP_CLASSNAME,
   formatOffPeakRemainingWait,
@@ -56,10 +55,6 @@ import { useOffPeakEligibility } from "@/hooks/useOffPeakEligibility.js";
 import { useSettings } from "@/hooks/useSettingService.js";
 import { logger } from "@/logger.js";
 import {
-  createIdleTimeCodingPlanFunnelContext,
-  resolveCodingPlanEntryPlanStateFromProviderSettings,
-} from "@/lib/codingPlanFunnelTelemetry.js";
-import {
   useAutomationManagementStore,
   type AutomationRunNowResult,
 } from "@/store/automationManagementStore.js";
@@ -69,11 +64,6 @@ import {
   useOffPeakTaskStore,
   type OffPeakCreateDraft,
 } from "@/store/offPeakTaskStore.js";
-import {
-  createAndReportOffPeakTask,
-  freezeOffPeakCreateTelemetrySnapshot,
-  reportOffPeakCreateResult,
-} from "@/lib/offPeakTelemetry.js";
 import { OffPeakTaskList } from "@/settings/OffPeakTaskList.js";
 import { OffPeakTemplateIcon } from "@/settings/OffPeakTemplateIcon.js";
 import { OffPeakEditView, type OffPeakEditSubmit } from "@/settings/OffPeakEditView.js";
@@ -113,11 +103,6 @@ import {
   type AutomationTabState,
 } from "@/settings/automationStatusFilter.js";
 import { isRemoteAutomationWorkspace } from "@/hooks/useAutomationProjectOptions.js";
-import {
-  reportAutomationActionClick,
-  reportAutomationCreateResult,
-  resolveAutomationSelectionTelemetry,
-} from "@/lib/automationTelemetry.js";
 import {
   materializeOffPeakTemplateDraft,
   materializeScheduledTemplateDraft,
@@ -535,7 +520,6 @@ export function AutomationsSection({
   onOpenSession,
 }: AutomationsSectionProps) {
   const { intl, locale } = useZCodeIntl();
-  const platform = usePlatform();
   const { clientScenesService, offPeakTaskService, zcodeAgentService } = useServices();
   const confirmDialog = useConfirmDialog();
   const { openCodingPlanUpgrade } = useCodingPlanUpgradeDialog();
@@ -854,21 +838,11 @@ export function AutomationsSection({
       sharedSettings?.providerFamilyDomain === "bigmodel"
         ? BUILTIN_MODEL_PROVIDER_IDS.bigmodelIndividualCodingPlan
         : BUILTIN_MODEL_PROVIDER_IDS.zaiIndividualCodingPlan;
-    const eventText = intl.formatMessage({
-      id: "settings.modelProvider.codingPlan.upgrade",
-    });
-    // 埋点缺失原因：Automations 的闲时入口此前绕过了购买漏斗 context，只打开弹窗。
-    // 这里在用户点击时冻结入口套餐状态，后续 OAuth 只刷新鉴权，不重建 funnel。
     openCodingPlanUpgrade({
       providerId,
       initialAudience: "personal",
-      funnelContext: createIdleTimeCodingPlanFunnelContext({
-        providerId,
-        eventText,
-        entryPlanState: resolveCodingPlanEntryPlanStateFromProviderSettings(providerSettingsView),
-      }),
     });
-  }, [intl, openCodingPlanUpgrade, providerSettingsView, sharedSettings?.providerFamilyDomain]);
+  }, [openCodingPlanUpgrade, sharedSettings?.providerFamilyDomain]);
 
   const showCodingPlanRequiredToast = useCallback(() => {
     toast(entryLabel ?? intl.formatMessage({ id: "offPeak.create.codingPlanToast" }), {
@@ -1050,16 +1024,6 @@ export function AutomationsSection({
         },
         zcodeAgentService,
       );
-      void reportAutomationCreateResult(platform, {
-        automationId: created?.automationId,
-        cronExpr: input.cronExpr ?? "",
-        templateId: view.mode === "create" ? view.draft?.templateId : undefined,
-        error: useAutomationManagementStore.getState().error,
-        modelFields: resolveAutomationSelectionTelemetry(
-          input.modelSelection,
-          providerSettingsView,
-        ),
-      });
       if (!created) {
         const createError = useAutomationManagementStore.getState().error;
         toast(
@@ -1077,8 +1041,6 @@ export function AutomationsSection({
       automationCreateLimitReached,
       createAutomation,
       intl,
-      platform,
-      providerSettingsView,
       showAutomationCreateLimitToast,
       updateAutomation,
       view,
@@ -1133,12 +1095,6 @@ export function AutomationsSection({
         automationId: automation.automationId,
         source,
       });
-      void reportAutomationActionClick(platform, {
-        action: "run_now",
-        source,
-        automation,
-        providerSettingsView,
-      });
       const result = await runAutomationNow(automation.automationId, zcodeAgentService);
       logger.debug("[automations] 立即运行交互结束", {
         automationId: automation.automationId,
@@ -1183,15 +1139,7 @@ export function AutomationsSection({
         toast(intl.formatMessage({ id: getAutomationRunNowToastId(result) }));
       }
     },
-    [
-      intl,
-      loadRuns,
-      onOpenSession,
-      platform,
-      providerSettingsView,
-      runAutomationNow,
-      zcodeAgentService,
-    ],
+    [intl, loadRuns, onOpenSession, runAutomationNow, zcodeAgentService],
   );
 
   const handleDelete = useCallback(
@@ -1210,12 +1158,6 @@ export function AutomationsSection({
         showKeyboardHints: false,
       });
       if (!confirmed) return;
-      void reportAutomationActionClick(platform, {
-        action: "delete",
-        source,
-        automation,
-        providerSettingsView,
-      });
       await deleteAutomation(automation.automationId, zcodeAgentService);
       const message = useAutomationManagementStore.getState().error;
       if (message) toast(intl.formatMessage({ id: getAutomationActionErrorToastId("delete") }));
@@ -1226,7 +1168,7 @@ export function AutomationsSection({
           : prev,
       );
     },
-    [confirmDialog, deleteAutomation, intl, platform, providerSettingsView, zcodeAgentService],
+    [confirmDialog, deleteAutomation, intl, zcodeAgentService],
   );
 
   const handleOffPeakOpenSession = useCallback(
@@ -1298,14 +1240,6 @@ export function AutomationsSection({
   const handleOffPeakSubmit = useCallback(
     async (input: OffPeakEditSubmit) => {
       const current = view;
-      const telemetrySnapshot =
-        current.mode === "offpeak-create"
-          ? freezeOffPeakCreateTelemetrySnapshot({
-              source: current.draft?.telemetrySource,
-              model: input.modelSelection.modelId,
-              providerId: input.modelSelection.providerId,
-            })
-          : null;
       if (current.mode !== "offpeak-edit" && offPeakCreateGrey.reason !== null) {
         if (offPeakCreateGrey.reason === "plan") {
           showCodingPlanRequiredToast();
@@ -1313,15 +1247,6 @@ export function AutomationsSection({
           toast(intl.formatMessage({ id: "offPeak.error.unavailable" }));
         } else {
           toast(offPeakCreateGrey.tooltip ?? intl.formatMessage({ id: "offPeak.error.quota" }));
-        }
-        if (telemetrySnapshot) {
-          void reportOffPeakCreateResult(platform, telemetrySnapshot, {
-            ok: false,
-            failureStage: "client_validation",
-            errorCategory: "client_validation",
-            errorCode: "",
-            providerName: "",
-          });
         }
         return false;
       }
@@ -1342,12 +1267,7 @@ export function AutomationsSection({
         return updated;
       }
 
-      const result =
-        telemetrySnapshot !== null
-          ? await createAndReportOffPeakTask(platform, telemetrySnapshot, () =>
-              offPeakCreate(input, offPeakTaskService),
-            )
-          : await offPeakCreate(input, offPeakTaskService);
+      const result = await offPeakCreate(input, offPeakTaskService);
       if (!result.ok) {
         toast(
           intl.formatMessage({
@@ -1363,7 +1283,6 @@ export function AutomationsSection({
       offPeakCreateGrey,
       offPeakTaskService,
       offPeakUpdate,
-      platform,
       showCodingPlanRequiredToast,
       view,
     ],
@@ -1926,19 +1845,10 @@ export function AutomationsSection({
                           setView({
                             mode: "offpeak-create",
                             draft: template.customize
-                              ? {
-                                  telemetrySource: {
-                                    eventRegion: "app.automations",
-                                    templateId: template.id,
-                                  },
-                                }
+                              ? {}
                               : {
                                   title: materializedDraft.title,
                                   prompt: materializedDraft.prompt,
-                                  telemetrySource: {
-                                    eventRegion: "app.automations",
-                                    templateId: template.id,
-                                  },
                                 },
                           });
                         }}

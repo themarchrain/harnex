@@ -136,7 +136,6 @@ export function CodingPlanUpgradeDialog({
       open
       onOpenResult={onOpenResult}
       providerId={providerId}
-      funnelContext={target.funnelContext}
       audience={target.initialAudience}
       teamPlanKey={target.initialTeamPlanKey}
       onPurchaseComplete={handlePurchaseComplete}

@@ -1,4 +1,4 @@
-import { useSetWorkModeWithTelemetry } from "@/lib/workModeSwitch.js";
+import { useSetWorkMode } from "@/lib/workModeSwitch.js";
 import { SidebarNativeTooltip, ControlHintTooltip } from "@/ControlHintTooltip.js";
 /* oxlint-disable eslint(max-lines) -- footer 聚合账户、主题、模式和快捷键菜单。 */
 import type { Locale, UserInfo } from "@zcode/shared";
@@ -142,7 +142,7 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
   const openRewards = useOpenRewards();
   const services = useOptionalServices();
   const workMode = useZCodeStore((state) => state.workMode);
-  const setWorkMode = useSetWorkModeWithTelemetry(platform, "app.profile", {
+  const setWorkMode = useSetWorkMode({
     pluginService: services?.pluginManagementService,
     workspacePath,
     workspaceIdentity,

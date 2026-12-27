@@ -22,10 +22,6 @@ import { useServices } from "@/hooks/useServices.js";
 import { useSettings } from "@/hooks/useSettingService.js";
 import { logger } from "@/logger.js";
 import {
-  createIdleTimeCodingPlanFunnelContext,
-  resolveCodingPlanEntryPlanStateFromProviderSettings,
-} from "@/lib/codingPlanFunnelTelemetry.js";
-import {
   appendLocalCustomizeTemplate,
   materializeOffPeakTemplateDraft,
   resolveOffPeakTemplateText,
@@ -64,12 +60,21 @@ export function OffPeakNewTaskEntry({ onOpenAutomations }: OffPeakNewTaskEntryPr
   // 灰度未命中 / 用户已关闭 → 不渲染（D31 曝光门控 + D28 可关闭）。
   if (grayConfig?.enabled !== true || dismissed) return null;
 
-  const entryPlanState = resolveCodingPlanEntryPlanStateFromProviderSettings(providerSettingsView);
+  const hasCodingPlanProvider =
+    providerSettingsView?.providers.some(
+      (provider) =>
+        provider.effectiveConfig.access?.type === "zhipu-account" &&
+        provider.effectiveConfig.access.entitled === true &&
+        (provider.providerId === BUILTIN_MODEL_PROVIDER_IDS.zaiIndividualCodingPlan ||
+          provider.providerId === BUILTIN_MODEL_PROVIDER_IDS.bigmodelIndividualCodingPlan ||
+          provider.providerId === BUILTIN_MODEL_PROVIDER_IDS.zaiTeamCodingPlan ||
+          provider.providerId === BUILTIN_MODEL_PROVIDER_IDS.bigmodelTeamCodingPlan),
+    ) ?? false;
   const codingPlanUnavailable =
     grayConfig.codingPlanActive === false ||
     (grayConfig.codingPlanActive === undefined &&
       providerSettingsView !== null &&
-      entryPlanState.entryPlanStatus !== "coding_plan");
+      !hasCodingPlanProvider);
 
   const showCodingPlanRequiredToast = () => {
     toast(entryGate.label ?? intl.formatMessage({ id: "offPeak.create.codingPlanToast" }), {
@@ -91,19 +96,9 @@ export function OffPeakNewTaskEntry({ onOpenAutomations }: OffPeakNewTaskEntryPr
                 sharedSettings?.providerFamilyDomain === "bigmodel"
                   ? BUILTIN_MODEL_PROVIDER_IDS.bigmodelIndividualCodingPlan
                   : BUILTIN_MODEL_PROVIDER_IDS.zaiIndividualCodingPlan;
-              const eventText = intl.formatMessage({
-                id: "settings.modelProvider.codingPlan.upgrade",
-              });
-              // 埋点缺失原因：闲时入口此前只传 providerId，购买面板无法建立来源明确的漏斗，
-              // OAuth 前后也没有可延续的归因上下文。点击时冻结一次 context，由全局弹窗跨登录持有。
               codingPlanUpgradeDialog?.openCodingPlanUpgrade({
                 providerId,
                 initialAudience: "personal",
-                funnelContext: createIdleTimeCodingPlanFunnelContext({
-                  providerId,
-                  eventText,
-                  entryPlanState,
-                }),
               });
             },
       dismissible: true,
@@ -126,10 +121,6 @@ export function OffPeakNewTaskEntry({ onOpenAutomations }: OffPeakNewTaskEntryPr
     const materialized = materializeOffPeakTemplateDraft(template, locale);
     const draft: OffPeakCreateDraft = {
       ...(template.customize ? {} : { title: materialized.title, prompt: materialized.prompt }),
-      telemetrySource: {
-        eventRegion: "app.session",
-        templateId: template.id,
-      },
     };
     setPendingCreateDraft(draft);
     onOpenAutomations?.();

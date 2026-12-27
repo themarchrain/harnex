@@ -413,7 +413,6 @@ export function WorkbenchLeafPane({
           readOnly={readOnly}
           readOnlyReason={isShellWorkspace ? shell.readOnlyReason : undefined}
           sessionId={sessionId}
-          openTrigger={isPrimary ? "sidebar" : "split"}
           activeSelectionSideChatSessionId={resolvePaneActiveSelectionSideChatSessionId(
             sessionId,
             shell.activeSessionId ?? shell.sessionId,

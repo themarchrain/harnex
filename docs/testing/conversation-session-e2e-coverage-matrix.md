@@ -1882,7 +1882,6 @@ staging 的 BG45 历史 focused replay artifact 为 `desktop-e2e-20260903-111126
 | `RT`   | `apps/zcode-cli/packages/core/tests/runtime-compact.test.ts`                                                                                                                                                                                                       |
 | `PD`   | `apps/zcode-cli/packages/core/tests/prompt-admission.test.ts`                                                                                                                                                                                                      |
 | `ML`   | `apps/zcode-cli/packages/core/tests/runtime-model-selection.test.ts`                                                                                                                                                                                               |
-| `TM`   | `packages/desktop/test/e2e/conversation-session/presentation/conversation-session-agent-step-message-scope.test.ts`                                                                                                                                                |
 | `VS`   | `packages/desktop/test/e2e/conversation-session/smoke/conversation-session-v4-vertical-slice.test.ts`                                                                                                                                                              |
 | `VQ`   | `packages/desktop/test/e2e/conversation-session/queue/conversation-session-v4-stop-queue.test.ts`                                                                                                                                                                  |
 | `QE`   | `packages/desktop/test/e2e/conversation-session/queue/conversation-session-v4-queue.test.ts`                                                                                                                                                                       |
@@ -2087,9 +2086,9 @@ case 语义见 catalog `OP` 组（`docs/off-peak-task/spec.md` 为产品真源�
 | failing probe                       |    0 |
 | partial                             |   17 |
 | missing accepted case               |   65 |
-| 自动化缩写                          |  127 |
+| 自动化缩写                          |  126 |
 | 被引用自动化缩写                    |   83 |
-| 有测试声明的 spec                   |  127 |
+| 有测试声明的 spec                   |  126 |
 | 含 skip/only 的 spec                |    0 |
 | 关键剪枝规则 K                      |   11 |
 | PV4 核心协议 accepted case          |   24 |

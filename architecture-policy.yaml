@@ -208,27 +208,6 @@ modules:
       - packages/shared/src/feedback-privacy/contract.ts
     layers: {app: "."}
     owner: desktop
-  - id: conversation-telemetry-engine
-    roots: [packages/shared/src/conversation-telemetry, packages/shared/vitest.config.ts]
-    managed: true
-    requires: [shared]
-    publicEntrypoints:
-      - packages/shared/src/conversation-telemetry/index.ts
-      - packages/shared/src/conversation-telemetry/contract.ts
-      - packages/shared/src/conversation-telemetry/messageTelemetry.ts
-      - packages/shared/src/conversation-telemetry/providerTelemetryIdentity.ts
-      - packages/shared/src/conversation-telemetry/remoteTelemetryEvent.ts
-    layers: {app: "."}
-    owner: conversation
-  - id: conversation-telemetry-service
-    roots: [packages/services/src/conversation-telemetry]
-    managed: true
-    requires: [shared, services, rpc, conversation-telemetry-engine]
-    publicEntrypoints:
-      - packages/services/src/conversation-telemetry/remoteConversationTelemetry.ts
-      - packages/services/src/conversation-telemetry/contract.ts
-    layers: {app: "."}
-    owner: conversation
   - id: sqlite-migrations
     roots:
       - packages/shared/src/sqlite-migrations
@@ -1380,30 +1359,6 @@ modules:
       - packages/shared/src/local-ttft/contract.ts
     layers:
       contract: .
-  # local-ttft-renderer：由 architecture:adopt 登记
-  - id: local-ttft-renderer
-    roots:
-      - packages/ui/src/v4/telemetry/local-ttft
-    managed: true
-    requires:
-      - shared
-      - ui
-    publicEntrypoints:
-      - packages/ui/src/v4/telemetry/local-ttft/contract.ts
-    layers:
-      ui: .
-  # local-ttft-desktop：由 architecture:adopt 登记
-  - id: local-ttft-desktop
-    roots:
-      - packages/desktop/src/renderer/src/local-ttft
-    managed: true
-    requires:
-      - shared
-      - ui
-    publicEntrypoints:
-      - packages/desktop/src/renderer/src/local-ttft/contract.ts
-    layers:
-      ui: .
   # local-ttft-cli：由 architecture:adopt 登记
   - id: local-ttft-cli
     roots:
@@ -2136,9 +2091,7 @@ exceptions:
     paths:
       - packages/shared/src/officialPlatformPolicy.ts
       - apps/zcode-cli/packages/adapters/src/model/official-coding-plan-gateway.ts
-      - packages/desktop/src/main/localTtftExporter.ts
-      - packages/desktop/src/main/rendererActionTraceExporter.ts
-    reason: 集中式官方平台出口策略与启动期遥测导出、模型网关短路点需要新增或修改既有未受管文件；只做出口与遥测短路，不接管整个 shared、adapters 或 desktop 模块。
+    reason: 集中式官方平台出口策略与模型网关短路点需要新增或修改既有未受管文件；只做出口短路，不接管整个 shared、adapters 或 desktop 模块。
   - id: harnex-runtime-root-brand-files
     rule: unmanaged-new-file
     paths:
@@ -2159,10 +2112,14 @@ exceptions:
     rule: unmanaged-new-file
     paths: [packages/ui/src/app-shell/WorkflowRunFillFrames.tsx]
     reason: 上游已有的侧板补全框只修一处崩溃——框的 svg 不再按量到的尺寸定盒子，消除它与滚动条互相触发的无限更新（Maximum update depth）；不新增导入、不改模块边界，本次不接管整个 ui 未受管模块。
-  - id: removed-tool-grouping-action-catalog
+  - id: telemetry-removal-existing-upstream-files
     rule: unmanaged-new-file
-    paths: [packages/ui/src/lib/userActionTraceCatalog.ts]
-    reason: 上游已有埋点目录仅删除已移除分组选项的三个事件声明；本次不接管整个 UI lib 目录。
+    paths:
+      - packages/desktop/src/main/databaseStartupRelay.ts
+      - packages/desktop/src/main/resourceManagerWindow.ts
+      - packages/shared/src/sessionCreateTelemetry.ts
+      - packages/shared/src/telemetryRedaction.ts
+    reason: 遥测上报链路切除需要修改这四个上游快照收录的既有文件：启动故障中继只保留本地记录，资源窗口移除遥测上报，共享层仅保留 web-remote 兼容解析所需 schema 与遥测脱敏最小函数；不接管 desktop/shared 未受管模块。
   - id: assistant-block-order-tool-part-order-edit
     rule: unmanaged-new-file
     paths: [apps/zcode-cli/packages/core/src/agent/tool-part-order.ts]
@@ -2538,22 +2495,6 @@ exceptions:
     rule: unmanaged-new-file
     paths: [apps/zcode-cli/packages/core/src/tool/handlers/workflow-skill-gate.ts]
     reason: 已入库的工作流技能门只更新一句注释，跟随 compaction 后读取状态改为只留补回的文件；门的判据、代码与 Core 模块边界不变，接管整个 tool 目录不在本次范围内。
-  - id: conversation-telemetry-existing-state-machine-size
-    rule: max-file-lines
-    paths:
-      - packages/shared/src/conversation-telemetry/conversationTelemetryEngine.ts
-      - packages/shared/src/conversation-telemetry/messageTelemetry.ts
-    reason: Relocate the existing renderer state machine and builders unchanged so desktop and execution share token/step semantics; retain one lifecycle owner instead of splitting state to meet line counts.
-  - id: conversation-telemetry-existing-state-machine-lint
-    rule: disable-count
-    paths:
-      - packages/shared/src/conversation-telemetry/conversationTelemetryEngine.ts
-      - packages/shared/src/conversation-telemetry/messageTelemetry.ts
-    reason: Preserve the two original file-length annotations while relocating the existing implementation.
-  - id: host-service-telemetry-existing-file
-    rule: unmanaged-new-file
-    paths: [packages/desktop/src/host/hostServiceResourceTelemetry.ts]
-    reason: Existing main-branch registration point gains a Host-only event and capability gate; adopting the whole Host runtime is outside this telemetry change.
   - id: browser-device-presets-export-unmanaged-new-files
     rule: unmanaged-new-file
     paths:
@@ -2634,7 +2575,6 @@ exceptions:
   - id: ui-more-locales-existing-edit
     rule: unmanaged-new-file
     paths:
-      - packages/desktop/src/host/hostSessionCreateTelemetry.ts
       - packages/services/src/marketing-touch/marketingTouch.ts
       - packages/services/src/marketing-touch/marketingTouchService.ts
       - packages/shared/src/marketingTouch.ts
@@ -2644,7 +2584,7 @@ exceptions:
       - packages/ui/src/components/marketing-touch/MarketingTouchProvider.tsx
       - packages/ui/src/components/workflow-timeline/WorkflowSettingsChangeRow.tsx
       - packages/ui/src/components/workflow-timeline/WorkflowTimelineFills.tsx
-    reason: 已准入的存量文件只把中英二选一的 locale 类型放宽为全部界面语言（X-Client-Language 带真实界面语言，投放内容仍按中英渲染），会话创建遥测接收 Host 界面语言，时间格式化传入界面语言；owner、签名形态与模块边界不变，接管 marketing-touch/workflow-timeline 目录不在本次范围内。
+    reason: 已准入的存量文件只把中英二选一的 locale 类型放宽为全部界面语言（X-Client-Language 带真实界面语言，投放内容仍按中英渲染），时间格式化传入界面语言；owner、签名形态与模块边界不变，接管 marketing-touch/workflow-timeline 目录不在本次范围内。
   - id: dwf-held-elsewhere-and-leftovers-existing-edit
     rule: unmanaged-new-file
     paths:

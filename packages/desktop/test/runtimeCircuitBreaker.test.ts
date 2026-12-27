@@ -1,6 +1,8 @@
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   assertOfficialPlatformBlocked,
@@ -8,11 +10,7 @@ import {
   shouldBlockOfficialPlatformUrl,
 } from "@zcode/shared";
 import { downloadZCodeBuiltinRelease } from "../../provider-node/src/zcode-builtin-download.js";
-import { createTelemetryCore } from "../../services/src/telemetry/telemetryCore.js";
-import {
-  initArmsBrowserRumOnce,
-  scheduleArmsBrowserRumInit,
-} from "../src/shared/armsBrowserInit.js";
+import { ensureTelemetryDeviceMid } from "../../services/src/telemetry/telemetryCore.js";
 import { prepareZCodeTelemetryEnv } from "../../../apps/zcode-cli/packages/bootstrap/src/telemetry-bootstrap.js";
 
 afterEach(() => {
@@ -51,37 +49,18 @@ describe("official platform egress policy", () => {
 });
 
 describe("telemetry network paths", () => {
-  it("keeps local deviceMid state without sending telemetryCore events", async () => {
+  it("keeps local deviceMid state without network reporting", async () => {
     const homeDir = await mkdtemp(join(tmpdir(), "zcode-telemetry-circuit-"));
     const fetchImpl = vi.fn(() => {
       throw new Error("unexpected telemetry request");
     });
+    vi.stubGlobal("fetch", fetchImpl);
     try {
-      const core = createTelemetryCore({
-        fetchImpl: fetchImpl as unknown as typeof fetch,
+      const deviceMid = await ensureTelemetryDeviceMid({
         homeDir,
-        now: () => Date.parse("2026-12-24T12:00:00Z"),
         randomUUID: () => "11111111-1111-4111-8111-111111111111",
       });
-      const context = {
-        clientLanguage: "zh-CN",
-        clientTimezone: "Asia/Shanghai",
-        screenResolution: "1920x1080",
-        uiMode: "desktop",
-      } as const;
-
-      await core.reportEvent({
-        context,
-        elementName: "send_btn",
-        eventRegion: "app",
-        eventType: "ck",
-        eventExtraDetail: { source: "test" },
-        userId: "user-test",
-      });
-      await core.reportAppLaunch(context);
-      await core.reportAppDailyActive(context);
-      await core.flushPendingReports({ timeoutMs: 100 });
-
+      expect(deviceMid).toBe("11111111-1111-4111-8111-111111111111");
       expect(fetchImpl).not.toHaveBeenCalled();
       const state = JSON.parse(
         await readFile(join(homeDir, ".harnex", "v2", "telemetry-state.json"), "utf8"),
@@ -90,17 +69,6 @@ describe("telemetry network paths", () => {
     } finally {
       await rm(homeDir, { force: true, recursive: true });
     }
-  });
-
-  it("keeps browser RUM initialization a no-op", async () => {
-    const fetchImpl = vi.fn(() => {
-      throw new Error("unexpected RUM request");
-    });
-    vi.stubGlobal("fetch", fetchImpl);
-    expect(initArmsBrowserRumOnce("production")).toBe(false);
-    expect(() => scheduleArmsBrowserRumInit("production", 2)).not.toThrow();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it("strips OTLP telemetry env without starting exporters", async () => {
@@ -161,5 +129,109 @@ describe("official builtin provider download", () => {
     });
     expect(result.kind).toBe("missing");
     expect(request).toHaveBeenCalledTimes(1);
+  });
+});
+
+const repoRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+
+function assertRecursiveFiles(dir: string, predicate: (path: string) => boolean): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...assertRecursiveFiles(path, predicate));
+    } else if (entry.isFile() && predicate(path)) {
+      files.push(path);
+    }
+  }
+  return files;
+}
+
+describe("no telemetry transport dependencies or sources", () => {
+  it("keeps workspace manifests free of telemetry transport dependencies", () => {
+    const manifests = [
+      join(repoRoot, "package.json"),
+      ...readdirSync(join(repoRoot, "packages"))
+        .map((name) => join(repoRoot, "packages", name, "package.json"))
+        .filter((path) => existsSync(path)),
+      join(repoRoot, "apps/zcode-cli/package.json"),
+      ...readdirSync(join(repoRoot, "apps/zcode-cli/packages"))
+        .map((name) => join(repoRoot, "apps/zcode-cli/packages", name, "package.json"))
+        .filter((path) => existsSync(path)),
+    ];
+    expect(manifests.length).toBeGreaterThan(10);
+    const forbidden = (name: string) =>
+      name === "@arms/rum-electron" ||
+      name === "@zcode/telemetry" ||
+      name.startsWith("@opentelemetry/");
+    for (const manifestPath of manifests) {
+      const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<
+        string,
+        Record<string, string> | string
+      >;
+      const seen = new Set<string>();
+      for (const field of [
+        "dependencies",
+        "devDependencies",
+        "optionalDependencies",
+        "peerDependencies",
+      ]) {
+        const deps = manifest[field];
+        if (!deps || typeof deps !== "object") continue;
+        for (const name of Object.keys(deps)) {
+          if (forbidden(name)) seen.add(name);
+        }
+      }
+      expect([...seen], manifestPath).toEqual([]);
+    }
+  });
+
+  it("keeps removed telemetry package and ARMS patch deleted", () => {
+    const patchesDir = join(repoRoot, "patches");
+    const patchNames = readdirSync(patchesDir);
+    expect(patchNames.filter((name) => name.startsWith("@arms__rum-electron"))).toEqual([]);
+    expect(existsSync(join(repoRoot, "apps/zcode-cli/packages/telemetry"))).toBe(false);
+  });
+
+  it("keeps production sources free of telemetry transport imports", () => {
+    const roots = [
+      ...readdirSync(join(repoRoot, "packages")).map((name) => join(repoRoot, "packages", name, "src")),
+      ...readdirSync(join(repoRoot, "apps/zcode-cli/packages")).map((name) =>
+        join(repoRoot, "apps/zcode-cli/packages", name, "src"),
+      ),
+    ].filter((dir) => existsSync(dir) && statSync(dir).isDirectory());
+    const sourceFiles = roots.flatMap((dir) =>
+      assertRecursiveFiles(dir, (path) => /\.(?:[cm]?[jt]sx?)$/u.test(path)),
+    );
+    expect(sourceFiles.length).toBeGreaterThan(100);
+    const forbiddenImport =
+      /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)["'](?:@arms\/rum|@zcode\/telemetry|@opentelemetry\/(?:exporter|sdk)-)/u;
+    const violations = sourceFiles.filter((path) => forbiddenImport.test(readFileSync(path, "utf8")));
+    expect(violations).toEqual([]);
+  });
+
+  it("keeps build-time telemetry switches hard-locked off", async () => {
+    const buildTimeConfig = (await import("../../../scripts/build-time-config.mjs")) as {
+      resolveBuildTimeConfig: (
+        env?: Record<string, string>,
+        options?: Record<string, unknown>,
+      ) => Promise<Record<string, unknown>>;
+      createBuildTimeConfigDefines: (config: Record<string, unknown>) => Record<string, unknown>;
+    };
+    const config = await buildTimeConfig.resolveBuildTimeConfig({
+      ZCODE_ARMS_RUM_ENDPOINT: "https://arms.example.test",
+      ZCODE_TELEMETRY_REPORT_ENDPOINT: "https://telemetry.example.test",
+      ZCODE_AUTO_UPDATE_ENABLED: "1",
+    });
+    expect(config).toEqual({
+      armsRumEndpoint: "",
+      telemetryReportEndpoint: "",
+      autoUpdateEnabled: false,
+    });
+    expect(buildTimeConfig.createBuildTimeConfigDefines(config)).toEqual({
+      __ZCODE_ARMS_RUM_ENDPOINT__: JSON.stringify(""),
+      __ZCODE_TELEMETRY_REPORT_ENDPOINT__: JSON.stringify(""),
+      __ZCODE_AUTO_UPDATE_ENABLED__: JSON.stringify(false),
+    });
   });
 });

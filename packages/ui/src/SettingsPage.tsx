@@ -1,4 +1,4 @@
-import { useSetWorkModeWithTelemetry } from "@/lib/workModeSwitch.js";
+import { useSetWorkMode } from "@/lib/workModeSwitch.js";
 import { DataSyncSection } from "@/data-sync/index.js";
 import { getWorkspaceSourceServerId } from "@/conversation-workspace-target/sourceIdentity.js";
 /* oxlint-disable eslint(max-lines) */
@@ -149,33 +149,6 @@ import { useOptionalRemoteWorkspaceController } from "@/remote/useRemoteWorkspac
 import { AppearanceSectionContent } from "./settingsCodePreview.js";
 import type { SettingsSectionId } from "@/lib/settingsNavigation.js";
 import { requestPluginStoreOpen } from "@/lib/pluginStoreNavigation.js";
-import {
-  runUserAction,
-  runUserActionAsync,
-  type UserActionResult,
-  type UserActionTrigger,
-} from "@/lib/userActionTelemetry.js";
-import type { SettingsUserActionFeatureId } from "@/lib/userActionTraceCatalog.js";
-
-function runSettingsActionAsync<T>(options: {
-  featureId: SettingsUserActionFeatureId;
-  action: string;
-  trigger: UserActionTrigger;
-  operation: () => Promise<T>;
-  completed: UserActionResult;
-  failureStage?: string;
-}): Promise<T> {
-  return runUserActionAsync({
-    input: {
-      featureId: options.featureId,
-      action: options.action,
-      trigger: options.trigger,
-    },
-    operation: options.operation,
-    completed: options.completed,
-    failureStage: options.failureStage ?? "settings_commit",
-  });
-}
 
 function SettingsUsageProviderTabs({
   activeTab,
@@ -755,13 +728,9 @@ export function SettingsPage({
     }
   }, [activeSection, isDesktop, setActiveSettingsSection]);
   const handleOpenCodingPlanUpgradeSettings = useCallback(
-    (
-      providerId: string,
-      funnelContext?: import("@/lib/codingPlanFunnelTelemetry.js").CodingPlanFunnelContext,
-    ) => {
+    (providerId: string) => {
       openCodingPlanUpgrade({
         providerId,
-        funnelContext,
       });
     },
     [openCodingPlanUpgrade],
@@ -819,7 +788,7 @@ export function SettingsPage({
   const selectDirectory = useSelectDirectory();
   const services = useServices();
   const localHostServices = useBaseWorkspaceServices();
-  const switchWorkMode = useSetWorkModeWithTelemetry(platform, "app.setting", {
+  const switchWorkMode = useSetWorkMode({
     pluginService: localHostServices.pluginManagementService,
     workspacePath: activeWorkspacePath ?? captionWorkspacePath ?? null,
     workspaceIdentity: activeWorkspaceIdentity,
@@ -1036,16 +1005,7 @@ export function SettingsPage({
   }, [sharedSettings]);
   const handleTerminalInheritSystemProfileChange = useCallback(
     async (enabled: boolean) => {
-      await runSettingsActionAsync({
-        featureId: "settings.terminal",
-        action: "toggle_system_profile",
-        trigger: "switch",
-        operation: () => services.settingService.update({ terminalInheritSystemProfile: enabled }),
-        completed: {
-          resultSource: "setting_service",
-          stateAfter: enabled ? "enabled" : "disabled",
-        },
-      });
+      await services.settingService.update({ terminalInheritSystemProfile: enabled });
       setTerminalInheritSystemProfile(enabled);
     },
     [services.settingService],
@@ -1053,139 +1013,60 @@ export function SettingsPage({
   const handleTerminalFontFamilyChange = useCallback(
     async (fontFamily: string) => {
       const normalizedFontFamily = fontFamily.trim();
-      await runSettingsActionAsync({
-        featureId: "settings.terminal",
-        action: "save_font_family",
-        trigger: "button",
-        operation: () =>
-          services.settingService.update({ terminalFontFamily: normalizedFontFamily }),
-        completed: { resultSource: "setting_service", configured: normalizedFontFamily.length > 0 },
-      });
+      await services.settingService.update({ terminalFontFamily: normalizedFontFamily });
       setTerminalFontFamily(normalizedFontFamily);
     },
     [services.settingService],
   );
   const handleIntegratedTerminalShellChange = useCallback(
     async (selection: IntegratedTerminalShellSelection) => {
-      await runSettingsActionAsync({
-        featureId: "settings.terminal",
-        action: "change_shell",
-        trigger: "select",
-        operation: () =>
-          localHostServices.settingService.update({ integratedTerminalShell: selection }),
-        completed: {
-          resultSource: "setting_service",
-          valueAfter: selection.mode === "auto" ? "auto" : "explicit",
-        },
-      });
+      await localHostServices.settingService.update({ integratedTerminalShell: selection });
       setIntegratedTerminalShell(selection);
     },
     [localHostServices.settingService],
   );
   const handleToolSearchModeChange = useCallback(
     async (mode: AppToolSearchMode) => {
-      await runSettingsActionAsync({
-        featureId: "settings.search",
-        action: "change_tool_search_mode",
-        trigger: "select",
-        operation: () => updateSharedSettings({ toolSearchMode: mode }),
-        completed: { resultSource: "shared_settings", valueAfter: mode },
-      });
+      await updateSharedSettings({ toolSearchMode: mode });
     },
     [updateSharedSettings],
   );
   const handleNativeSearchEnhancementsEnabledChange = useCallback(
     async (enabled: boolean) => {
-      await runSettingsActionAsync({
-        featureId: "settings.search",
-        action: "toggle_native_search",
-        trigger: "switch",
-        operation: () => updateSharedSettings({ nativeSearchEnhancementsEnabled: enabled }),
-        completed: {
-          resultSource: "shared_settings",
-          stateAfter: enabled ? "enabled" : "disabled",
-        },
-      });
+      await updateSharedSettings({ nativeSearchEnhancementsEnabled: enabled });
     },
     [updateSharedSettings],
   );
   const handleTotalTokensReminderEnabledChange = useCallback(
     async (enabled: boolean) => {
-      await runSettingsActionAsync({
-        featureId: "settings.conversation",
-        action: "toggle_total_tokens_reminder",
-        trigger: "switch",
-        operation: () => updateSharedSettings({ totalTokensReminderEnabled: enabled }),
-        completed: {
-          resultSource: "shared_settings",
-          stateAfter: enabled ? "enabled" : "disabled",
-        },
-      });
+      await updateSharedSettings({ totalTokensReminderEnabled: enabled });
     },
     [updateSharedSettings],
   );
   const handleAgentAlwaysBackgroundEnabledChange = useCallback(
     async (enabled: boolean) => {
-      await runSettingsActionAsync({
-        featureId: "settings.conversation",
-        action: "toggle_agent_always_background",
-        trigger: "switch",
-        operation: () => updateSharedSettings({ agentAlwaysBackgroundEnabled: enabled }),
-        completed: {
-          resultSource: "shared_settings",
-          stateAfter: enabled ? "enabled" : "disabled",
-        },
-      });
+      await updateSharedSettings({ agentAlwaysBackgroundEnabled: enabled });
     },
     [updateSharedSettings],
   );
   const handleAskUserQuestionAutoResolutionEnabledChange = useCallback(
     async (enabled: boolean) => {
-      await runSettingsActionAsync({
-        featureId: "settings.conversation",
-        action: "toggle_ask_user_auto_resolution",
-        trigger: "switch",
-        operation: () => updateSharedSettings({ askUserQuestionAutoResolutionEnabled: enabled }),
-        completed: {
-          resultSource: "shared_settings",
-          stateAfter: enabled ? "enabled" : "disabled",
-        },
-      });
+      await updateSharedSettings({ askUserQuestionAutoResolutionEnabled: enabled });
     },
     [updateSharedSettings],
   );
   const handleModelIoFullRetentionEnabledChange = useCallback(
     async (enabled: boolean) => {
-      await runSettingsActionAsync({
-        featureId: "settings.conversation",
-        action: "toggle_model_io_retention",
-        trigger: "switch",
-        operation: () => updateSharedSettings({ modelIoFullRetentionEnabled: enabled }),
-        completed: {
-          resultSource: "shared_settings",
-          stateAfter: enabled ? "enabled" : "disabled",
-        },
-      });
+      await updateSharedSettings({ modelIoFullRetentionEnabled: enabled });
     },
     [updateSharedSettings],
   );
   const handleHttpProxyChange = useCallback(
     async (proxy: string) => {
       const normalizedProxy = proxy.trim();
-      await runSettingsActionAsync({
-        featureId: "settings.network",
-        action: "save_http_proxy",
-        trigger: "button",
-        operation: () =>
-          localHostServices.settingService.update({
-            // Bugfix: RPC 会丢弃 undefined；清空代理必须传空串，由服务层删除旧字段。
-            httpProxy: normalizedProxy,
-          }),
-        completed: {
-          resultSource: "setting_service",
-          configured: normalizedProxy.length > 0,
-          requiresRestart: true,
-        },
+      await localHostServices.settingService.update({
+        // Bugfix: RPC 会丢弃 undefined；清空代理必须传空串，由服务层删除旧字段。
+        httpProxy: normalizedProxy,
       });
       setHttpProxy(normalizedProxy);
       toast(intl.formatMessage({ id: "settings.httpProxySavedHint" }));
@@ -1199,16 +1080,9 @@ export function SettingsPage({
         .map((token) => token.trim())
         .filter(Boolean)
         .join(",");
-      await runSettingsActionAsync({
-        featureId: "settings.network",
-        action: "save_no_proxy",
-        trigger: "button",
-        operation: () =>
-          localHostServices.settingService.update({
-            // Bugfix: 清空 No Proxy 必须传空串，否则旧绕过规则会继续影响下次启动。
-            httpProxyNoProxy: normalizedNoProxy,
-          }),
-        completed: { resultSource: "setting_service", configured: normalizedNoProxy.length > 0 },
+      await localHostServices.settingService.update({
+        // Bugfix: 清空 No Proxy 必须传空串，否则旧绕过规则会继续影响下次启动。
+        httpProxyNoProxy: normalizedNoProxy,
       });
       setHttpProxyNoProxy(normalizedNoProxy);
       toast(intl.formatMessage({ id: "settings.httpProxySavedHint" }));
@@ -1218,20 +1092,9 @@ export function SettingsPage({
   const handleHttpProxyCaCertPathChange = useCallback(
     async (caCertPath: string) => {
       const normalizedCaCertPath = caCertPath.trim();
-      await runSettingsActionAsync({
-        featureId: "settings.network",
-        action: "save_ca_certificate",
-        trigger: "button",
-        operation: () =>
-          localHostServices.settingService.update({
-            // Bugfix: 清空自定义 CA 必须传空串，否则旧 NODE_EXTRA_CA_CERTS 路径会残留。
-            httpProxyCaCertPath: normalizedCaCertPath,
-          }),
-        completed: {
-          resultSource: "setting_service",
-          configured: normalizedCaCertPath.length > 0,
-          requiresRestart: true,
-        },
+      await localHostServices.settingService.update({
+        // Bugfix: 清空自定义 CA 必须传空串，否则旧 NODE_EXTRA_CA_CERTS 路径会残留。
+        httpProxyCaCertPath: normalizedCaCertPath,
       });
       setHttpProxyCaCertPath(normalizedCaCertPath);
       toast(intl.formatMessage({ id: "settings.httpProxySavedHint" }));
@@ -1240,17 +1103,9 @@ export function SettingsPage({
   );
   const handleDataBaseDirChange = useCallback(
     async (dir: string) => {
-      await runSettingsActionAsync({
-        featureId: "settings.storage",
-        action: "change_data_directory",
-        trigger: "button",
-        operation: () =>
-          platform.updateDataBaseDir
-            ? platform.updateDataBaseDir(dir || undefined)
-            : localHostServices.settingService.updateDataBaseDir(dir || undefined),
-        completed: { resultSource: "setting_service", requiresRestart: true },
-        failureStage: "data_directory_update",
-      });
+      await (platform.updateDataBaseDir
+        ? platform.updateDataBaseDir(dir || undefined)
+        : localHostServices.settingService.updateDataBaseDir(dir || undefined));
       // Bugfix: 迁移失败时不能先把本地状态改成失败路径，否则设置页会误显示为已切换。
       setDataBaseDir(dir);
     },
@@ -1258,45 +1113,21 @@ export function SettingsPage({
   );
   const handleTaskAutoArchiveEnabledChange = useCallback(
     async (enabled: boolean) => {
-      await runSettingsActionAsync({
-        featureId: "settings.task",
-        action: "toggle_auto_archive",
-        trigger: "switch",
-        operation: () => services.settingService.update({ taskAutoArchiveEnabled: enabled }),
-        completed: {
-          resultSource: "setting_service",
-          stateAfter: enabled ? "enabled" : "disabled",
-        },
-      });
+      await services.settingService.update({ taskAutoArchiveEnabled: enabled });
       setTaskAutoArchiveEnabled(enabled);
     },
     [services.settingService],
   );
   const handleTaskAutoArchiveOlderThanDaysChange = useCallback(
     async (days: number) => {
-      await runSettingsActionAsync({
-        featureId: "settings.task",
-        action: "change_auto_archive_days",
-        trigger: "select",
-        operation: () => services.settingService.update({ taskAutoArchiveOlderThanDays: days }),
-        completed: { resultSource: "setting_service", valueAfter: String(days) },
-      });
+      await services.settingService.update({ taskAutoArchiveOlderThanDays: days });
       setTaskAutoArchiveOlderThanDays(days);
     },
     [services.settingService],
   );
   const handleCloseToTrayOnWindowsChange = useCallback(
     async (enabled: boolean) => {
-      await runSettingsActionAsync({
-        featureId: "settings.desktop",
-        action: "toggle_close_to_tray",
-        trigger: "switch",
-        operation: () => localHostServices.settingService.update({ closeToTrayOnWindows: enabled }),
-        completed: {
-          resultSource: "setting_service",
-          stateAfter: enabled ? "enabled" : "disabled",
-        },
-      });
+      await localHostServices.settingService.update({ closeToTrayOnWindows: enabled });
       platform.syncAppSettings?.({ closeToTrayOnWindows: enabled });
       setCloseToTrayOnWindows(enabled);
     },
@@ -1305,50 +1136,21 @@ export function SettingsPage({
   // keep-awake：走 useSettings 统一写盘 + syncAppSettings，和 Automations/创建页入口共享同一状态源。
   const handleKeepAwakeWhileRunningChange = useCallback(
     async (enabled: boolean) => {
-      await runSettingsActionAsync({
-        featureId: "settings.desktop",
-        action: "toggle_keep_awake",
-        trigger: "switch",
-        operation: () => updateSharedSettings({ keepAwakeWhileRunning: enabled }),
-        completed: {
-          resultSource: "shared_settings",
-          stateAfter: enabled ? "enabled" : "disabled",
-        },
-      });
+      await updateSharedSettings({ keepAwakeWhileRunning: enabled });
     },
     [updateSharedSettings],
   );
   // 本机 offline push 开关：设置文件是唯一数据源，Main 每次上报前读取，不需要额外通知 Main。
   const handleMobilePushEnabledChange = useCallback(
     async (enabled: boolean) => {
-      await runSettingsActionAsync({
-        featureId: "settings.notification",
-        action: "toggle_mobile_push",
-        trigger: "switch",
-        operation: () => updateSharedSettings({ mobilePushEnabled: enabled }),
-        completed: {
-          resultSource: "shared_settings",
-          stateAfter: enabled ? "enabled" : "disabled",
-        },
-      });
+      await updateSharedSettings({ mobilePushEnabled: enabled });
     },
     [updateSharedSettings],
   );
   const handleDesktopChromiumHardwareAccelerationChange = useCallback(
     async (enabled: boolean) => {
-      await runSettingsActionAsync({
-        featureId: "settings.desktop",
-        action: "toggle_hardware_acceleration",
-        trigger: "switch",
-        operation: () =>
-          localHostServices.settingService.update({
-            desktopChromiumHardwareAccelerationEnabled: enabled,
-          }),
-        completed: {
-          resultSource: "setting_service",
-          stateAfter: enabled ? "enabled" : "disabled",
-          requiresRestart: true,
-        },
+      await localHostServices.settingService.update({
+        desktopChromiumHardwareAccelerationEnabled: enabled,
       });
       setDesktopChromiumHardwareAccelerationEnabled(enabled);
       toast(
@@ -1361,19 +1163,8 @@ export function SettingsPage({
   );
   const handleEmbeddedBrowserAllowInsecureCertificatesChange = useCallback(
     async (enabled: boolean) => {
-      await runSettingsActionAsync({
-        featureId: "settings.browser",
-        action: "toggle_insecure_certificates",
-        trigger: "switch",
-        operation: () =>
-          localHostServices.settingService.update({
-            embeddedBrowserAllowInsecureCertificates: enabled,
-          }),
-        completed: {
-          resultSource: "setting_service",
-          stateAfter: enabled ? "enabled" : "disabled",
-          requiresRestart: true,
-        },
+      await localHostServices.settingService.update({
+        embeddedBrowserAllowInsecureCertificates: enabled,
       });
       setEmbeddedBrowserAllowInsecureCertificates(enabled);
       // 证书策略在 main 启动时装到 Session 上，改完必须重启才会换掉 verifyProc。
@@ -1387,77 +1178,35 @@ export function SettingsPage({
   );
   const handleReceivePreviewUpdatesChange = useCallback(
     async (enabled: boolean) => {
-      await runSettingsActionAsync({
-        featureId: "settings.update",
-        action: "toggle_preview_updates",
-        trigger: "switch",
-        operation: () => updateSharedSettings({ receivePreviewUpdates: enabled }),
-        completed: {
-          resultSource: "shared_settings",
-          stateAfter: enabled ? "enabled" : "disabled",
-        },
-      });
+      await updateSharedSettings({ receivePreviewUpdates: enabled });
       setReceivePreviewUpdates(enabled);
     },
     [updateSharedSettings],
   );
   const handleAutoDownloadAndInstallUpdatesChange = useCallback(
     async (enabled: boolean) => {
-      await runSettingsActionAsync({
-        featureId: "settings.update",
-        action: "toggle_auto_update",
-        trigger: "switch",
-        operation: () => updateSharedSettings({ autoDownloadAndInstallUpdates: enabled }),
-        completed: {
-          resultSource: "shared_settings",
-          stateAfter: enabled ? "enabled" : "disabled",
-        },
-      });
+      await updateSharedSettings({ autoDownloadAndInstallUpdates: enabled });
       setAutoDownloadAndInstallUpdates(enabled);
     },
     [updateSharedSettings],
   );
   const handleMessageStreamShowReasoningChange = useCallback(
     async (enabled: boolean) => {
-      await runSettingsActionAsync({
-        featureId: "settings.conversation",
-        action: "toggle_show_reasoning",
-        trigger: "switch",
-        operation: () => updateSharedSettings({ messageStreamShowReasoning: enabled }),
-        completed: {
-          resultSource: "shared_settings",
-          stateAfter: enabled ? "enabled" : "disabled",
-        },
-      });
+      await updateSharedSettings({ messageStreamShowReasoning: enabled });
       setMessageStreamShowReasoning(enabled);
     },
     [updateSharedSettings],
   );
   const handleMessageStreamShowTodosChange = useCallback(
     async (enabled: boolean) => {
-      await runSettingsActionAsync({
-        featureId: "settings.conversation",
-        action: "toggle_show_todos",
-        trigger: "switch",
-        operation: () => updateSharedSettings({ messageStreamShowTodos: enabled }),
-        completed: {
-          resultSource: "shared_settings",
-          stateAfter: enabled ? "enabled" : "disabled",
-        },
-      });
+      await updateSharedSettings({ messageStreamShowTodos: enabled });
       setMessageStreamShowTodos(enabled);
     },
     [updateSharedSettings],
   );
   const handleZCodeInteractionBehaviorChange = useCallback(
     async (behavior: ZCodeInteractionBehavior) => {
-      await runSettingsActionAsync({
-        featureId: "settings.conversation",
-        action: "change_interaction_behavior",
-        trigger: "select",
-        operation: () => updateSharedSettings({ zcodeInteractionBehavior: behavior }),
-        completed: { resultSource: "shared_settings", valueAfter: behavior },
-      });
+      await updateSharedSettings({ zcodeInteractionBehavior: behavior });
       setZCodeInteractionBehavior(behavior);
     },
     [updateSharedSettings],
@@ -1465,21 +1214,11 @@ export function SettingsPage({
   const handleFooterLocaleChange = useCallback(
     (value: string) => {
       if (value === "system") {
-        runUserAction({
-          input: { featureId: "settings.locale", action: "change_locale", trigger: "select" },
-          operation: () => setLocalePreference("system"),
-          completed: { resultSource: "local_commit", valueAfter: "system" },
-          failureStage: "local_commit",
-        });
+        setLocalePreference("system");
         return;
       }
       if (isLocale(value)) {
-        runUserAction({
-          input: { featureId: "settings.locale", action: "change_locale", trigger: "select" },
-          operation: () => setLocalePreference(value),
-          completed: { resultSource: "local_commit", valueAfter: value },
-          failureStage: "local_commit",
-        });
+        setLocalePreference(value);
       }
     },
     [setLocalePreference],
@@ -1493,41 +1232,14 @@ export function SettingsPage({
         value === "zai-dark" ||
         value === "system"
       ) {
-        runUserAction({
-          input: { featureId: "settings.appearance", action: "change_theme", trigger: "select" },
-          operation: () => setTheme(value as Theme),
-          completed: { resultSource: "local_commit", valueAfter: value },
-          failureStage: "local_commit",
-        });
+        setTheme(value as Theme);
       }
     },
     [setTheme],
   );
   const handleCodePreviewSettingsChange = useCallback(
     (patch: Parameters<typeof setCodePreviewSettings>[0]) => {
-      const [key] = Object.keys(patch);
-      const action =
-        key === "lightTheme"
-          ? "change_code_light_theme"
-          : key === "darkTheme"
-            ? "change_code_dark_theme"
-            : key === "showLineNumbers"
-              ? "toggle_code_line_numbers"
-              : key === "wrapLongLines"
-                ? "toggle_code_line_wrap"
-                : "change_code_font_size";
-      const value = Object.values(patch)[0];
-      return runUserAction({
-        input: { featureId: "settings.appearance", action, trigger: "select" },
-        operation: () => setCodePreviewSettings(patch),
-        completed: {
-          resultSource: "local_commit",
-          ...(typeof value === "boolean"
-            ? { stateAfter: value ? ("enabled" as const) : ("disabled" as const) }
-            : { valueAfter: String(value) }),
-        },
-        failureStage: "local_commit",
-      });
+      return setCodePreviewSettings(patch);
     },
     [setCodePreviewSettings],
   );
@@ -1613,21 +1325,10 @@ export function SettingsPage({
                       })}
                       className="m-1 w-[calc(100%-0.5rem)] justify-start gap-2 rounded-xl bg-surface px-1.5 text-remote-foreground-muted hover:bg-surface-hover hover:text-foreground max-lg:m-1 max-lg:size-10 max-lg:justify-center max-lg:px-0"
                       onClick={() => {
-                        runUserAction({
-                          input: {
-                            featureId: "settings.navigation",
-                            action: "back_to_workspace",
-                            trigger: "button",
-                          },
-                          operation: () => {
-                            if (pluginNavigationOrigin === "plugin-store") {
-                              requestPluginStoreOpen("user");
-                            }
-                            onBack?.();
-                          },
-                          completed: { resultSource: "local_commit" },
-                          failureStage: "navigation_commit",
-                        });
+                        if (pluginNavigationOrigin === "plugin-store") {
+                          requestPluginStoreOpen("user");
+                        }
+                        onBack?.();
                       }}
                     >
                       <ArrowLeft className="size-4" />
@@ -1707,18 +1408,7 @@ export function SettingsPage({
                                 aria-current={isActive ? "page" : undefined}
                                 data-testid={testId(TID_SETTINGS_SECTION_NAV, id)}
                                 data-settings-section-nav={id}
-                                onClick={() => {
-                                  runUserAction({
-                                    input: {
-                                      featureId: "settings.navigation",
-                                      action: "open_section",
-                                      trigger: "button",
-                                    },
-                                    operation: () => navigateToSettingsSection(id),
-                                    completed: { resultSource: "local_commit", sectionId: id },
-                                    failureStage: "navigation_commit",
-                                  });
-                                }}
+                                onClick={() => navigateToSettingsSection(id)}
                               >
                                 <span className="flex min-w-0 flex-1 items-center gap-2">
                                   <span className="truncate text-ui-base text-foreground">
@@ -1902,35 +1592,9 @@ export function SettingsPage({
                               defaultHomeDir={defaultHomeDir}
                               showIntegratedTerminalShell={hostPlatform === "win32"}
                               setLocalePreference={handleFooterLocaleChange}
-                              setNotificationEnabled={(enabled) =>
-                                runUserAction({
-                                  input: {
-                                    featureId: "settings.notification",
-                                    action: "toggle_notification",
-                                    trigger: "switch",
-                                  },
-                                  operation: () => setNotificationEnabled(enabled),
-                                  completed: {
-                                    resultSource: "local_commit",
-                                    stateAfter: enabled ? "enabled" : "disabled",
-                                  },
-                                  failureStage: "local_commit",
-                                })
-                              }
+                              setNotificationEnabled={(enabled) => setNotificationEnabled(enabled)}
                               setNotificationSoundEnabled={(enabled) =>
-                                runUserAction({
-                                  input: {
-                                    featureId: "settings.notification",
-                                    action: "toggle_notification_sound",
-                                    trigger: "switch",
-                                  },
-                                  operation: () => setNotificationSoundEnabled(enabled),
-                                  completed: {
-                                    resultSource: "local_commit",
-                                    stateAfter: enabled ? "enabled" : "disabled",
-                                  },
-                                  failureStage: "local_commit",
-                                })
+                                setNotificationSoundEnabled(enabled)
                               }
                               onDataBaseDirChange={handleDataBaseDirChange}
                               onSelectDataBaseDir={selectDirectory}
@@ -1951,18 +1615,7 @@ export function SettingsPage({
                               onAutoDownloadAndInstallUpdatesChange={
                                 handleAutoDownloadAndInstallUpdatesChange
                               }
-                              onOpenOnboardingDialog={() =>
-                                runUserAction({
-                                  input: {
-                                    featureId: "settings.navigation",
-                                    action: "open_onboarding",
-                                    trigger: "button",
-                                  },
-                                  operation: openOccupationOnboarding,
-                                  completed: { resultSource: "local_commit" },
-                                  failureStage: "dialog_open",
-                                })
-                              }
+                              onOpenOnboardingDialog={() => openOccupationOnboarding()}
                             />
                           ) : activeSection === "agentBehavior" ? (
                             <AgentBehaviorSectionContent
@@ -2128,21 +1781,7 @@ export function SettingsPage({
                               conversationWidth={conversationWidth}
                               setConversationWidth={setConversationWidth}
                               uiFontSizePx={uiFontSizePx}
-                              setUiFontSizePx={(fontSizePx) =>
-                                runUserAction({
-                                  input: {
-                                    featureId: "settings.appearance",
-                                    action: "change_ui_font_size",
-                                    trigger: "keyboard",
-                                  },
-                                  operation: () => setUiFontSizePx(fontSizePx),
-                                  completed: {
-                                    resultSource: "local_commit",
-                                    valueAfter: String(fontSizePx),
-                                  },
-                                  failureStage: "local_commit",
-                                })
-                              }
+                              setUiFontSizePx={(fontSizePx) => setUiFontSizePx(fontSizePx)}
                             />
                           ) : activeSection === "shortcuts" ? (
                             <ShortcutSettingsSection isDesktop={Boolean(isDesktop)} />
