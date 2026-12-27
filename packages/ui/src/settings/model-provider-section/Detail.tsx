@@ -17,19 +17,13 @@ import {
 } from "@/lib/providerSettingsFormTypes.js";
 import { useEffect, useMemo,} from "react";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
-import {
-  type CodingPlanStatus,
-  type ModelProviderNavItem,
-} from "./constants.js";
+import type { CodingPlanStatus, ModelProviderNavItem } from "./constants.js";
 import { InlineEditableProviderCard } from "./InlineEditableProviderCard.js";
 import {
   ModelProviderLoadingCard,
   PresetProviderPlaceholderCard,
   CodingPlanStatusPanel,
 } from "./StatusCards.js";
-import {
-  type CodingPlanLoginOptions,
-} from "./codingPlanPricingCards.js";
 import { resolveCodingPlanStatusPanelViewState } from "./codingPlanStatusPanelViewState.js";
 import {
   ProviderFamilyDetailShell,
@@ -214,7 +208,6 @@ export function ModelProviderSectionDetail({
   presetLoading,
   codingPlanPurchaseTokenAuthenticatedByProviderId,
   codingPlanAuthError,
-  presetSubscriptionProviderId,
   codingPlanStatusSyncProviderId,
   codingPlanDisconnectProviderId,
   onSave,
@@ -225,7 +218,6 @@ export function ModelProviderSectionDetail({
   onDelete,
   onReorderProviderModels,
   onTestModel,
-  onCodingPlanLogin,
   onRetryCodingPlan,
   onCodingPlanDisconnect,
   onOpenApiKeyUrl,
@@ -245,7 +237,6 @@ export function ModelProviderSectionDetail({
     Record<BuiltinModelProviderId, boolean>
   >;
   codingPlanAuthError?: string | null;
-  presetSubscriptionProviderId: BuiltinModelProviderId | null;
   codingPlanStatusSyncProviderId: BuiltinModelProviderId | null;
   codingPlanDisconnectProviderId: BuiltinModelProviderId | null;
   onSave: (config: ProviderSettingsFormProvider) => void | Promise<void>;
@@ -266,13 +257,6 @@ export function ModelProviderSectionDetail({
   onReorderProviderModels?: (providerId: string, modelIds: string[]) => Promise<void>;
   onTestModel: (providerId: string, modelId: string) => Promise<ModelConnectivityResult>;
   onRetryCodingPlan?: () => void | Promise<void>;
-  onCodingPlanLogin: (
-    presetId: BuiltinModelProviderId,
-    providerId: OAuthProviderId,
-    providerName: string,
-    status: CodingPlanStatus,
-    options?: CodingPlanLoginOptions,
-  ) => number | void;
   onCodingPlanDisconnect: (
     presetId: BuiltinModelProviderId,
     providerId: OAuthProviderId,
@@ -425,7 +409,6 @@ export function ModelProviderSectionDetail({
     // 这里与卡片登录态分开传递，避免 Provider API Key 点亮状态后误判购买 token 可用。
     const codingPlanPurchaseTokenAuthenticated =
       codingPlanPurchaseTokenAuthenticatedByProviderId[selectedNavItem.presetId] === true;
-    const codingPlanLoginPending = presetSubscriptionProviderId === selectedNavItem.presetId;
     const codingPlanStatusSyncPending = codingPlanStatusSyncProviderId === selectedNavItem.presetId;
     const codingPlanDisconnectPending = codingPlanDisconnectProviderId === selectedNavItem.presetId;
     const hasResolvedEntitlementStatus =
@@ -442,7 +425,7 @@ export function ModelProviderSectionDetail({
           }
         : resolveCodingPlanStatusPanelViewState({
             status: selectedNavItem.status,
-            loginPending: codingPlanLoginPending || codingPlanStatusSyncPending,
+            loginPending: codingPlanStatusSyncPending,
           });
     const visibleStatusLabelId =
       statusPanelViewState.displayStatus === "checking" ? undefined : selectedNavItem.statusLabelId;
@@ -551,10 +534,6 @@ export function ModelProviderSectionDetail({
               : undefined
           }
           disconnectLoading={codingPlanDisconnectProviderId === selectedNavItem.presetId}
-          // Plan Card 在未登录/登录失效时仍然是用户当前选中的入口。
-          // 之前详情页没有打开状态卡内置登录动作，导致用户能进入 Coding tab 却只能看到“未连接”文案。
-          loginActionVisible
-          loginActionPlacement="trailing"
           reloginOnFailure={reloginOnFailure}
           onRetry={
             retryTeamPlan ??
@@ -569,17 +548,6 @@ export function ModelProviderSectionDetail({
               ? onRetryCodingPlan
               : undefined)
           }
-          onLogin={(options) => {
-            return onCodingPlanLogin(
-              selectedNavItem.presetId,
-              selectedNavItem.oauthProviderId,
-              selectedNavItem.providerName,
-              // 查看套餐接口要求业务 OAuth 仍有效；已购买状态下的“重新链接”不能只静默刷新 key，
-              // 否则 OAuth 过期时点击没有可见反馈。升级态的重连强制走重新登录路径。
-              selectedNavItem.status,
-              options,
-            );
-          }}
           startPlanPreviewVisible={false}
         />
       );
@@ -617,10 +585,6 @@ export function ModelProviderSectionDetail({
             providerName={selectedNavItem.providerName}
             status={selectedNavItem.status}
             viewState={statusPanelViewState}
-            // 未登录状态下右侧只渲染 Plan Card，不再回退到 API Key 表单。
-            // 因此登录入口必须留在 Plan Card 本身，否则用户进入 Coding tab 后没有下一步动作。
-            loginActionVisible
-            loginActionPlacement="trailing"
             purchaseUrl={selectedNavItem.purchaseUrl}
             planLevel={selectedNavItem.planLevel}
             inactivePlanTitle={selectedNavItem.inactivePlanTitle}
@@ -649,15 +613,6 @@ export function ModelProviderSectionDetail({
             mcpQuotaLimit={selectedNavItem.mcpQuotaLimit ?? null}
             authError={codingPlanAuthError}
             onOpenRegistration={onOpenBigModelRegistration}
-            onLogin={(options) => {
-              return onCodingPlanLogin(
-                selectedNavItem.presetId,
-                selectedNavItem.oauthProviderId,
-                selectedNavItem.providerName,
-                selectedNavItem.status,
-                options,
-              );
-            }}
             reloginOnFailure={reloginOnFailure}
             onRetry={
               retryTeamPlan ??

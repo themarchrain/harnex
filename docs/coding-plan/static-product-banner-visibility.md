@@ -18,8 +18,6 @@ flowchart LR
 
 验证：单测覆盖空目录无固定价格、无配置不渲染个人/团队横幅、有效体验套餐保持；浏览器回归覆盖桌面/手机及明暗主题的缺配置状态。
 
-浏览器用例：`packages/ui/test/browser/manual-review/pending/coding-plan-no-fallback.test.mjs`。前置为未登录 ZCode Dev 打开 BigModel 模型设置，公开配置缺少可用的 builtin/account 商品目录；执行 `node --test <用例路径>`，覆盖 390/1200 宽度和明暗主题，检查登录入口仍在、个人/团队横幅及固定价格均不存在。该用例为人工开发应用回归，不自动晋升 CI。
-
 ## 第二阶段：静态配置键兼容
 
 兼容只存在于 Service 的 client/configs 解包边界，个人和团队目录均按 family 映射。优先读取自有键 builtin:{family}-coding-plan，仅当该键不存在时读取 account:{family}-individual-coding-plan；返回 UI 的键统一为后者（团队目录现有契约也是个人 provider 桶）。显式空数组优先，不合并两份目录，不以新目录复活被旧目录关闭的商品。不兼容其他命名空间，不改变运行时 Provider 身份。两种键都不存在时不创建该桶，延续第一阶段隐藏横幅规则。

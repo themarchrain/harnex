@@ -27,22 +27,18 @@ import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useModelProviders } from "@/hooks/useModelProviders.js";
-import { resolveEntitledAccountProviderAccess } from "@/lib/accountProviderAccess.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useServices } from "@/hooks/useServices.js";
 import { useZCodeStore } from "@/store/StoreProvider.js";
 import { logger } from "@/logger.js";
 import {
   PRESET_PROVIDER_SPECS,
-  PRESET_SUBSCRIPTION_TIMEOUT_MS,
   BIGMODEL_REGISTRATION_URL,
-  type CodingPlanStatus,
   type ModelProviderNavGroup,
 } from "./model-provider-section/constants.js";
 import { ModelProviderSectionDetail } from "./model-provider-section/Detail.js";
 import { ModelProviderSectionLayout } from "./model-provider-section/SectionLayout.js";
 import { ProviderTemplatePicker } from "./model-provider-section/ProviderTemplatePicker.js";
-import type { CodingPlanLoginOptions } from "./model-provider-section/codingPlanPricingCards.js";
 import { useModelProviderNavigation } from "./model-provider-section/useModelProviderNavigation.js";
 import {
   createCodingPlanProviderNodeKey,
@@ -303,8 +299,6 @@ export function ModelProviderSection({
     const providerId = resolveCodingPlanIntentProviderId(initialModelProviderTarget);
     return providerId ? resolveProviderFamilySideNodeKey(providerId) : null;
   });
-  const [presetSubscriptionProviderId, setPresetSubscriptionProviderId] =
-    useState<BuiltinModelProviderId | null>(null);
   const [codingPlanStatusSyncProviderId, setCodingPlanStatusSyncProviderId] =
     useState<BuiltinModelProviderId | null>(null);
   const [codingPlanDisconnectProviderId, setCodingPlanDisconnectProviderId] =
@@ -387,7 +381,6 @@ export function ModelProviderSection({
   const purchaseAuthReadSequence = useRef(0);
   const [pendingConnectionSelections, setPendingConnectionSelections] =
     useState<ProviderFamilyConnectionSelectionSettings>({});
-  const presetSubscriptionCompletionProviderIdRef = useRef<BuiltinModelProviderId | null>(null);
   const codingPlanStatusSyncAttemptsRef = useRef(
     new Map<string, "inFlight" | "succeeded" | "failed">(),
   );
@@ -607,60 +600,6 @@ export function ModelProviderSection({
     [effectiveProviderFamilyDomain, accountAvailability, modelProviders],
   );
 
-  useEffect(() => {
-    if (!presetSubscriptionProviderId) {
-      return;
-    }
-
-    const accountEntitled = Boolean(
-      resolveEntitledAccountProviderAccess(providerSettingsView, presetSubscriptionProviderId),
-    );
-    if (accountEntitled) {
-      if (presetSubscriptionCompletionProviderIdRef.current === presetSubscriptionProviderId) {
-        return;
-      }
-
-      presetSubscriptionCompletionProviderIdRef.current = presetSubscriptionProviderId;
-      void (async () => {
-        try {
-          // Bugfix: 连接/重新授权成功后账号连接状态会先于本轮权益接口结果就绪。
-          // pending 必须等本轮权益刷新完成后再清，否则 Plan Card 会短暂显示旧套餐态或非 loading 状态。
-          await refreshProviderPanelAfterAuthChange({});
-        } finally {
-          presetSubscriptionCompletionProviderIdRef.current = null;
-          setCodingPlanStatusSyncProviderId((current) =>
-            current === presetSubscriptionProviderId ? null : current,
-          );
-          setPresetSubscriptionProviderId((current) =>
-            current === presetSubscriptionProviderId ? null : current,
-          );
-        }
-      })();
-    }
-  }, [presetSubscriptionProviderId, providerSettingsView, refreshProviderPanelAfterAuthChange]);
-
-  useEffect(() => {
-    if (!presetSubscriptionProviderId) {
-      return;
-    }
-
-    const timeoutId = setTimeout(() => {
-      setCodingPlanStatusSyncProviderId((current) =>
-        current === presetSubscriptionProviderId ? null : current,
-      );
-      setPresetSubscriptionProviderId((current) => {
-        if (current !== presetSubscriptionProviderId) {
-          return current;
-        }
-        return null;
-      });
-    }, PRESET_SUBSCRIPTION_TIMEOUT_MS);
-
-    return () => {
-      clearTimeout(timeoutId);
-    };
-  }, [presetSubscriptionProviderId]);
-
   const { navigationGroups, navigationItems, selectedNavItem, navigationUnavailable } =
     useModelProviderNavigation({
       presetProviders,
@@ -699,7 +638,6 @@ export function ModelProviderSection({
     }
     if (
       codingPlanPurchaseTokenAuthenticatedByProviderId[selectedNavItem.presetId] !== true ||
-      presetSubscriptionProviderId === selectedNavItem.presetId ||
       codingPlanDisconnectProviderId === selectedNavItem.presetId
     ) {
       return;
@@ -721,7 +659,6 @@ export function ModelProviderSection({
   }, [
     codingPlanPurchaseTokenAuthenticatedByProviderId,
     codingPlanDisconnectProviderId,
-    presetSubscriptionProviderId,
     selectedNavItem,
     syncCodingPlanProviderOnce,
   ]);
@@ -766,42 +703,6 @@ export function ModelProviderSection({
       platform.openExternal(normalizedUrl);
     },
     [platform],
-  );
-
-  const handleCodingPlanLogin = useCallback(
-    (
-      presetId: BuiltinModelProviderId,
-      providerId: OAuthProviderId,
-      providerName: string,
-      status: CodingPlanStatus,
-      _options?: CodingPlanLoginOptions,
-    ) => {
-      setPresetSubscriptionProviderId(presetId);
-      setCodingPlanStatusSyncProviderId(presetId);
-      logger.info("[ModelProviderSection] 请求发起 Coding Plan OAuth 授权", {
-        presetId,
-        providerId,
-        providerName,
-        status,
-      });
-      void (async () => {
-        try {
-          const { authorizeUrl, state, provider } = await oauthService.startOAuth(providerId);
-          platform.registerOAuthState({ state, provider });
-          await platform.openExternal(authorizeUrl);
-        } catch (error) {
-          setPresetSubscriptionProviderId((current) => (current === presetId ? null : current));
-          setCodingPlanStatusSyncProviderId((current) => (current === presetId ? null : current));
-          throw error;
-        }
-      })().catch((error) => {
-        logger.warn("[ModelProviderSection] 发起套餐 OAuth 授权失败", {
-          name: error instanceof Error ? error.name : "unknown",
-        });
-        setOAuthError(error instanceof Error ? error.message : String(error));
-      });
-    },
-    [oauthService, platform, setOAuthError],
   );
 
   const handleCodingPlanDisconnect = useCallback(
@@ -1135,7 +1036,6 @@ export function ModelProviderSection({
           codingPlanPurchaseTokenAuthenticatedByProviderId={
             codingPlanPurchaseTokenAuthenticatedByProviderId
           }
-          presetSubscriptionProviderId={presetSubscriptionProviderId}
           codingPlanStatusSyncProviderId={codingPlanStatusSyncProviderId}
           codingPlanDisconnectProviderId={codingPlanDisconnectProviderId}
           onSave={handleSave}
@@ -1148,7 +1048,6 @@ export function ModelProviderSection({
           // Provider 的 Effective 模型无法写入 Personal modelOrder。模型调序独立于成员来源。
           onReorderProviderModels={reorderProviderModels}
           onTestModel={handleTestModel}
-          onCodingPlanLogin={handleCodingPlanLogin}
           onRetryCodingPlan={() => {
             // 取 Key 失败不等于登录失效；沿用 Host 手动刷新，不清除 OAuth 或重新登录。
             logger.info("[ModelProviderSection] 重试获取套餐状态");
@@ -1162,9 +1061,6 @@ export function ModelProviderSection({
           onOpenBigModelRegistration={() => {
             // 未注册提示来自一次失败的 OAuth checking 状态；跳转注册后要恢复普通状态，避免提示卡住。
             setOAuthError(null);
-            setPresetSubscriptionProviderId((current) =>
-              current === BUILTIN_MODEL_PROVIDER_IDS.bigmodelIndividualCodingPlan ? null : current,
-            );
             platform.openExternal(BIGMODEL_REGISTRATION_URL);
           }}
           onCodingPlanPurchaseComplete={async () => {
