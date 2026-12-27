@@ -19,7 +19,6 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   resolveModelProviderFamilySpecByProviderId,
   ZCODE_AGENT_PROVIDER,
-  type ProviderFamilyConnectionSelection,
   type ZCodeConfigOption,
   type ZCodeProvider,
 } from "@zcode/shared";
@@ -66,7 +65,6 @@ import {
   composerConnectionKey,
   chooseConnectionModel,
 } from "@/lib/composerPlanGroups.js";
-import { useZCodeStoreWithDefault } from "@/store/StoreProvider.js";
 import { useSettings } from "@/hooks/useSettingService.js";
 import { useToolbarConfigOptions } from "@/hooks/useZCodeConfig.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
@@ -74,7 +72,6 @@ import { useShortcutCommandLabel } from "@/shortcuts/useShortcutBindings.js";
 import { logger } from "@/logger.js";
 import { decodeCustomModelValue, encodeCustomModelValue } from "@/lib/zcodeCustomModelValue.js";
 import { buildRegistryModelSelectGroups } from "@/lib/modelSelectionGroups.js";
-import { useEnterpriseCodingPlanProducts } from "@/settings/model-provider-section/useEnterpriseCodingPlanProducts.js";
 import {
   resolveDraftDisplayedConfig,
   resolveDraftModelThoughtOption,
@@ -409,32 +406,7 @@ function V4ComposerModelControlsImpl({
     resolveModelProviderFamilySpecByProviderId(effectiveConfig?.provider ?? "")?.id ??
     sharedSettings?.providerFamilyDomain ??
     "bigmodel";
-  const user = useZCodeStoreWithDefault((state) => state.user, undefined);
-  const connectionAuthenticated =
-    user !== null &&
-    Boolean(
-      providerSettingsView?.providers.some(
-        (p) =>
-          p.effectiveConfig.access?.type === "zhipu-account" &&
-          p.effectiveConfig.access.accountType === connectionFamily &&
-          p.enabled &&
-          p.accountState?.unavailableReason !== "not-authenticated" &&
-          (p.effectiveConfig.access.mode === "team-coding-plan" ||
-            p.accountState?.availability === "available"),
-      ),
-    );
-  const enterpriseProducts = useEnterpriseCodingPlanProducts({
-    enabled: !providerSourcesLoading && activeConfigPicker === "model" && connectionAuthenticated,
-    authenticated: connectionAuthenticated,
-    family: connectionFamily,
-  });
-  const subscribedTeamProducts = useMemo(
-    () =>
-      (connectionAuthenticated
-        ? enterpriseProducts.snapshot?.productList.filter((product) => product.subscribed === true)
-        : undefined) ?? [],
-    [connectionAuthenticated, enterpriseProducts.snapshot?.productList],
-  );
+  const subscribedTeamProducts = useMemo(() => [], []);
   const planGroups = useMemo(
     () =>
       buildComposerPlanGroups(

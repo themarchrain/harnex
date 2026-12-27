@@ -1,7 +1,7 @@
 import type { ProviderSettingsView } from "@zcode/services";
 import { ArrowLeftIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
 import { resolveProviderTemplateName } from "@zcode/provider";
-import { OFFICIAL_PROVIDER_TEMPLATE_IDS, toZhOrEnLocale } from "@zcode/shared";
+import { toZhOrEnLocale } from "@zcode/shared";
 import type { ReactNode } from "react";
 import {
   TID_MODEL_PROVIDER_TEMPLATE_BACK_BUTTON,
@@ -35,20 +35,7 @@ export function ProviderTemplatePicker({
   const { intl, locale } = useZCodeIntl();
   const { dismissFeedback, showFeedback } = useProviderDetailFeedback();
   const customLabel = intl.formatMessage({ id: "settings.modelProvider.newProviderName" });
-  const groups = [
-    {
-      id: "zhipu",
-      templates: OFFICIAL_PROVIDER_TEMPLATE_IDS.flatMap((id) =>
-        templates.filter((template) => template.templateId === id),
-      ),
-    },
-    {
-      id: "other",
-      templates: templates.filter(
-        (template) => !OFFICIAL_PROVIDER_TEMPLATE_IDS.includes(template.templateId),
-      ),
-    },
-  ] as const;
+  const groups = [{ id: "all", templates }] as const;
   const createWithFeedback = async (create: () => Promise<void>) => {
     const feedbackKey = "provider-template-create";
     dismissFeedback(feedbackKey);
@@ -91,23 +78,18 @@ export function ProviderTemplatePicker({
       <div className="space-y-6">
         {groups.map((group) => (
           <section key={group.id} data-provider-template-group={group.id} className="space-y-3">
-            <h3 className="text-ui-base font-medium text-foreground-subtle">
-              {intl.formatMessage({ id: `settings.modelProvider.templateGroup.${group.id}` })}
-            </h3>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {group.id === "other" ? (
-                <ProviderTemplateCard
-                  label={intl.formatMessage({ id: "settings.modelProvider.createCustomProvider" })}
-                  disabled={creating}
-                  testId={testId(TID_MODEL_PROVIDER_TEMPLATE_ITEM, "custom")}
-                  icon={
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-hover">
-                      <PlusIcon className="size-4" aria-hidden="true" />
-                    </span>
-                  }
-                  onClick={() => void createWithFeedback(() => onCreateCustom(customLabel))}
-                />
-              ) : null}
+              <ProviderTemplateCard
+                label={intl.formatMessage({ id: "settings.modelProvider.createCustomProvider" })}
+                disabled={creating}
+                testId={testId(TID_MODEL_PROVIDER_TEMPLATE_ITEM, "custom")}
+                icon={
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-hover">
+                    <PlusIcon className="size-4" aria-hidden="true" />
+                  </span>
+                }
+                onClick={() => void createWithFeedback(() => onCreateCustom(customLabel))}
+              />
               {group.templates.map((template) => {
                 const label = resolveProviderTemplateName(
                   template.templateId,

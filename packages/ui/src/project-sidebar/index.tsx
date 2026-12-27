@@ -10,8 +10,6 @@ import { remoteHostIdFromWorkspaceIdentity } from "@/project-sidebar/contract.js
 import type {
   ProjectSidebarProps,
   VirtualProject,
-  Locale,
-  Theme,
   RemoteProjectHost,
   TaskRevealTarget,
 } from "@/project-sidebar/contract.js";
@@ -94,7 +92,7 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
     },
     [navigateToTask],
   );
-  const { intl, localePreference, setLocalePreference } = useZCodeIntl();
+  const { intl } = useZCodeIntl();
   const tabStore = useTabStoreApi();
   const setTheme = useZCodeStore((state) => state.setTheme);
   const { view, setView } = preferences;
@@ -277,11 +275,6 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
   const openSettings = useCallback(() => {
     tabStore.getState().openSettingsTab();
   }, [tabStore]);
-  const changeLocale = useCallback(
-    (value: string) => setLocalePreference(value as Locale | "system"),
-    [setLocalePreference],
-  );
-  const changeTheme = useCallback((value: string) => setTheme(value as Theme), [setTheme]);
   return (
     <ProjectTaskListContext.Provider value={taskPresentation}>
       <SidebarTooltipProvider>
@@ -396,22 +389,7 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
                   </ScrollFadeViewport>
                 </div>
               </div>
-              <WorkspaceSidebarFooter
-                className="pr-3"
-                theme={props.theme}
-                localeMenuValue={localePreference}
-                onLocaleChange={changeLocale}
-                onThemeChange={changeTheme}
-                onSettingsButtonClick={openSettings}
-                onUsageClick={openSettings}
-                onLogout={props.onLogout}
-                user={props.user}
-                workspacePath={props.workspacePath}
-                // 项目侧栏不再从 tab 反推身份；远控入口必须沿用当前 attachment 的精确 scope。
-                workspaceIdentity={props.workspaceIdentity}
-                workspaceRemoteSessionId={props.workspaceRemoteSessionId}
-                isDesktop={props.isDesktop}
-              />
+              <WorkspaceSidebarFooter onSettingsButtonClick={openSettings} />
             </div>
           </div>
           {creating && service && remoteService ? (
