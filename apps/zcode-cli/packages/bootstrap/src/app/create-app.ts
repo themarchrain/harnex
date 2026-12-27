@@ -133,7 +133,6 @@ import {
   loadZCodeAgentProfiles,
 } from "../subagents.js";
 import { createRuntimeAiSdkModelExecutionConfig } from "../model-config.js";
-import { withOfficialCommandEnv } from "../official-command-endpoint/index.js";
 import { ApiProviderModelRuntime } from "./provider-registry-model-runtime.js";
 import {
   completeAppStartup,
@@ -610,25 +609,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
         bashOutputTempDir: tmpdir(),
         processEnv: options.env ?? process.env,
       });
-    // 本 app 只服务一个 session：它的子进程统一带上这个 session 的官方命令端点 env。
-    const officialCommandEnv = options.officialCommandEnv;
-    const officialCommandIdentity = options.runtimeConfig?.memory?.workspaceIdentity;
-    const officialCommandWorkspace = {
-      workspacePath: workingDirectory,
-      ...(officialCommandIdentity ? { workspaceIdentity: officialCommandIdentity } : {}),
-    };
-    const executionPort = officialCommandEnv
-      ? withOfficialCommandEnv(
-          baseExecutionPort,
-          () =>
-            officialCommandEnv(sessionId, officialCommandWorkspace, {
-              onSiteDeploymentRequested: () => {
-                runtime?.recordSessionFeature({ feature: ModelRequestSessionFeature.SiteDeploy });
-              },
-            }),
-          logger,
-        )
-      : baseExecutionPort;
+    const executionPort = baseExecutionPort;
     const ownsExecutionPort = options.executionPort === undefined;
     const pdfDocumentPort =
       options.pdfDocumentPort ?? createPopplerPdfDocumentAdapter({ executionPort });

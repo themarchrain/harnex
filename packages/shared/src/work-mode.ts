@@ -20,8 +20,6 @@ export const CODING_MODE_DEFAULT_DISABLED_OFFICIAL_PLUGIN_IDS: ReadonlySet<strin
   officialPluginId("pdf"),
   officialPluginId("presentations"),
   officialPluginId("spreadsheets"),
-  officialPluginId("zcode-site"),
-  officialPluginId("image-search"),
 ]);
 
 export interface WorkModeDefinition {

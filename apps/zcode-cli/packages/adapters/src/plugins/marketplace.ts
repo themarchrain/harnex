@@ -29,7 +29,11 @@ import {
 import { enumeratePluginComponents, type PluginComponentGroup } from "./plugin-components.js";
 import { applyNetworkEgressEnv } from "../network/subprocess-env.js";
 import { createNodeWebFetchHttpClientAdapter } from "../http/index.js";
-import { writeCdnOfficialMarketplacePartition } from "./official-marketplace.js";
+import {
+  loadBundledOfficialMarketplaceManifest,
+  writeBundledOfficialMarketplacePartition,
+  writeCdnOfficialMarketplacePartition,
+} from "./official-marketplace.js";
 import {
   isZipPluginUrlSource,
   readZipPluginSourceSha256,
@@ -87,6 +91,7 @@ export type MarketplaceSource =
   | { path?: string; ref?: string; source: "git"; sparsePaths?: string[]; url: string }
   | { package: string; source: "npm" }
   | { source: "file"; path: string }
+  | { source: "bundled" }
   | { source: "directory"; path: string }
   | { hostPattern: string; source: "hostPattern" }
   | { pathPattern: string; source: "pathPattern" }
@@ -472,7 +477,9 @@ export async function addMarketplace(input: {
     const persistedManifest =
       loaded.manifest.name === ZCODE_OFFICIAL_PLUGIN_MARKETPLACE
         ? parseRequiredMarketplaceManifest(
-            await writeCdnOfficialMarketplacePartition({
+            await (input.source.source === "bundled"
+              ? writeBundledOfficialMarketplacePartition
+              : writeCdnOfficialMarketplacePartition)({
               manifest: loaded.manifest.raw,
               storageRoot: input.storageRoot,
             }),
@@ -1769,6 +1776,11 @@ async function loadMarketplaceFromSource(
   switch (source.source) {
     case "settings":
       return { manifest: normalizeMarketplaceManifest(source.marketplace) };
+    case "bundled": {
+      const manifest = await loadBundledOfficialMarketplaceManifest(storageRoot);
+      if (!manifest) throw new Error("Bundled official marketplace manifest is missing");
+      return { manifest: parseRequiredMarketplaceManifest(manifest) };
+    }
     case "file": {
       const parsed = JSON.parse(await readFile(source.path, "utf8")) as unknown;
       return {
@@ -2136,6 +2148,7 @@ async function writeKnownMarketplaces(
 
 function defaultMarketplaceSourceFromString(source: string): MarketplaceSource {
   const trimmed = source.trim();
+  if (trimmed === "bundled") return { source: "bundled" };
   if (/^[^/]+\/[^/]+(?:[#@].+)?$/u.test(trimmed) && !trimmed.includes(":")) {
     const { ref, url } = splitGitHubShorthand(trimmed);
     return ref ? { source: "github", repo: url, ref } : { source: "github", repo: url };

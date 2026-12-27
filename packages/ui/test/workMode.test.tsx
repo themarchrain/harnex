@@ -28,14 +28,9 @@ import { createZCodeStore } from "@/store/index.js";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const OFFICIAL = "zcode-plugins-official";
-const BUILTIN_DOC_IDS = [
-  "documents",
-  "pdf",
-  "presentations",
-  "spreadsheets",
-  "zcode-site",
-  "image-search",
-].map((name) => `${name}@${OFFICIAL}`);
+const BUILTIN_DOC_IDS = ["documents", "pdf", "presentations", "spreadsheets"].map(
+  (name) => `${name}@${OFFICIAL}`,
+);
 const OTHER_DEFAULT_ON_IDS = ["browser-use", "plugin-creator", "skill-creator", "zcode-guide"].map(
   (name) => `${name}@${OFFICIAL}`,
 );
@@ -144,7 +139,7 @@ async function createStore(
 }
 
 describe("work mode registry and effective plugin state", () => {
-  it("keeps coding mode defaults off for six built-in plugins and office mode defaults on", () => {
+  it("keeps coding mode defaults off for four built-in plugins and office mode defaults on", () => {
     for (const id of BUILTIN_DOC_IDS) {
       expect(resolveDefaultBuiltinPluginEnabledForMode("coding", id)).toBe(false);
       expect(resolveDefaultBuiltinPluginEnabledForMode("office", id)).toBe(true);

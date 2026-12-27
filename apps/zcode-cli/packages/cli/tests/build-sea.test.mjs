@@ -946,26 +946,6 @@ test("allows skill-only official plugins when SEA runtime assets are required", 
       "packages/zcode-guide-plugin/skills/zcode-configuration-guide/SKILL.md",
       "",
     );
-    await writeTestFile(root, "packages/zcode-site-plugin/.zcode-plugin/plugin.json", "{}");
-    await writeTestFile(
-      root,
-      "packages/zcode-site-plugin/skills/site-deploy/scripts/zcode-site.mjs",
-      "",
-    );
-    await writeTestFile(root, "packages/zcode-site-plugin/skills/site-deploy/SKILL.md", "");
-    await writeTestFile(
-      root,
-      "packages/zcode-site-plugin/skills/site-deploy/scripts/stage.mjs",
-      "",
-    );
-    await writeTestFile(
-      root,
-      "packages/zcode-site-plugin/skills/site-deploy/scripts/errors.mjs",
-      "",
-    );
-    // 0.4.0 起带 Sites 面板：插件自己构建的 server 与面板页面是必需运行时产物。
-    await writeTestFile(root, "packages/zcode-site-plugin/dist/server.mjs", "");
-    await writeTestFile(root, "packages/zcode-site-plugin/dist/ui/panel.html", "");
     // design 是带 hook 的纯内容型插件：requiresRuntime:false，只需 seed 必需文件。
     const designPlugin = officialSeaPlugins.find((plugin) => plugin.name === "design");
     await writeTestFile(root, "packages/design-plugin/.zcode-plugin/plugin.json", "{}");
@@ -1400,8 +1380,6 @@ async function writeDocumentPluginFixtures(root) {
       await writeTestFile(root, `packages/${name}-plugin/${runtimePath}`, "");
     }
   }
-  await writeTestFile(root, "packages/image-search-plugin/.zcode-plugin/plugin.json", "{}");
-  await writeTestFile(root, "packages/image-search-plugin/.mcp.json", "{}");
 }
 
 async function writeVisualizePluginFixture(root) {

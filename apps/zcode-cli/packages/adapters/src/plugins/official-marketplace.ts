@@ -58,6 +58,12 @@ export function bundledOfficialMarketplacePath(storageRoot: string): string {
   return partitionPath(storageRoot, BUNDLED_PARTITION_FILE);
 }
 
+export async function loadBundledOfficialMarketplaceManifest(
+  storageRoot: string,
+): Promise<Record<string, unknown> | undefined> {
+  return (await readBundledPartition(storageRoot))?.manifest;
+}
+
 /** 插件发现与 MCP 配置加载共用：从 bundled 分片内容解析当前官方插件的缓存目录。 */
 export function parseBundledOfficialPluginRoots(
   value: unknown,

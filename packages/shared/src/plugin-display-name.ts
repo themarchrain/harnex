@@ -25,7 +25,7 @@ export function resolveLocalizedText(
 }
 
 export function formatCanonicalPluginName(name: string, locale: string): string {
-  // 插件名是英文标识（如 image-search）；土耳其语的大写规则会把 i 变成 İ，显示成「İmage Search」，
+  // 插件名是英文标识（如 browser-use）；土耳其语的大写规则会把 i 变成 İ，
   // 所以 tr-TR 下按英文规则大写首字母。
   const caseLocale = locale.toLowerCase().startsWith("tr") ? "en-US" : locale;
   return name

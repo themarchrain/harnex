@@ -66,7 +66,6 @@ import {
   usePluginUiPaneTarget,
   PluginUiLauncherItems,
   PluginUiSidePane,
-  useMarketPluginUi,
   useOpenPluginUi,
 } from "@/plugin-ui/index.js";
 import {
@@ -89,7 +88,6 @@ import { resolveSidePaneTabsOverflow } from "@/app-shell/sidePaneLayout.js";
 import {
   resolveAnimatedSidePanePanelLayout,
   resolveOpenTabLauncherItemIds,
-  SITES_PLUGIN_ID,
   shouldOfferSelectionSideConversation,
   shouldRenderPreviewPaneHeavyContent,
   type OpenTabLauncherItemId,
@@ -124,7 +122,6 @@ import {
   ChevronRightIcon,
   FileDiffIcon,
   FolderOpenIcon,
-  EarthIcon,
   GlobeIcon,
   MessageSquareTextIcon,
   PlusIcon,
@@ -568,17 +565,6 @@ export function AnimatedSidePanePanel({
     isMobileTextInputViewport,
     mobileOverlay,
   });
-  // Sites 面板是会话级 UI 插件，和辅助对话同样需要正式会话；远端工作区不支持插件面板。
-  const canOpenSites =
-    canOpenSelectionSideConversation &&
-    !workspaceRemoteSessionId &&
-    !isRemoteWorkspaceIdentity(workspaceIdentity ?? "");
-  const sitesPluginUi = useMarketPluginUi({
-    workspacePath: workspaceAbsPath,
-    workspaceIdentity,
-    remoteSessionId: workspaceRemoteSessionId ?? null,
-    sessionId: activeTaskId,
-  });
   const tabDragSensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: {
@@ -763,13 +749,6 @@ export function AnimatedSidePanePanel({
     </Button>
   );
   const openTabLauncherItemById: Record<OpenTabLauncherItemId, OpenTabLauncherItem> = {
-    sites: {
-      id: "sites",
-      label: intl.formatMessage({ id: "sidePane.sites" }),
-      description: intl.formatMessage({ id: "sidePane.launcher.sites" }),
-      icon: EarthIcon,
-      onOpen: () => void sitesPluginUi.open(SITES_PLUGIN_ID),
-    },
     "selection-side-conversation": {
       id: "selection-side-conversation",
       label: intl.formatMessage({ id: "sidePane.selectionChat" }),
@@ -816,7 +795,6 @@ export function AnimatedSidePanePanel({
   const openTabLauncherItems: OpenTabLauncherItem[] = resolveOpenTabLauncherItemIds({
     developerToolsEnabled,
     isOfficeMode,
-    canOpenSites,
     canOpenSelectionSideConversation,
   }).map((itemId) => {
     const item = openTabLauncherItemById[itemId];
