@@ -427,7 +427,6 @@ export function WorkbenchLeafPane({
           onSessionCreated={handleSessionCreated}
           onSessionDeleted={handleSessionDeleted}
           focused={focused}
-          feedbackModelSource
           allowEscapeStopOutsidePane={shell.allowEscapeStopOutsidePane}
           onClosePane={isPrimary ? undefined : handleClosePane}
           workspaceBadge={!isPrimary && !isShellWorkspace ? workspaceBadgeFor(scope) : undefined}

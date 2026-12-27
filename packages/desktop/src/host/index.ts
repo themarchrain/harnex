@@ -65,7 +65,6 @@ import {
   IExtensionGrantsService,
   IPluginManagementService,
   IWindowControllerService,
-  IConversationShareService,
   IManagedWorktreeService,
   IPromptAttachmentTransferService,
   IZCodeAgentService,
@@ -80,7 +79,6 @@ import {
 } from "@zcode/services";
 import {
   createLocalServices,
-  createProjectWorkspaceNavigation,
   createRemoteProjectConnectionAdmission,
   releaseRemoteProjectProfileHost,
   findRemoteProjectHostIdForProfile,
@@ -203,7 +201,6 @@ import {
   createWindowHostTerminalOwners,
   createTerminalScope,
 } from "./windowHostAttachmentRpcPolicy.js";
-import { scopeConversationShareServiceForAttachment } from "./conversationShareAttachmentService.js";
 import {
   createWindowRemoteConnectionRegistry,
   type WindowRemoteConnectionCloseEvent,
@@ -295,19 +292,11 @@ process.title = formatZCodeHostProcessName(process.env["ZCODE_PROCESS_LABEL"]);
 
 type HostLogLevel = "info" | "warn" | "error";
 
-interface PendingFeedbackLogArchiveRequest {
-  resolve: (archive: { path: string; size: number }) => void;
-  reject: (error: Error) => void;
-  onProgress?: (event: { processedBytes: number; totalBytes: number }) => void;
-}
-
 interface PendingLocalMediaPreviewPathAuthorization {
   resolve: (path: string) => void;
   reject: (error: Error) => void;
 }
 
-const pendingFeedbackLogArchiveRequests = new Map<string, PendingFeedbackLogArchiveRequest>();
-let nextFeedbackLogArchiveRequestSeq = 0;
 const pendingLocalMediaPreviewPathAuthorizations = new Map<
   string,
   PendingLocalMediaPreviewPathAuthorization
@@ -474,37 +463,6 @@ function writeHostLog(level: HostLogLevel, ...args: unknown[]): void {
     level === "error" ? rawConsole.error : level === "warn" ? rawConsole.warn : rawConsole.log;
   consoleFn(prefix, ...args);
   reportHostLog(level, [prefix, ...args]);
-}
-
-function createFullFeedbackLogArchiveViaMain(
-  sourceDir: string,
-  options?: {
-    onProgress?: (event: { processedBytes: number; totalBytes: number }) => void;
-  },
-): Promise<{ path: string; size: number }> {
-  const requestId = `feedback-log-archive-${Date.now()}-${nextFeedbackLogArchiveRequestSeq++}`;
-  options?.onProgress?.({ processedBytes: 0, totalBytes: 0 });
-
-  return new Promise((resolve, reject) => {
-    pendingFeedbackLogArchiveRequests.set(requestId, {
-      resolve,
-      reject,
-      onProgress: options?.onProgress,
-    });
-    // 问题反馈以前在 host service 内走 compactLogArchive 的 full fallback，
-    // 收集范围和“导出日志”不一致，缺少 zcode-cli 日志、rollout/debug 以及导出链路脱敏。
-    // 这里把完整日志打包委托给 main process 的导出日志同源逻辑，host 只拿 zip 路径继续上传。
-    try {
-      parentPort.postMessage({
-        type: HostResponseTypes.FeedbackLogArchiveRequest,
-        requestId,
-        sourceDir,
-      });
-    } catch (error) {
-      pendingFeedbackLogArchiveRequests.delete(requestId);
-      reject(error instanceof Error ? error : new Error(String(error)));
-    }
-  });
 }
 
 const logger = {
@@ -1841,7 +1799,6 @@ let managedWorktreeRouter: ManagedWorktreeRouter | null = null;
 const activeWorkspaceBindRequestIds = new Set<string>();
 const cancelledWorkspaceBindRequestIds = new Set<string>();
 const workspaceBindAbortControllers = new Map<string, AbortController>();
-const projectNavigationAbortControllers = new Map<string, AbortController>();
 let sourceServerRuntimeInitializeFlight: Promise<SourceServerConnectionManager> | null = null;
 
 function notifyProjectChange(): void {
@@ -2458,16 +2415,6 @@ const windowRemoteConnectionRegistry = createWindowRemoteConnectionRegistry<
 });
 
 const windowHostControllerRuntime = createWindowHostControllerRuntime({
-  onRunStarted: (run) =>
-    parentPort?.postMessage({
-      type: HostResponseTypes.Broadcast,
-      message: { channel: "mobile-push:run", payload: run },
-    }),
-  onNotification: (event) =>
-    parentPort?.postMessage({
-      type: HostResponseTypes.Broadcast,
-      message: { channel: "mobile-push:event", payload: event },
-    }),
   createId: randomUUID,
   readHostTaskList: (query) => {
     if (!activeServices) throw new Error("Window Host services unavailable");
@@ -2817,20 +2764,6 @@ function exposeServicesOnMessagePort(
   if (connectionScope) {
     overrides.set(IZCodeAgentService.channelName, connectionScope.service);
   }
-  const conversationShareService = services.getOptional(IConversationShareService);
-  if (conversationShareService) {
-    // Share service 若继续持有 raw Agent，会绕过当前 MessagePort 已握手的 trusted carrier，
-    // rowsRange 会以 connection untrusted 拒绝。必须复用同一 attachment connection scope。
-    overrides.set(
-      IConversationShareService.channelName,
-      scopeConversationShareServiceForAttachment(
-        conversationShareService,
-        clientMode,
-        connectionScope?.service,
-        connectionContext,
-      ),
-    );
-  }
   if (scopedTerminal) overrides.set(ITerminalService.channelName, scopedTerminal);
   const isWebRemoteAttachment = clientMode === "web-remote-replayable";
   const baseProjectService = isWebRemoteAttachment
@@ -2986,8 +2919,6 @@ async function disposeHostResources(reason: string): Promise<HostShutdownResult>
     );
   }
   hasDisposedHostResources = true;
-  for (const controller of projectNavigationAbortControllers.values()) controller.abort();
-  projectNavigationAbortControllers.clear();
 
   disposeHostResourcesInFlight = (async () => {
     logger.info(`disposing host resources, reason=${reason}`);
@@ -3303,88 +3234,6 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
     return;
   }
 
-  if (msg.type === HostMessageTypes.PrepareProjectWorkspace) {
-    const controller = new AbortController();
-    if (projectNavigationAbortControllers.has(msg.requestId)) {
-      parentPort.postMessage({
-        type: HostResponseTypes.ProjectWorkspacePrepared,
-        requestId: msg.requestId,
-        result: { ok: false, error: "项目导航 requestId 重复" },
-      });
-      return;
-    }
-    projectNavigationAbortControllers.set(msg.requestId, controller);
-    try {
-      const services = activeServices;
-      if (!services || hasDisposedHostResources) throw new Error("Window Host is unavailable");
-      const assertHost = () => {
-        controller.signal.throwIfAborted();
-        if (activeServices !== services || hasDisposedHostResources)
-          throw new Error("Window Host changed during project navigation");
-      };
-      const navigation = createProjectWorkspaceNavigation({
-        projectService: services.get(IProjectService),
-        remoteProjectService: services.get(IRemoteProjectService),
-        readConnectionOwner: (hostId) => resolveBotProjectConnection(hostId)?.owner,
-        openRemoteWorkspace: async ({ host, directories, owner, assertCurrent }) => {
-          assertHost();
-          const serverId = parseRemoteWorkspaceIdentity(
-            buildRemoteHostWorkspaceIdentity(host.id, directories.workspacePath),
-          )?.sourceServerId;
-          if (!serverId || !host.target) throw new Error("project.host-offline");
-          // 对 Manager-only Source 仅登记现有连接的 wrapper；URL Source 必须已经在 Registry 在线。
-          const registered = await windowRemoteConnectionRegistry.connectSource({
-            target: host.target,
-            remoteAssets: {},
-            membershipIntent: "retain",
-            existingSourceServerId: serverId,
-          });
-          assertHost();
-          if (
-            (registered.handle.capabilities?.physicalOwner?.() ?? registered.handle.services) !==
-            owner
-          )
-            throw new Error("project.navigation-stale");
-          return windowRemoteConnectionRegistry.openWorkspaceOnSource({
-            requestId: msg.requestId,
-            sourceServerId: serverId,
-            workspacePath: directories.workspacePath,
-            workspaceIdentity: directories.workspaceIdentity,
-            workspacePurpose: directories.projectId ? "project" : "conversation",
-            assertCurrent: async () => {
-              assertHost();
-              await assertCurrent();
-              assertHost();
-            },
-          });
-        },
-      });
-      const value = await navigation.prepare({
-        projectId: msg.projectId,
-        hostId: msg.hostId,
-        draftId: msg.draftId,
-        reuseDraft: msg.reuseDraft,
-        ...(msg.task ? { task: msg.task } : {}),
-      });
-      assertHost();
-      parentPort.postMessage({
-        type: HostResponseTypes.ProjectWorkspacePrepared,
-        requestId: msg.requestId,
-        result: { ok: true, value },
-      });
-    } catch (error) {
-      parentPort.postMessage({
-        type: HostResponseTypes.ProjectWorkspacePrepared,
-        requestId: msg.requestId,
-        result: { ok: false, error: error instanceof Error ? error.message : String(error) },
-      });
-    } finally {
-      if (projectNavigationAbortControllers.get(msg.requestId) === controller)
-        projectNavigationAbortControllers.delete(msg.requestId);
-    }
-    return;
-  }
-
   if (msg.type === HostMessageTypes.CuaPipFocusChanged) {
     const service = activeServices?.getOptional(ICuaPipSessionService);
     if (service) {
@@ -3412,20 +3261,6 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
     return;
   }
 
-  if (msg.type === HostMessageTypes.FeedbackLogArchiveResult) {
-    const pending = pendingFeedbackLogArchiveRequests.get(msg.requestId);
-    if (!pending) {
-      return;
-    }
-    pendingFeedbackLogArchiveRequests.delete(msg.requestId);
-    if (msg.ok && msg.path && typeof msg.size === "number") {
-      pending.onProgress?.({ processedBytes: msg.size, totalBytes: msg.size });
-      pending.resolve({ path: msg.path, size: msg.size });
-      return;
-    }
-    pending.reject(new Error(msg.error ?? "反馈日志归档创建失败"));
-    return;
-  }
 
   if (msg.type === HostMessageTypes.CredentialKeyShareResult) {
     const pending = pendingCredentialKeyShares.get(msg.requestId);
@@ -3771,7 +3606,6 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
   }
 
   if (msg.type === HostMessageTypes.CancelRemoteWorkspaceConnect) {
-    projectNavigationAbortControllers.get(msg.requestId)?.abort();
     windowRemoteConnectionRegistry.cancelConnect(msg.requestId);
     return;
   }
@@ -4389,10 +4223,6 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
               processLifecycleReporter: runtimeProcessLifecycleReporter,
               taskRuntimeReporter: runtimeTaskReporter,
               worktreeActivityReporter,
-              feedback: {
-                apiBaseUrl: msg.feedbackApiBase,
-                createFullLogArchive: createFullFeedbackLogArchiveViaMain,
-              },
               forwardSessionMessageSendRequested: (request) => {
                 parentPort?.postMessage({
                   type: HostResponseTypes.SessionMessageSendRequested,

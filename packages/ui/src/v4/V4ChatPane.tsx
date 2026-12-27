@@ -147,7 +147,6 @@ export function V4ChatPane({
     >
       <SessionPane
         paneId="workspace-main"
-        feedbackModelSource
         readOnly={readOnly}
         readOnlyReason={readOnlyReason}
         allowEscapeStopOutsidePane={allowEscapeStopOutsidePane}

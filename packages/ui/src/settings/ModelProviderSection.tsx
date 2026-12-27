@@ -1,7 +1,5 @@
 /* eslint-disable max-lines -- Model Provider 设置页需要集中编排导航、表单和 OAuth 交互，后续整体拆分时再收敛。 */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useStore } from "zustand";
-import { marketingNavigation, finishMarketingNavigation } from "@/lib/marketingNavigation.js";
 import {
   getProviderFormApiKey,
   type ProviderSettingsFormProvider,
@@ -18,7 +16,6 @@ import {
   type ProviderFamilyDomain,
   type OAuthProviderId,
   type OAuthAccountAvailability,
-  isZaiOAuthProvider,
   resolveModelProviderFamilyIdByProviderId,
   resolveModelProviderFamilySpecByProviderId,
   resolveProviderFamilyDomainFromOAuthProvider,
@@ -394,7 +391,6 @@ export function ModelProviderSection({
   const codingPlanStatusSyncAttemptsRef = useRef(
     new Map<string, "inFlight" | "succeeded" | "failed">(),
   );
-  const requestLoginEntry = useZCodeStore((state) => state.requestLoginEntry);
   const setUser = useZCodeStore((state) => state.setUser);
   const oauthError = useZCodeStore((state) => state.oauthError);
   const setOAuthError = useZCodeStore((state) => state.setOAuthError);
@@ -778,53 +774,34 @@ export function ModelProviderSection({
       providerId: OAuthProviderId,
       providerName: string,
       status: CodingPlanStatus,
-      options?: CodingPlanLoginOptions,
+      _options?: CodingPlanLoginOptions,
     ) => {
       setPresetSubscriptionProviderId(presetId);
       setCodingPlanStatusSyncProviderId(presetId);
-      logger.info("[ModelProviderSection] 请求通过统一登录入口登录并连接 Coding Plan", {
+      logger.info("[ModelProviderSection] 请求发起 Coding Plan OAuth 授权", {
         presetId,
         providerId,
         providerName,
         status,
-        forceOAuth: options?.forceOAuth === true,
       });
       void (async () => {
-        let availability = accountAvailability;
-        const family = resolveProviderFamilyDomainFromOAuthProvider(providerId);
-        if (
-          options?.forceOAuth !== true &&
-          family &&
-          !availability?.families.includes(family) &&
-          availability?.loginProvider
-        ) {
-          try {
-            availability = await oauthService.refreshAccountProfile();
-            setAccountAvailability(availability);
-          } catch (error) {
-            logger.warn("[ModelProviderSection] 补关联失败，保留当前登录", {
-              name: error instanceof Error ? error.name : "unknown",
-            });
-          }
+        try {
+          const { authorizeUrl, state, provider } = await oauthService.startOAuth(providerId);
+          platform.registerOAuthState({ state, provider });
+          await platform.openExternal(authorizeUrl);
+        } catch (error) {
+          setPresetSubscriptionProviderId((current) => (current === presetId ? null : current));
+          setCodingPlanStatusSyncProviderId((current) => (current === presetId ? null : current));
+          throw error;
         }
-        if (options?.forceOAuth !== true && family && availability?.families.includes(family)) {
-          try {
-            await refreshProviderPanelAfterAuthChange({});
-          } finally {
-            setPresetSubscriptionProviderId((current) => (current === presetId ? null : current));
-            setCodingPlanStatusSyncProviderId((current) => (current === presetId ? null : current));
-          }
-          return;
-        }
-        const provider = availability?.loginProvider;
-        requestLoginEntry(provider && isZaiOAuthProvider(provider) ? provider : undefined);
-      })().catch((error) =>
-        logger.warn("[ModelProviderSection] 连接套餐失败", {
+      })().catch((error) => {
+        logger.warn("[ModelProviderSection] 发起套餐 OAuth 授权失败", {
           name: error instanceof Error ? error.name : "unknown",
-        }),
-      );
+        });
+        setOAuthError(error instanceof Error ? error.message : String(error));
+      });
     },
-    [accountAvailability, oauthService, refreshProviderPanelAfterAuthChange, requestLoginEntry],
+    [oauthService, platform, setOAuthError],
   );
 
   const handleCodingPlanDisconnect = useCallback(
@@ -1028,47 +1005,6 @@ export function ModelProviderSection({
     },
     [createPersonalProvider, locale],
   );
-
-  const marketingRequest = useStore(marketingNavigation, (state) => state.request);
-  useEffect(() => {
-    if (marketingRequest?.target.page !== "settings" || !marketingRequest.target.provider_id)
-      return;
-    if (
-      loading ||
-      modelProvidersRefreshing ||
-      sharedSettingsLoading ||
-      navigationItems.some((item) => item.type === "codingPlanLoading")
-    )
-      return;
-    const providerId = marketingRequest.target.provider_id;
-    const item = navigationItems.find((item) =>
-      item.type === "custom"
-        ? // 当前表单契约使用 providerId；旧 id 会让所有自定义提供商被误判为不存在。
-          item.provider.providerId === providerId
-        : "presetId" in item &&
-          item.presetId === providerId &&
-          (!isStartPlanModelProviderId(providerId) || item.type === "codingPlan"),
-    );
-    if (!item) {
-      finishMarketingNavigation(marketingRequest.id, new Error("marketing_provider_unavailable"));
-      return;
-    }
-    const key = resolveModelProviderSideSelectionKey(item);
-    if (selectedNodeKey !== key) {
-      // 只定位侧栏节点；禁止复用带 mode 的选择路径，避免营销导航修改套餐连接。
-      setSelectedNodeKey(key);
-    } else if (selectedNavItem) {
-      finishMarketingNavigation(marketingRequest.id);
-    }
-  }, [
-    marketingRequest,
-    loading,
-    modelProvidersRefreshing,
-    sharedSettingsLoading,
-    navigationItems,
-    selectedNodeKey,
-    selectedNavItem,
-  ]);
 
   const handleReorderProviderIds = useCallback(
     async (orderedGroupProviderIds: string[]) => {

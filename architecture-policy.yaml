@@ -277,7 +277,6 @@ modules:
       - shared
       - ui
       - conversation-workspace-target
-      - web-remote-control-ui
       - remote-connection-flow
       - data-sync
       - managed-worktree-ui
@@ -570,49 +569,6 @@ modules:
     layers:
       app: .
     owner: conversation
-  # web-remote-relay：由 architecture:adopt 登记
-  - id: web-remote-relay
-    roots:
-      - packages/shared/src/web-remote-relay
-    managed: true
-    requires: []
-    publicEntrypoints:
-      - packages/shared/src/web-remote-relay/index.ts
-      - packages/shared/src/web-remote-relay/contract.ts
-    layers:
-      contract: contract.ts
-      domain: domain
-      adapters: .
-    owner: remote
-    layerOrder:
-      - contract
-      - domain
-      - app
-      - adapters
-      - ui
-  # desktop-web-remote-relay：由 architecture:adopt 登记
-  - id: desktop-web-remote-relay
-    roots:
-      - packages/desktop/src/main/web-remote-relay
-    managed: true
-    requires:
-      - client
-      - desktop
-      - shared
-      - web-remote-relay
-    publicEntrypoints:
-      - packages/desktop/src/main/web-remote-relay/index.ts
-      - packages/desktop/src/main/web-remote-relay/contract.ts
-    layers:
-      contract: contract.ts
-      adapters: .
-    owner: remote
-    layerOrder:
-      - contract
-      - domain
-      - app
-      - adapters
-      - ui
   # mobile-ui：由 architecture:adopt 登记
   - id: mobile-ui
     roots:
@@ -636,65 +592,6 @@ modules:
       - app
       - adapters
       - ui
-  # web-remote-control-ui：由 architecture:adopt 登记
-  - id: web-remote-control-ui
-    roots:
-      - packages/ui/src/web-remote-control
-    managed: true
-    requires:
-      - mobile-ui
-      - services
-      - shared
-      - ui
-    publicEntrypoints:
-      - packages/ui/src/web-remote-control/index.ts
-      - packages/ui/src/web-remote-control/contract.ts
-      - packages/ui/src/web-remote-control/WebRemoteControlDeviceHeader.tsx
-      - packages/ui/src/web-remote-control/app/useWebRemoteControlAuthSync.ts
-    layers:
-      contract: contract.ts
-      domain: domain
-      app: app
-      ui: .
-    owner: remote
-    layerOrder:
-      - contract
-      - domain
-      - app
-      - adapters
-      - ui
-  # web-remote-control：由 architecture:adopt 登记
-  - id: web-remote-control
-    roots:
-      - packages/web/src/web-remote-control
-    managed: true
-    requires:
-      - client
-      - mobile-ui
-      - shared
-      - ui
-      - web
-      - web-auth
-      - web-remote-relay
-    publicEntrypoints:
-      - packages/web/src/web-remote-control/index.ts
-      - packages/web/src/web-remote-control/contract.ts
-      - packages/web/src/web-remote-control/views.ts
-      - packages/web/src/web-remote-control/adapters/webRemoteControlThemeSeed.ts
-    layers:
-      contract: contracts
-      domain: domain
-      app: app
-      adapters: adapters
-      ui: ui
-    owner: remote
-    layerOrder:
-      - contract
-      - domain
-      - app
-      - adapters
-      - ui
-
   # 保留既有源码位置；精确登记源文件，不扩大到整个 CLI 或 handlers 目录。
   - id: cli-arguments
     roots:
@@ -1129,32 +1026,6 @@ modules:
     layers:
       adapters: .
     owner: conversation
-  # conversation-share-interaction：由 architecture:adopt 登记
-  - id: conversation-share-interaction
-    roots:
-      - packages/ui/src/conversation-share-interaction
-    managed: true
-    requires:
-      - services
-      - shared
-      - ui
-    publicEntrypoints:
-      - packages/ui/src/conversation-share-interaction/index.ts
-      - packages/ui/src/conversation-share-interaction/contract.ts
-      - packages/ui/src/conversation-share-interaction/ConversationSharePopover.tsx
-      - packages/ui/src/conversation-share-interaction/ConversationShareExpiryPicker.tsx
-      - packages/ui/src/conversation-share-interaction/ConversationSharePreflightStatus.tsx
-      - packages/ui/src/conversation-share-interaction/ConversationShareWarningGroups.tsx
-      - packages/ui/src/conversation-share-interaction/conversationSharePopoverActions.ts
-      - packages/ui/src/conversation-share-interaction/conversationSharePreflightRequest.ts
-      - packages/ui/src/conversation-share-interaction/conversationSharePreflightResponse.ts
-      - packages/ui/src/conversation-share-interaction/conversationSharePreflightCache.ts
-      - packages/ui/src/conversation-share-interaction/SettingsShareManagement.tsx
-    layers:
-      contract: contract.ts
-      ui: .
-    owner: conversation
-
   # workspace-plugin-preview：由 architecture:adopt 登记
   - id: workspace-plugin-preview
     roots:
@@ -1197,22 +1068,6 @@ modules:
       - packages/desktop/src/main/embedded-browser-permission-contract/contract.ts
     layers:
       adapters: .
-    owner: desktop
-  # marketing-touch-controller：由 architecture:adopt 登记
-  - id: marketing-touch-controller
-    roots:
-      - packages/ui/src/marketing-touch-contract
-      - packages/ui/src/components/marketing-touch/marketingTouchController.ts
-    managed: true
-    requires:
-      - services
-      - shared
-      - ui
-    publicEntrypoints:
-      - packages/ui/src/components/marketing-touch/marketingTouchController.ts
-      - packages/ui/src/marketing-touch-contract/contract.ts
-    layers:
-      app: .
     owner: desktop
   # data-sync-service：数据同步分类服务形状与本机设备同步状态（docs/remote/data-sync.md）
   - id: data-sync-service
@@ -1556,23 +1411,6 @@ modules:
     layers:
       adapters: .
     owner: desktop
-  # web-share-manage：由 architecture:adopt 登记
-  - id: web-share-manage
-    roots:
-      - packages/web/src/share-manage
-    managed: true
-    requires:
-      - shared
-      - ui
-      - web
-      - web-auth
-    publicEntrypoints:
-      - packages/web/src/share-manage/index.ts
-      - packages/web/src/share-manage/contract.ts
-      - packages/web/src/share-manage/mockConversationShareManageClient.ts
-    layers:
-      ui: .
-    owner: conversation
   # managed-worktree-shared：由 architecture:adopt 登记
   - id: managed-worktree-shared
     roots:
@@ -1776,21 +1614,6 @@ modules:
     layers:
       ui: .
     owner: conversation
-
-  - id: web-auth
-    roots:
-      - packages/web/src/auth
-    managed: true
-    requires:
-      - mobile-ui
-      - shared
-      - ui
-    publicEntrypoints:
-      - packages/web/src/auth/index.ts
-      - packages/web/src/auth/contract.ts
-    layers:
-      app: .
-    owner: identity
 
   - id: credential-security
     roots:
@@ -2035,6 +1858,12 @@ global:
   acceptedUpstreamSnapshot: scripts/architecture/upstream-snapshot.json
 
 exceptions:
+  - id: harnex-official-entry-removal
+    rule: unmanaged-new-file
+    paths:
+      - packages/ui/src/settings/automationStatusFilter.ts
+      - packages/ui/src/sidebar-activity/SidebarBottomActivity.tsx
+    reason: 移除官方闲时任务与手机远控入口时需同步修改上游快照收录的既有筛选与侧栏底部文件；仅做死入口删减，不改变模块归属。
   - id: appearance-theme-typography-ui-files
     rule: unmanaged-new-file
     paths:
@@ -2062,8 +1891,7 @@ exceptions:
     rule: unmanaged-new-file
     paths:
       - packages/shared/src/officialPlatformPolicy.ts
-      - apps/zcode-cli/packages/adapters/src/model/official-coding-plan-gateway.ts
-    reason: 集中式官方平台出口策略与模型网关短路点需要新增或修改既有未受管文件；只做出口短路，不接管整个 shared、adapters 或 desktop 模块。
+    reason: 集中式官方平台出口策略需要新增既有未受管文件；只做出口判定，不接管整个 shared 或 desktop 模块。
   - id: harnex-runtime-root-brand-files
     rule: unmanaged-new-file
     paths:
@@ -2133,10 +1961,6 @@ exceptions:
     paths:
       - apps/zcode-cli/packages/node-repl-host/src/cua-broker.ts
     reason: 已准入的 node_repl CUA broker 仅增透传可选 actionTitle 字段（node_repl cell title → badge 文字，docs/cua/producer/multi-session-cursor-overlay-spec.md §4.8）——cua-broker 按 ledger meta 构建的 requestContext 注入、parseContext 白名单补字段；签名、broker 形态与模块边界不变，不接管 zcode-cli 目录。
-  - id: conversation-share-manage-scope-passthrough-edit
-    rule: unmanaged-new-file
-    paths: [packages/services/src/conversation-share/conversationShareConnectionScope.ts]
-    reason: 已准入的分享 attachment 作用域包装只追加设置页分享管理的四个方法（docs/conversation-share-v1.md「设置页分享管理」）：桌面分支原样透传，手机远控分支拒绝；不改变 R3 受信连接、发布/导入作用域与模块边界，接管整个 services/conversation-share 目录（含既有超长文件）不在本次范围内。
   - id: conversation-selection-comment-quote-schema-edit
     rule: unmanaged-new-file
     paths: [packages/shared/src/conversationSelection.ts]
@@ -2372,13 +2196,6 @@ exceptions:
   - id: workflow-share-unmanaged-new-files
     rule: unmanaged-new-file
     paths:
-      - packages/services/src/conversation-share/conversationShareInlineImages.ts
-      - packages/services/src/conversation-share/conversationShareWorkflowSnapshot.ts
-      - packages/shared/src/conversation-share-content.ts
-      - packages/shared/src/conversation-share-tool-presentation.ts
-      - packages/ui/src/v4/ConversationShareContent.tsx
-      - packages/ui/src/v4/ConversationShareWorkflow.tsx
-      - packages/ui/src/v4/conversationShareItems.ts
       - packages/ui/src/ToolCallBlocks/ToolPresentation.tsx
       - packages/ui/src/ToolCallBlocks/presentationCapabilities.tsx
       - packages/ui/src/ToolCallBlocks/renderers/list-models.tsx
@@ -2388,7 +2205,7 @@ exceptions:
       - packages/ui/src/chat-input-toolbar/thoughtLevelLabels.ts
       - packages/ui/src/components/workflow-timeline/subagent-model-label.ts
       - packages/desktop/src/main/fileApplications.ts
-    reason: Feature-branch files admitted path-exact; adopting conversation-share, tool presentation or renderer directories needs a separate module boundary refactor (same pattern as settings-machine-unmanaged-edit).
+    reason: Feature-branch files admitted path-exact; adopting tool presentation or renderer directories needs a separate module boundary refactor (same pattern as settings-machine-unmanaged-edit).
   # 既有 workflow 摘要 renderer 的展示调整；仅登记这两个文件，不放开整个 renderer 目录。
   - id: workflow-summary-row-existing-ui-edit
     rule: unmanaged-new-file
@@ -2547,16 +2364,11 @@ exceptions:
   - id: ui-more-locales-existing-edit
     rule: unmanaged-new-file
     paths:
-      - packages/services/src/marketing-touch/marketingTouch.ts
-      - packages/services/src/marketing-touch/marketingTouchService.ts
-      - packages/shared/src/marketingTouch.ts
       - packages/ui/src/app-shell/WorkflowRunHoleParts.tsx
       - packages/ui/src/app-shell/WorkflowRunProvenance.tsx
-      - packages/ui/src/components/marketing-touch/MarketingDialogs.tsx
-      - packages/ui/src/components/marketing-touch/MarketingTouchProvider.tsx
       - packages/ui/src/components/workflow-timeline/WorkflowSettingsChangeRow.tsx
       - packages/ui/src/components/workflow-timeline/WorkflowTimelineFills.tsx
-    reason: 已准入的存量文件只把中英二选一的 locale 类型放宽为全部界面语言（X-Client-Language 带真实界面语言，投放内容仍按中英渲染），时间格式化传入界面语言；owner、签名形态与模块边界不变，接管 marketing-touch/workflow-timeline 目录不在本次范围内。
+    reason: 已准入的存量文件只把中英二选一的 locale 类型放宽为全部界面语言（X-Client-Language 带真实界面语言），时间格式化传入界面语言；owner、签名形态与模块边界不变，接管 workflow-timeline 目录不在本次范围内。
   - id: dwf-held-elsewhere-and-leftovers-existing-edit
     rule: unmanaged-new-file
     paths:

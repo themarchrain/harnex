@@ -25,7 +25,6 @@ const CODING_PLAN_TEAM_SPEC_MARKERS = [
   "conversation-session-ssh-disconnect-experience.test.ts",
   "conversation-session-ssh-remote-cold-reconnect.test.ts",
   "conversation-session-r3-mixed-entries.test.ts",
-  "conversation-session-r3-mobile.test.ts",
   // 远端 Composer 切回已生效套餐：本机与容器（经 SSH 反向隧道）共用同一账号 mock。
   "conversation-session-remote-composer-plan-reselect.test.ts",
   "conversation-session-remote-composer-plan-switch-wait-provisioning.test.ts",
@@ -33,11 +32,6 @@ const CODING_PLAN_TEAM_SPEC_MARKERS = [
   "settings-ui-polish.test.ts",
   "settings-ui-polish-ssh.test.ts",
   "side-pane-tabs-responsive-interactions.test.ts",
-  "conversation-session-share-tool-presentation.test.ts",
-  // 发布入口要求登录；遗漏此用例会播种匿名账号，连分享按钮都无法展示。
-  "conversation-session-share-publish-import.test.ts",
-  // 分享浮窗仅测 Desktop 交互，账号与套餐旁路请求必须留在本地。
-  "conversation-session-share-popover.test.ts",
   "conversation-session-start-plan-independent.test.ts",
   "conversation-session-automation-run-title-stable.test.ts",
   "coding-plan-team-usage.test.ts",
