@@ -71,7 +71,7 @@ function getSidebarProfileName(user?: UserInfo | null): string {
     return username;
   }
 
-  return "ZCode";
+  return "Harnex";
 }
 
 function getSidebarProfileBadge(user: UserInfo | null | undefined): string {
@@ -79,8 +79,8 @@ function getSidebarProfileBadge(user: UserInfo | null | undefined): string {
 }
 
 function getAvatarFallbackText(user: UserInfo | null | undefined): string {
-  const source = user?.displayName?.trim() || user?.username?.trim() || "Z";
-  return source[0]?.toUpperCase() ?? "Z";
+  const source = user?.displayName?.trim() || user?.username?.trim() || "H";
+  return source[0]?.toUpperCase() ?? "H";
 }
 
 export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterComponent({
