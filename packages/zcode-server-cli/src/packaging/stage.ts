@@ -325,7 +325,7 @@ export async function stageRelease(options: StageOptions): Promise<StagedRelease
   const launcherPath = join(
     releaseDir,
     "bin",
-    options.target.startsWith("win32-") ? "zcode.cmd" : "zcode",
+    options.target.startsWith("win32-") ? "harnex.cmd" : "harnex",
   );
   await writeFile(launcherPath, POSIX_LAUNCHER, "utf8");
   if (options.target.startsWith("win32-")) {

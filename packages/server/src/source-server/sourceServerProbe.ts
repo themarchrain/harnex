@@ -18,7 +18,7 @@ import type {
 } from "@zcode/server/source-server/transportAdapter.js";
 
 const SERVER_ROOT_SHELL = '"$HOME/.harnex/server"';
-const SERVER_BIN_SHELL = '"$HOME/.harnex/server/bin/zcode"';
+const SERVER_BIN_SHELL = '"$HOME/.harnex/server/bin/harnex"';
 const SERVER_CURRENT_SHELL = `${SERVER_ROOT_SHELL}/current.json`;
 const SERVER_STATUS_SHELL = `${SERVER_ROOT_SHELL}/run/status.json`;
 const SERVER_DOWNGRADE_SHELL = `${SERVER_ROOT_SHELL}/downgrade.json`;

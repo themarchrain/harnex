@@ -99,7 +99,7 @@ function fixture(family: "bigmodel" | "zai" = "bigmodel", status?: number) {
 
 describe("Standalone Project Token", () => {
   it.each([
-    ["zai", 401, "Z.AI rejected the login credential. Run zcode login zai to sign in again."],
+    ["zai", 401, "Z.AI rejected the login credential. Run harnex login zai to sign in again."],
     ["zai", 403, "project_token_http_403"],
     ["bigmodel", 401, "project_token_http_401"],
   ] as const)("%s HTTP %s 返回对应的请求失败文案", async (family, status, message) => {

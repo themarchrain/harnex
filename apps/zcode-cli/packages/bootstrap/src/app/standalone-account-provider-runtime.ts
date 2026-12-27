@@ -291,7 +291,7 @@ export function createStandaloneProviderRuntimeHeadersPort(
               error.code === "project_token_http_401"
             ) {
               throw new Error(
-                "Z.AI rejected the login credential. Run zcode login zai to sign in again.",
+                "Z.AI rejected the login credential. Run harnex login zai to sign in again.",
                 {
                   cause: error,
                 },

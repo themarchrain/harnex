@@ -1,12 +1,12 @@
-# ZCode unified Node distribution
+# Harnex unified Node distribution
 
 ## Product rules
 
-- The Node distribution is named `zcode`, with executable `bin/zcode.mjs` and installed command `zcode`.
-- `zcode` starts the existing terminal UI. All arguments except a leading `--web` are forwarded unchanged to the existing CLI (including `tui`, prompt, login, resume and internal protocol commands).
-- `zcode --web` starts the existing local HTTP/WebSocket server with bundled Web assets and Agent. Existing Web flags remain available: `--workspace`, `--host`, `--port`, `--open`, `--no-open`, `--token`, `--no-token`.
+- The Node distribution installs the public command `harnex` (no `zcode` alias). The internal archive layout, package entry `bin/zcode.mjs`, and internal runner filename remain unchanged.
+- Standalone Server release archives, stable launchers (`<serverRoot>/bin/harnex` and `harnex.cmd`), OS service descriptors, and remote Source Server bootstrap commands use the same `harnex` executable name; `harnex` starts the existing terminal UI. All arguments except a leading `--web` are forwarded unchanged to the existing CLI (including `tui`, prompt, login, resume and internal protocol commands).
+- `harnex --web` starts the existing local HTTP/WebSocket server with bundled Web assets and Agent. Existing Web flags remain available: `--workspace`, `--host`, `--port`, `--open`, `--no-open`, `--token`, `--no-token`.
 - Only a leading `--web` selects Web mode; a prompt value containing `--web` must remain CLI input. CLI parsing, locale, permissions and sessions keep their existing owner.
-- `zcode --help` includes the Web invocation plus existing CLI help; `zcode --web --help` describes Web flags. `zcode --version` reports the distribution version.
+- `harnex --help` includes the Web invocation plus existing CLI help showing `harnex` as the command name; `harnex --web --help` describes Web flags. `harnex --version` reports the distribution version.
 - Web keeps localhost binding, automatic port selection and non-loopback token defaults. TUI inherits the real terminal in the same process; the launcher must not consume its stdin or print Web status.
 
 ## Ownership and boundaries
@@ -20,7 +20,7 @@ The launcher imports the existing Agent CLI entry in the same process, setting `
 ```mermaid
 sequenceDiagram
     participant User
-    participant Launcher as zcode launcher
+    participant Launcher as harnex launcher
     participant CLI as Existing CLI / TUI
     participant Server as Existing Web server
     participant Agent as Agent app-server
@@ -41,15 +41,15 @@ sequenceDiagram
 - Build with `pnpm build:zcode`; output is `dist/zcode/releases/<version>/zcode-<version>.tar.gz`, plus checksum, `latest.json` and `install.sh`.
 - Node remains required, at the version pinned in `mise.toml`. The archive includes TUI assets for macOS, Linux and Windows (arm64/x64); native functionality must be verified per platform rather than inferred from asset presence.
 - The archive (and `pnpm build:lite`) ships one shared `node-pty` JS tree for every platform, so `@lydell/node-pty-*` prebuilds may only fill platforms the official `node-pty` package does not ship. They must never overwrite the official darwin/win32 prebuilds, because the platform packages are a different version (resize takes 5 arguments, the official JS passes 3). Linux has no official prebuild, so Linux terminal resize in this shared tree still pairs mismatched JS and native; this is a known limit until the shared `node-pty` version changes.
-- Build download URL: `--base-url` overrides `ZCODE_DIST_BASE_URL`; environment overrides `.env.local`, which overrides `.env`. Missing URL fails before building. Installer `ZCODE_DIST_BASE_URL` overrides its embedded default.
-- Installer `ZCODE_DIST_HOME` overrides `~/.zcode/runtime`; `ZCODE_DIST_BIN_DIR` overrides `~/.local/bin`. These release-only variables do not change CLI/session data directories. Installation writes the `zcode` launcher and preserves existing user data.
+- Build download URL: `--base-url` overrides `HARNEX_DIST_BASE_URL`; environment overrides `.env.local`, which overrides `.env`. Missing URL fails before building. Installer `HARNEX_DIST_BASE_URL` overrides its embedded default (legacy `ZCODE_DIST_*` variables are not read).
+- Installer `HARNEX_DIST_HOME` overrides `~/.harnex/runtime`; `HARNEX_DIST_BIN_DIR` overrides `~/.local/bin`. These release-only variables do not change CLI/session data directories. Installation writes the `harnex` launcher and preserves existing user data.
 - `pnpm build:zcode` coexists with the existing `pnpm build:lite` (`scripts/build-zcode-lite.mjs`), which internal CI and release flows may still use; the two commands produce separate outputs (`dist/zcode` and `dist/zcode-lite`) and neither changes the other. Do not automatically delete old Lite installations. Retiring Lite requires confirming that no internal pipeline still depends on it.
 
 ## Acceptance and validation
 
 1. Launcher process tests prove default CLI routing, unchanged CLI arguments, help/version, exit-code propagation and no Web startup in TUI mode.
 2. Web process tests prove leading flag routing, workspace/static-root/Agent configuration, invalid arguments, help and shutdown behavior without requiring a model or network service.
-3. Installer test uses a local fixture archive to prove the installed command is `zcode` and defaults to CLI while forwarding `--web`.
+3. Installer test uses a local fixture archive to prove the installed command is `harnex` (with no `zcode` alias), defaults to CLI, and forwards `--web`.
 4. Build a real release, extract outside the repository, unset workspace module fallbacks, import its TUI/native runtime and interact with it through a pseudo-terminal. Verify first render and clean keyboard exit without sending a model prompt.
 5. Start the same extracted release with `--web`; verify HTML, `/api/server-info`, workspace and WebSocket connection, then stop it.
 6. Run root typecheck, lint and architecture checks. Report actual platform and any unexecuted cross-platform or model-call paths.

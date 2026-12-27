@@ -142,11 +142,11 @@ async function main() {
     `mkdir -p /root/zcode-bootstrap && tar -xzf /root/zcode-server-${target}.tar.gz -C /root/zcode-bootstrap --strip-components=1`,
   );
 
-  log("install archive through bootstrap bin/zcode");
+  log("install archive through bootstrap bin/harnex");
   const serverRoot = "/root/.harnex/server";
   const remoteArchive = `/root/zcode-server-${target}.tar.gz`;
   const { stdout: installOutput } = await ssh(
-    `/root/zcode-bootstrap/bin/zcode update --from-archive ${remoteArchive} --server-root ${serverRoot} --json`,
+    `/root/zcode-bootstrap/bin/harnex update --from-archive ${remoteArchive} --server-root ${serverRoot} --json`,
   );
   const installResult = JSON.parse(installOutput.trim().split("\n").pop());
   assert(installResult.applied === true, `archive install applied, got: ${installOutput}`);
@@ -156,7 +156,7 @@ async function main() {
   );
 
   log("start daemon on remote");
-  const stableZcode = `${serverRoot}/bin/zcode`;
+  const stableZcode = `${serverRoot}/bin/harnex`;
   const serviceEnvironment = verifySystemd
     ? "XDG_RUNTIME_DIR=/run/user/0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/0/bus"
     : "";

@@ -679,7 +679,7 @@ function writeHeadlessWorkspaceHookTrustDiagnostic(
       ...status.items
         .filter((item) => item.configuredEnabled && item.trustState !== "trusted_persistent")
         .map((item) => `pending digest: ${item.hookDeclarationDigest}`),
-      `Review with: zcode hooks trust review --workspace ${JSON.stringify(workspaceTrustCommandArgument(status))}`,
+      `Review with: harnex hooks trust review --workspace ${JSON.stringify(workspaceTrustCommandArgument(status))}`,
     ].join("\n") + "\n",
   );
 }

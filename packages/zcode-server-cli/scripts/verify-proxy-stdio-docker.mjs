@@ -63,14 +63,14 @@ try {
     [
       "mkdir -p /tmp/zcode-bootstrap",
       "tar -xzf /tmp/zcode-server.tar.gz -C /tmp/zcode-bootstrap --strip-components=1",
-      "/tmp/zcode-bootstrap/bin/zcode update --from-archive /tmp/zcode-server.tar.gz --server-root /root/.harnex/server --json",
-      "ZCODE_SERVER_SKIP_SERVICE_REGISTRATION=1 /root/.harnex/server/bin/zcode serve --daemon --server-root /root/.harnex/server --json",
+      "/tmp/zcode-bootstrap/bin/harnex update --from-archive /tmp/zcode-server.tar.gz --server-root /root/.harnex/server --json",
+      "ZCODE_SERVER_SKIP_SERVICE_REGISTRATION=1 /root/.harnex/server/bin/harnex serve --daemon --server-root /root/.harnex/server --json",
     ].join(" && "),
   ]);
   const statusResult = await run("docker", [
     "exec",
     containerName,
-    "/root/.harnex/server/bin/zcode",
+    "/root/.harnex/server/bin/harnex",
     "status",
     "--server-root",
     "/root/.harnex/server",
@@ -109,7 +109,7 @@ try {
       "exec",
       "-i",
       containerName,
-      "/root/.harnex/server/bin/zcode",
+      "/root/.harnex/server/bin/harnex",
       "server",
       "proxy-stdio",
       "--server-root",

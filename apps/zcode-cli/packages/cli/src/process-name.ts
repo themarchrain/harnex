@@ -1,4 +1,4 @@
-export const CLI_COMMAND_NAME = "zcode";
+export const CLI_COMMAND_NAME = "harnex";
 export const CLI_PROCESS_NAME = "zcode-cli";
 const MCP_PROCESS_NAME = "zcode-mcp";
 const PLUGIN_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}$/;

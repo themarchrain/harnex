@@ -427,7 +427,7 @@ test("TUI tells Z.AI users to sign in again after a business API 401", async (t)
       await assert.rejects(completion);
     });
     await React.act(async () => terminal.renderOnce());
-    assert.match(terminal.captureCharFrame(), /Run zcode login zai to sign in again/);
+    assert.match(terminal.captureCharFrame(), /Run harnex login zai to sign in again/);
     assert.doesNotMatch(terminal.captureCharFrame(), /fixture: credential rejected/);
     assert.equal(businessRequests, 1);
     assert.equal(modelRequests, 0);

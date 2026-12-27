@@ -36,7 +36,7 @@ describe("POSIX archive executable modes", () => {
       const cwd = await makeTempDir();
       const archivePath = join(await makeTempDir(), "release.tar.gz");
       const executables = [
-        "bin/zcode",
+        "bin/harnex",
         "runtime/node",
         "runtime/tools/bfs/bfs",
         "runtime/tools/ripgrep/rg",
@@ -323,10 +323,10 @@ describe("stageRelease", () => {
       zcodeCredentialFormat: 2,
     });
 
-    const launcher = await readFile(join(releaseDir, "bin", "zcode"), "utf8");
+    const launcher = await readFile(join(releaseDir, "bin", "harnex"), "utf8");
     expect(launcher).toContain('"$DIR/runtime/node"');
     expect(launcher).toContain('"$DIR/runtime/server-cli.js"');
-    const launcherStat = await stat(join(releaseDir, "bin", "zcode"));
+    const launcherStat = await stat(join(releaseDir, "bin", "harnex"));
     // Bugfix: NTFS 不保留 POSIX exec 位（Windows 上 stat.mode 恒无 0o111 位），
     // 可执行性断言只在 POSIX 宿主上生效；Windows 宿主仍验证文件存在与内容。
     if (process.platform !== "win32") expect(launcherStat.mode & 0o111).not.toBe(0);
@@ -506,7 +506,7 @@ describe("stageRelease", () => {
       ).paths,
     ).not.toContain("runtime/tools");
     expect(staged.archivePath).toMatch(/\.zip$/u);
-    expect(await readFile(join(staged.releaseDir, "bin", "zcode.cmd"), "utf8")).toContain(
+    expect(await readFile(join(staged.releaseDir, "bin", "harnex.cmd"), "utf8")).toContain(
       "node.exe",
     );
     await expect(stat(join(staged.releaseDir, "runtime", "node.exe"))).resolves.toBeTruthy();
