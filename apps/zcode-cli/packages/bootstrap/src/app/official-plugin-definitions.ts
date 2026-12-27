@@ -106,12 +106,11 @@ export const OFFICIAL_CUA_REQUIRED_SEED_PATHS = [
   "skills/computer-use/SKILL.md",
 ] as const;
 
-// 修复原因（2026-08-24）：zcode-guide 原本没有 requiredSeedPaths，seed 丢文件时会静默装出一个
-// 残缺插件而没有任何诊断。0.3.0 起 `/workflow` 与 dynamic-workflows 技能不再随本插件发布
-// （命令编进 CLI，技能进 packages/bundled-skills，见 docs/dynamic-workflow/authoring.md），
+// harnex-guide 需要钉住 seed 必需文件，避免丢文件时静默装出残缺插件而没有任何诊断。
+// `/workflow` 命令编进 CLI、dynamic-workflows 技能在 packages/bundled-skills，都不随本插件发布；
 // 这里钉住的是配置指南技能正文。
-export const OFFICIAL_ZCODE_GUIDE_REQUIRED_SEED_PATHS = [
-  "skills/zcode-configuration-guide/SKILL.md",
+export const OFFICIAL_HARNEX_GUIDE_REQUIRED_SEED_PATHS = [
+  "skills/harnex-configuration-guide/SKILL.md",
 ] as const;
 
 // design 是纯内容型插件（技能 + 设计资源 + SessionStart hook，无 MCP），技能正文按需读取 references/
@@ -387,28 +386,28 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     version: "0.1.0",
   },
   {
-    // 纯内容型插件（只有 commands + skills，无 MCP / 无系统依赖），默认启用，
-    // 让用户/agent 开箱即用地拿到 ZCode 配置指南、自诊断技能与 dynamic workflow 编写指南。
+    // 纯内容型插件（skills，无 MCP / 无系统依赖），默认启用，
+    // 让用户/agent 开箱即用地拿到 Harnex 配置指南与自诊断技能。
     defaultEnabled: true,
     listing: {
-      author: ZAI_AUTHOR,
+      author: { name: "Harnex" },
       category: "utilities",
-      displayName: "ZCode Guide",
-      displayName_i18n: { "zh-CN": "ZCode 使用指南" },
+      displayName: "Harnex Guide",
+      displayName_i18n: { "zh-CN": "Harnex 使用指南" },
       icon: `${OFFICIAL_PLUGIN_ASSETS_BASE_URL}/zcode-guide/icon.png`,
       description_i18n: {
-        "zh-CN": "提供 ZCode 配置指南与插件、技能、MCP、命令和钩子诊断。",
+        "zh-CN": "提供 Harnex 配置指南与插件、技能、MCP、命令和钩子诊断。",
       },
       examplePrompts: [
-        "How do I configure MCP servers in ZCode?",
-        "Diagnose my current ZCode setup",
+        "How do I configure MCP servers in Harnex?",
+        "Diagnose my current Harnex setup",
       ],
       examplePrompts_i18n: {
-        "zh-CN": ["ZCode 里怎么配置 MCP 服务器？", "帮我诊断当前的 ZCode 配置"],
+        "zh-CN": ["Harnex 里怎么配置 MCP 服务器？", "帮我诊断当前的 Harnex 配置"],
       },
     },
-    name: "zcode-guide",
-    requiredSeedPaths: OFFICIAL_ZCODE_GUIDE_REQUIRED_SEED_PATHS,
+    name: "harnex-guide",
+    requiredSeedPaths: OFFICIAL_HARNEX_GUIDE_REQUIRED_SEED_PATHS,
     rootCandidates: [
       "packages/zcode-guide-plugin",
       "../zcode-guide-plugin",

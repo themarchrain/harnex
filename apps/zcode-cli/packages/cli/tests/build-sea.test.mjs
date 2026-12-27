@@ -721,7 +721,7 @@ test("includes bundled official plugin assets", async () => {
     const documentPlugin = manifest.plugins.find((item) => item.name === "documents");
     const restorePlugin = manifest.plugins.find((item) => item.name === "restore-legacy-sessions");
     const skillCreatorPlugin = manifest.plugins.find((item) => item.name === "skill-creator");
-    const zcodeGuidePlugin = manifest.plugins.find((item) => item.name === "zcode-guide");
+    const harnexGuidePlugin = manifest.plugins.find((item) => item.name === "harnex-guide");
     const iosPaths = new Set(iosPlugin?.files.map((file) => file.path));
     const androidPaths = new Set(androidPlugin?.files.map((file) => file.path));
     const browserUsePaths = new Set(browserUsePlugin?.files.map((file) => file.path));
@@ -734,7 +734,7 @@ test("includes bundled official plugin assets", async () => {
     );
     const restorePaths = new Set(restorePlugin?.files.map((file) => file.path));
     const skillCreatorPaths = new Set(skillCreatorPlugin?.files.map((file) => file.path));
-    const zcodeGuidePaths = new Set(zcodeGuidePlugin?.files.map((file) => file.path));
+    const harnexGuidePaths = new Set(harnexGuidePlugin?.files.map((file) => file.path));
 
     assert.equal(typeof assets[seaOfficialPluginManifestAssetKey], "string");
     assert.equal(iosPlugin?.marketplace, "zcode-plugins-official");
@@ -744,7 +744,7 @@ test("includes bundled official plugin assets", async () => {
     assert.equal(documentPlugin?.marketplace, "zcode-plugins-official");
     assert.equal(restorePlugin?.marketplace, "zcode-plugins-official");
     assert.equal(skillCreatorPlugin?.marketplace, "zcode-plugins-official");
-    assert.equal(zcodeGuidePlugin?.marketplace, "zcode-plugins-official");
+    assert.equal(harnexGuidePlugin?.marketplace, "zcode-plugins-official");
     // superpowers 已从内置 SEA 清单移除，断言它不再出现在 manifest 里。
     assert.equal(
       manifest.plugins.some((item) => item.name === "superpowers"),
@@ -810,16 +810,16 @@ test("includes bundled official plugin assets", async () => {
     assert.equal(restorePaths.has("dist/mcp/server.js"), false);
     assert.equal(skillCreatorPaths.has(".zcode-plugin/plugin.json"), true);
     assert.equal(skillCreatorPaths.has("skills/skill-creator/SKILL.md"), true);
-    assert.equal(zcodeGuidePaths.has(".zcode-plugin/plugin.json"), true);
-    assert.equal(zcodeGuidePaths.has("skills/zcode-configuration-guide/SKILL.md"), true);
-    assert.equal(zcodeGuidePaths.has("skills/diagnosing-mcp/SKILL.md"), true);
-    assert.equal(zcodeGuidePaths.has("skills/diagnosing-skills/SKILL.md"), true);
-    assert.equal(zcodeGuidePaths.has("skills/diagnosing-commands/SKILL.md"), true);
-    assert.equal(zcodeGuidePaths.has("skills/diagnosing-hooks/SKILL.md"), true);
-    assert.equal(zcodeGuidePaths.has("skills/diagnosing-plugins/SKILL.md"), true);
-    // 0.3.0：/workflow 与 dynamic-workflows 不再随 zcode-guide 发布（见 bundled skill pack 用例）。
-    assert.equal(zcodeGuidePaths.has("commands/workflow.md"), false);
-    assert.equal(zcodeGuidePaths.has("skills/dynamic-workflows/SKILL.md"), false);
+    assert.equal(harnexGuidePaths.has(".zcode-plugin/plugin.json"), true);
+    assert.equal(harnexGuidePaths.has("skills/harnex-configuration-guide/SKILL.md"), true);
+    assert.equal(harnexGuidePaths.has("skills/diagnosing-mcp/SKILL.md"), true);
+    assert.equal(harnexGuidePaths.has("skills/diagnosing-skills/SKILL.md"), true);
+    assert.equal(harnexGuidePaths.has("skills/diagnosing-commands/SKILL.md"), true);
+    assert.equal(harnexGuidePaths.has("skills/diagnosing-hooks/SKILL.md"), true);
+    assert.equal(harnexGuidePaths.has("skills/diagnosing-plugins/SKILL.md"), true);
+    // 0.3.0：/workflow 与 dynamic-workflows 不再随 harnex-guide 发布（见 bundled skill pack 用例）。
+    assert.equal(harnexGuidePaths.has("commands/workflow.md"), false);
+    assert.equal(harnexGuidePaths.has("skills/dynamic-workflows/SKILL.md"), false);
     // design：技能、规则、脚本、hook 与全量设计资源都要进 SEA；包内 test/ 与 .claude-plugin/ 清单不进。
     const designPlugin = manifest.plugins.find((item) => item.name === "design");
     const designPaths = new Set(designPlugin?.files.map((file) => file.path));
@@ -943,7 +943,7 @@ test("allows skill-only official plugins when SEA runtime assets are required", 
     await writeTestFile(root, "packages/zcode-guide-plugin/.zcode-plugin/plugin.json", "{}");
     await writeTestFile(
       root,
-      "packages/zcode-guide-plugin/skills/zcode-configuration-guide/SKILL.md",
+      "packages/zcode-guide-plugin/skills/harnex-configuration-guide/SKILL.md",
       "",
     );
     // design 是带 hook 的纯内容型插件：requiresRuntime:false，只需 seed 必需文件。

@@ -31,7 +31,7 @@ const OFFICIAL = "zcode-plugins-official";
 const BUILTIN_DOC_IDS = ["documents", "pdf", "presentations", "spreadsheets"].map(
   (name) => `${name}@${OFFICIAL}`,
 );
-const OTHER_DEFAULT_ON_IDS = ["browser-use", "plugin-creator", "skill-creator", "zcode-guide"].map(
+const OTHER_DEFAULT_ON_IDS = ["browser-use", "plugin-creator", "skill-creator", "harnex-guide"].map(
   (name) => `${name}@${OFFICIAL}`,
 );
 const THIRD_PARTY_ID = "team-tools@custom-market";

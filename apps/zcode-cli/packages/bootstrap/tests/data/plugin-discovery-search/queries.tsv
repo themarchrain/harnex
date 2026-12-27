@@ -40,7 +40,7 @@ holdout	为 iOS 启动模拟器	ios-simulator
 holdout	帮我自动化操作桌面应用	computer-use	weak
 holdout	开发并校验一个插件	plugin-creator
 holdout	写一个可复用的技能	skill-creator
-holdout	诊断 MCP 服务器配置	zcode-guide
+holdout	诊断 MCP 服务器配置	harnex-guide
 holdout	矢量绘图工具	vectorcraft
 holdout	音频编辑器	soundcraft
 holdout	图像编辑 PhotoCraft	photocraft

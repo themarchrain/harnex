@@ -24,7 +24,7 @@ const OFFICIAL_BUILTIN_PLUGIN_NAMES = new Set([
   "skill-creator",
   "plugin-creator",
   "superpowers",
-  "zcode-guide",
+  "harnex-guide",
 ]);
 
 const OFFICIAL_PLUGIN_PATH_MARKERS = [

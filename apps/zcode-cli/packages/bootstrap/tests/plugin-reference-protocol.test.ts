@@ -153,15 +153,15 @@ describe("plugins/referenceCatalog protocol", () => {
       for (const entry of result.plugins) {
         expect(entry.pluginId).toBe(`${entry.name}@${entry.marketplace}`);
       }
-      const zcodeGuide = result.plugins.find(
-        (entry) => entry.pluginId === "zcode-guide@zcode-plugins-official",
+      const harnexGuide = result.plugins.find(
+        (entry) => entry.pluginId === "harnex-guide@zcode-plugins-official",
       );
-      expect(zcodeGuide?.icon).toBe(
+      expect(harnexGuide?.icon).toBe(
         "https://cdn-zcode.z.ai/zcode/official-plugin/assets/zcode-guide/icon.png",
       );
       // 内置 seed listing 的本地化显示名沿 display-only 通道进入 catalog，
       // 供 Picker 中文搜索/展示（插件 @ 引用中文搜索）。
-      expect(zcodeGuide?.category).toBeUndefined();
+      expect(harnexGuide?.category).toBeUndefined();
       const enriched = await getPluginReferenceCatalog(
         {} as ZCodeProtocolAgentServerContext,
         {
@@ -169,20 +169,20 @@ describe("plugins/referenceCatalog protocol", () => {
         },
         true,
       );
-      expect(enriched.plugins.find((x) => x.pluginId === zcodeGuide?.pluginId)?.category).toBe(
+      expect(enriched.plugins.find((x) => x.pluginId === harnexGuide?.pluginId)?.category).toBe(
         "utilities",
       );
       expect(enriched.plugins.map((x) => x.pluginId)).toEqual(
         result.plugins.map((x) => x.pluginId),
       );
       expect(() => zcodePluginsReferenceCatalogResultSchema.parse(enriched)).not.toThrow();
-      expect(zcodeGuide?.displayName).toBe("ZCode Guide");
-      expect(zcodeGuide?.displayNameI18n?.["zh-CN"]).toBe("ZCode 使用指南");
-      expect(zcodeGuide?.description).toEqual(expect.any(String));
-      expect(zcodeGuide?.descriptionI18n?.["zh-CN"]).toEqual(expect.any(String));
+      expect(harnexGuide?.displayName).toBe("Harnex Guide");
+      expect(harnexGuide?.displayNameI18n?.["zh-CN"]).toBe("Harnex 使用指南");
+      expect(harnexGuide?.description).toEqual(expect.any(String));
+      expect(harnexGuide?.descriptionI18n?.["zh-CN"]).toEqual(expect.any(String));
       expect(
-        enriched.plugins.find((x) => x.pluginId === zcodeGuide?.pluginId)?.descriptionI18n,
-      ).toEqual(zcodeGuide?.descriptionI18n);
+        enriched.plugins.find((x) => x.pluginId === harnexGuide?.pluginId)?.descriptionI18n,
+      ).toEqual(harnexGuide?.descriptionI18n);
     } finally {
       if (previousStorageDir === undefined) delete process.env.ZCODE_STORAGE_DIR;
       else process.env.ZCODE_STORAGE_DIR = previousStorageDir;

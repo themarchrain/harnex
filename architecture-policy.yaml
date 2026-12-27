@@ -2092,6 +2092,10 @@ exceptions:
       - packages/shared/src/sessionCreateTelemetry.ts
       - packages/shared/src/telemetryRedaction.ts
     reason: 遥测上报链路切除需要修改这四个上游快照收录的既有文件：启动故障中继只保留本地记录，资源窗口移除遥测上报，共享层仅保留 web-remote 兼容解析所需 schema 与遥测脱敏最小函数；不接管 desktop/shared 未受管模块。
+  - id: harnex-guide-office-suggested-prompts-edit
+    rule: unmanaged-new-file
+    paths: [packages/ui/src/v4/officeSuggestedPrompts.ts]
+    reason: 基线已有的办公推荐提示词列表随 harnex-guide 改名同步更新内置指南条目；不新增模块或导入边界，本次不接管 ui 未受管模块。
   - id: assistant-block-order-tool-part-order-edit
     rule: unmanaged-new-file
     paths: [apps/zcode-cli/packages/core/src/agent/tool-part-order.ts]

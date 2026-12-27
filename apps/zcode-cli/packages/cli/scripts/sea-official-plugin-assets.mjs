@@ -204,10 +204,10 @@ export const officialSeaPlugins = [
     // （browser-use 0.3.1 的既有教训，build-sea.test.mjs:564 钉住四处对齐）。
     // 0.3.0：`/workflow` 与 dynamic-workflows 技能移出本插件（见 sea-bundled-skill-assets.mjs）。
     marketplace: "zcode-plugins-official",
-    name: "zcode-guide",
+    name: "harnex-guide",
     packageName: "@zcode/zcode-guide-plugin",
     requiresRuntime: false,
-    requiredSeedPaths: ["skills/zcode-configuration-guide/SKILL.md"],
+    requiredSeedPaths: ["skills/harnex-configuration-guide/SKILL.md"],
     rootPath: join("packages", "zcode-guide-plugin"),
     version: "0.3.0",
   },

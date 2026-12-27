@@ -811,21 +811,21 @@
       }
     },
     {
-      "name": "zcode-guide",
-      "displayName": "ZCode Guide",
+      "name": "harnex-guide",
+      "displayName": "Harnex Guide",
       "category": "utilities",
-      "description": "ZCode usage and self-diagnosis guide: teaches agents and users how to configure MCP servers, commands, skills, hooks, and plugins, and how to locate and fix configuration problems for each.",
+      "description": "Harnex usage and self-diagnosis guide: teaches agents and users how to configure MCP servers, commands, skills, hooks, and plugins in Harnex, and how to locate and fix configuration problems for each.",
       "displayNameI18n": {
-        "zh-CN": "ZCode 使用指南"
+        "zh-CN": "Harnex 使用指南"
       },
       "descriptionI18n": {
-        "zh-CN": "提供 ZCode 配置指南与插件、技能、MCP、命令和钩子诊断。"
+        "zh-CN": "提供 Harnex 配置指南与插件、技能、MCP、命令和钩子诊断。"
       },
       "examplePrompts": [
-        "How do I configure MCP servers in ZCode?",
-        "Diagnose my current ZCode setup",
-        "ZCode 里怎么配置 MCP 服务器？",
-        "帮我诊断当前的 ZCode 配置"
+        "How do I configure MCP servers in Harnex?",
+        "Diagnose my current Harnex setup",
+        "Harnex 里怎么配置 MCP 服务器？",
+        "帮我诊断当前的 Harnex 配置"
       ]
     },
     {

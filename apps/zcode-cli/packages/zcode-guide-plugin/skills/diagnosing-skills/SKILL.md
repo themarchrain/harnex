@@ -1,24 +1,27 @@
 ---
 name: diagnosing-skills
-description: Use to diagnose and fix ZCode skill configuration problems in the ZCode client. Applies when a skill is not discovered, is installed but does not trigger automatically, is shadowed by a higher-precedence skill of the same name, is disabled by configuration, has a SKILL.md frontmatter error, has a truncated description, or disappears because the plugin providing it is disabled. Provides the discovery order, how to inspect skills in the client, common pitfalls, and a step-by-step localization and repair workflow.
+description: Use to diagnose and fix Harnex skill configuration problems in the Harnex client. Applies when a skill is not discovered, is installed but does not trigger automatically, is shadowed by a higher-precedence skill of the same name, is disabled by configuration, has a SKILL.md frontmatter error, has a truncated description, or disappears because the plugin providing it is disabled. Provides the discovery order, how to inspect skills in the client, common pitfalls, and a step-by-step localization and repair workflow.
 ---
 
 # Diagnosing Skill Configuration
 
 Goal: reduce any skill problem to a single concrete fix. A skill "loading successfully" and a skill "triggering" are two different things — distinguish them first.
 
-A person inspects skills in **Settings → Skills** and the **`/` menu** (the Skills group); an agent inspects by reading the skill files at the locations below.
+A person inspects skills in **Settings → Skills** (or **Settings → Plugins → Skills**) and the **`/` menu** (the Skills group); an agent inspects by reading the skill files at the locations below.
 
-## 1. Discovery order (earlier locations take precedence)
+## 1. Discovery order (earlier locations take precedence on load)
 
-1. Explicitly configured roots
-2. User `~/.zcode/skills`
-3. User `~/.agents/skills`
-4. Workspace `.zcode/skills` (from the current directory up to the repository root; every level counts, and a deeper location wins)
-5. Workspace `.agents/skills`
-6. Enabled **plugin** roots (lowest precedence)
+Roots are ordered by ascending priority and merged first-wins by skill name:
 
-Within a level, `.zcode` is scanned before `.agents`. A skill's identity is its **file path**, so same-named skills at different paths are **all discovered**, but only the first in discovery order is loaded — higher-precedence copies shadow the rest. Directories beginning with `.` (except `.system`) and `node_modules` are skipped.
+1. Explicitly configured roots (`skills.roots`) and plugin roots injected ahead of defaults
+2. Workspace `.agents/skills` — from the current working directory up to the git repository root (every level counts, and a deeper location wins)
+3. User `~/.harnex/skills`
+4. User `~/.agents/skills` (plus other external user directories from `SKILL_SOURCE_DEFINITIONS` such as `~/.codex/skills` only when enabled)
+5. Bundled system skill roots
+
+> Critical project rule: workspace skills are discovered **only** in `<dir>/.agents/skills`. Project `.zcode/skills` and project `.harnex/skills` are **deliberately never scanned**, so putting a skill there keeps it invisible. User `~/.zcode/skills` is likewise not a skill root; use `~/.harnex/skills`.
+
+A skill's identity is its **file path**, so same-named skills at different paths are **all discovered**, but only the first in discovery order is loaded — higher-precedence copies shadow the rest. Directories beginning with `.` (except `.system`) and `node_modules` are skipped.
 
 ## 2. SKILL.md format (two-tier failure model)
 
@@ -37,25 +40,25 @@ A skill is a directory containing a `SKILL.md`. Frontmatter is a `---`-delimited
 
 ## 4. Common pitfalls (symptom → cause → fix)
 
-1. **Not discovered — wrong directory** — absent from the Skills list. It is not directly under a discovery root, or the file is not named `SKILL.md` (case-sensitive on Linux). → Move the skill directory under a real root: `~/.zcode/skills/<name>/SKILL.md` or `<repo>/.zcode/skills/<name>/SKILL.md`.
-2. **Skipped inside a dot-directory** — a skill under, for example, `~/.zcode/skills/.foo/` never appears. Directories beginning with `.` (except `.system`) are excluded. → Rename to remove the leading `.`.
+1. **Not discovered — wrong directory** — absent from the Skills list. It is not directly under a scanned root, or the file is not named `SKILL.md` (case-sensitive on Linux). In particular, `<repo>/.zcode/skills/<name>/` and `<repo>/.harnex/skills/<name>/` are **not** scanned. → Move the skill directory to `~/.harnex/skills/<name>/SKILL.md` (user scope) or `<repo>/.agents/skills/<name>/SKILL.md` (project scope).
+2. **Skipped inside a dot-directory** — a skill under, for example, `~/.harnex/skills/.foo/` never appears. Directories beginning with `.` (except `.system`) are excluded. → Rename to remove the leading `.`.
 3. **Not triggering — weak or empty description** — it appears but the model never invokes it. Without frontmatter the description is empty, and it is truncated to ~250 characters when presented. → Add a frontmatter `description` and `when_to_use`, front-loading the trigger wording within the first ~250 characters.
-4. **Shadowed by a higher-precedence skill of the same name** — your edits have no effect. On load the first same-named skill wins; user overrides workspace overrides plugin, and a deeper working-directory location overrides the repository root. → Find the higher-precedence copy in discovery order and rename or remove it.
-5. **Disabled by configuration** — a known-good skill disappears entirely. The configuration disables it by absolute path. → In `~/.zcode/cli/config.json` (or the workspace `.zcode/config.json`), set that path's `enable` to `true` or remove the override.
+4. **Shadowed by a higher-precedence skill of the same name** — your edits have no effect. On load the first same-named skill in discovery order wins: workspace `.agents/skills` (deeper directory first) precedes `~/.harnex/skills`, which precedes `~/.agents/skills` and plugin roots. → Find the higher-precedence copy in discovery order and rename or remove it.
+5. **Disabled by configuration** — a known-good skill disappears entirely. The configuration disables it by absolute path (via `skillOverrides` or `skills.<absolute-path>` in `~/.harnex/cli/config.json` or the workspace config). → In `~/.harnex/cli/config.json` (or `<repo>/.zcode/config.json`), set `skillOverrides.<absolute-path>` to `true` (or `{ "enable": true }`) or remove the override, or toggle it back on in **Settings → Skills**.
 6. **Frontmatter parse error or wrong shape** — `name`/`description` missing or garbled. The parser reads only top-level scalars; indented keys are ignored, and multi-line values need `>` or `|`. → Keep `name`/`description` as top-level scalars and use `description: >` with an indented continuation for long text.
 7. **Missing SKILL.md** — the directory exists but the skill never appears. → Ensure the file is named exactly `SKILL.md`.
 8. **Description too long (over 1024 characters)** — the skill still loads, but `description` is truncated to 1024 characters (with a warning diagnostic) and further truncated to ~250 characters when presented to the model. → Trim `description` under 1024 characters, front-load trigger phrases in the first ~250 characters, and move detail into the body.
-9. **An `.agents` copy is shadowed by a same-named `.zcode` copy** — it is discovered but the `.zcode` copy is what loads, because `.zcode` is scanned first within a level. → Remove the `.zcode` duplicate or rename one.
-10. **A plugin skill disappears because the plugin is disabled or suppressed** — a disabled plugin contributes no skill roots. → Enable the plugin in **Settings → Plugin Management**, or remove it from the suppressed-built-ins list.
-11. **Path-versus-name confusion** — a skill is invoked by `name` or `plugin:skill`, not by file path and not with a leading `/`. → Reference the exact name.
-12. **The whole skill subsystem is off** — no skills appear and the skill tool reports it is not configured. The skill feature or `skills.enabled` is false. → Set both to `true` (both default to true).
+9. **Symlink or path confusion when editing** — UI writes may reference a symlink target realpath while the scanner lists `~/.harnex/skills`. Disabling by one spelling can leave the other spelling active. → Check the resolved path shown in **Settings → Skills** and clear both overrides if present.
+10. **A plugin skill disappears because the plugin is disabled or suppressed** — a disabled plugin contributes no skill roots. → Enable the plugin in **Settings → Plugins**, or remove it from the suppressed-built-ins list.
+11. **Path-versus-name confusion** — a skill is invoked by `name` or `plugin:skill`, not by file path and not with a leading `/`. → Reference the exact name (for example `harnex-guide:harnex-configuration-guide` or `harnex-configuration-guide`).
+12. **The whole skill subsystem is off** — no skills appear and the skill tool reports it is not configured. The skill feature or `skills.enabled` is false. → Set `skills.enabled: true` in `~/.harnex/cli/config.json` (it defaults to true).
 
 ## 5. Localization workflow (in order; stop when the cause is found)
 
-1. **Is the subsystem on?** In `~/.zcode/cli/config.json` (and the workspace file) confirm the skill feature and `skills.enabled`; either being false disables discovery — pitfall 12.
-2. **Is it discovered at all?** Check **Settings → Skills**, and read the skill files from the **same working directory the session runs in** (discovery is relative to it). Absent entirely → pitfalls 1, 2, 5, 7, 10, or 12.
+1. **Is the subsystem on?** In `~/.harnex/cli/config.json` (and the workspace file) confirm `skills.enabled` is not `false` — pitfall 12.
+2. **Is it discovered at all?** Check **Settings → Skills**, and read the skill files from the **same working directory the session runs in** (project discovery walks from that directory up to `.git`). Absent entirely → pitfalls 1, 2, 5, 7, 10, or 12.
 3. **Check for load failures.** A skill present on disk but not listed usually has a frontmatter problem: missing `name`/`description` or a malformed frontmatter line — pitfall 6.
 4. **Which file actually wins?** Walk the discovery order for the name and compare the first matching `SKILL.md` to the file you edited. A mismatch means shadowing — pitfalls 4 and 9.
-5. **Is it disabled?** Look in both configuration files for the skill's absolute path with `enable: false`.
+5. **Is it disabled?** Look in both configuration files for `skillOverrides` (or `skills` path toggles) referencing the skill's absolute path with `false` or `{ "enable": false }`.
 6. **A plugin skill?** If the name is `plugin:skill`, confirm the plugin is enabled and not suppressed.
 7. **Discovered but will not trigger?** Inspect the `description`/`when_to_use`; empty or overly long/truncated → pitfalls 3 and 8.
