@@ -406,7 +406,6 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
                 onThemeChange={changeTheme}
                 onSettingsButtonClick={openSettings}
                 onUsageClick={openSettings}
-                onLogin={props.onLogin}
                 onLogout={props.onLogout}
                 user={props.user}
                 workspacePath={props.workspacePath}

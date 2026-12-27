@@ -1838,13 +1838,8 @@ const zhCN: Record<string, string> = {
   "welcome.login": "登录",
   "welcome.loggingIn": "登录中...",
   "welcome.loginFailed": "登录失败",
-  "login.title": "欢迎来到 ZCode",
-  "login.description": "登录 Z.AI，开始使用 ZCode",
-  "login.copyright": "© 2026 北京智谱华章科技股份有限公司",
-  "login.agreement.prefix": "登录即表示同意",
-  "login.agreement.conjunction": "和",
-  "login.agreement.terms": "用户协议",
-  "login.agreement.privacy": "隐私政策",
+  "login.title": "欢迎使用 Harnex",
+  "login.description": "配置自有 API Key 即可开始使用，也可暂时跳过进入工作台",
   "login.singleLogin.browserButton": "浏览器授权登录",
   // 切换链接使用目标区域语言，和当前界面语言相反：给目标区域用户看的入口。
   "login.singleLogin.switchToGlobal": "Switch to Global",
@@ -1900,7 +1895,6 @@ const zhCN: Record<string, string> = {
 
   // 应用头部
   "app.currentTheme": "当前: {theme}",
-  "app.login": "连接使用",
   "app.logout": "断开连接",
   "logout.confirm.title": "断开连接并重启 ZCode？",
   "logout.confirm.descriptionWithRunningSessions":
@@ -1912,7 +1906,6 @@ const zhCN: Record<string, string> = {
   "sidebar.profile.copyUserId": "点击复制用户 ID",
   "sidebar.profile.userIdCopied": "用户 ID 已复制",
   "sidebar.profile.userIdCopyFailed": "复制失败，请重试",
-  "sidebar.profile.notLoggedIn": "连接使用",
   "app.selectFile": "选择文件以开始",
   "app.workspace": "工作区",
   "browser.title": "浏览器",

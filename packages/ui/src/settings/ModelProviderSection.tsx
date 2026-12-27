@@ -16,7 +16,6 @@ import {
   type ProviderFamilyDomain,
   type OAuthProviderId,
   type OAuthAccountAvailability,
-  isZaiOAuthProvider,
   resolveModelProviderFamilyIdByProviderId,
   resolveModelProviderFamilySpecByProviderId,
   resolveProviderFamilyDomainFromOAuthProvider,
@@ -392,7 +391,6 @@ export function ModelProviderSection({
   const codingPlanStatusSyncAttemptsRef = useRef(
     new Map<string, "inFlight" | "succeeded" | "failed">(),
   );
-  const requestLoginEntry = useZCodeStore((state) => state.requestLoginEntry);
   const setUser = useZCodeStore((state) => state.setUser);
   const oauthError = useZCodeStore((state) => state.oauthError);
   const setOAuthError = useZCodeStore((state) => state.setOAuthError);
@@ -776,53 +774,34 @@ export function ModelProviderSection({
       providerId: OAuthProviderId,
       providerName: string,
       status: CodingPlanStatus,
-      options?: CodingPlanLoginOptions,
+      _options?: CodingPlanLoginOptions,
     ) => {
       setPresetSubscriptionProviderId(presetId);
       setCodingPlanStatusSyncProviderId(presetId);
-      logger.info("[ModelProviderSection] 请求通过统一登录入口登录并连接 Coding Plan", {
+      logger.info("[ModelProviderSection] 请求发起 Coding Plan OAuth 授权", {
         presetId,
         providerId,
         providerName,
         status,
-        forceOAuth: options?.forceOAuth === true,
       });
       void (async () => {
-        let availability = accountAvailability;
-        const family = resolveProviderFamilyDomainFromOAuthProvider(providerId);
-        if (
-          options?.forceOAuth !== true &&
-          family &&
-          !availability?.families.includes(family) &&
-          availability?.loginProvider
-        ) {
-          try {
-            availability = await oauthService.refreshAccountProfile();
-            setAccountAvailability(availability);
-          } catch (error) {
-            logger.warn("[ModelProviderSection] 补关联失败，保留当前登录", {
-              name: error instanceof Error ? error.name : "unknown",
-            });
-          }
+        try {
+          const { authorizeUrl, state, provider } = await oauthService.startOAuth(providerId);
+          platform.registerOAuthState({ state, provider });
+          await platform.openExternal(authorizeUrl);
+        } catch (error) {
+          setPresetSubscriptionProviderId((current) => (current === presetId ? null : current));
+          setCodingPlanStatusSyncProviderId((current) => (current === presetId ? null : current));
+          throw error;
         }
-        if (options?.forceOAuth !== true && family && availability?.families.includes(family)) {
-          try {
-            await refreshProviderPanelAfterAuthChange({});
-          } finally {
-            setPresetSubscriptionProviderId((current) => (current === presetId ? null : current));
-            setCodingPlanStatusSyncProviderId((current) => (current === presetId ? null : current));
-          }
-          return;
-        }
-        const provider = availability?.loginProvider;
-        requestLoginEntry(provider && isZaiOAuthProvider(provider) ? provider : undefined);
-      })().catch((error) =>
-        logger.warn("[ModelProviderSection] 连接套餐失败", {
+      })().catch((error) => {
+        logger.warn("[ModelProviderSection] 发起套餐 OAuth 授权失败", {
           name: error instanceof Error ? error.name : "unknown",
-        }),
-      );
+        });
+        setOAuthError(error instanceof Error ? error.message : String(error));
+      });
     },
-    [accountAvailability, oauthService, refreshProviderPanelAfterAuthChange, requestLoginEntry],
+    [oauthService, platform, setOAuthError],
   );
 
   const handleCodingPlanDisconnect = useCallback(

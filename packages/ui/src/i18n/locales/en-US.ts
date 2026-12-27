@@ -2016,13 +2016,8 @@ const enUS: Record<string, string> = {
   "welcome.login": "Login",
   "welcome.loggingIn": "Logging in...",
   "welcome.loginFailed": "Login failed",
-  "login.title": "Welcome to ZCode",
-  "login.description": "Log in to Z.AI to start using ZCode",
-  "login.copyright": "© 2026 ZCode All rights reserved.",
-  "login.agreement.prefix": "By signing in, you agree to our",
-  "login.agreement.conjunction": "and",
-  "login.agreement.terms": "Terms of Service",
-  "login.agreement.privacy": "Privacy Policy",
+  "login.title": "Welcome to Harnex",
+  "login.description": "Configure your own API key to get started, or skip for now to enter the workbench.",
   "login.singleLogin.browserButton": "Login with Browser",
   // 切换链接使用目标区域语言，和当前界面语言相反：给目标区域用户看的入口。
   "login.singleLogin.switchToGlobal": "Switch to Global",
@@ -2085,7 +2080,6 @@ const enUS: Record<string, string> = {
 
   // App header
   "app.currentTheme": "Current: {theme}",
-  "app.login": "Connect",
   "app.logout": "Disconnect",
   "logout.confirm.title": "Disconnect and restart ZCode?",
   "logout.confirm.descriptionWithRunningSessions":
@@ -2098,7 +2092,6 @@ const enUS: Record<string, string> = {
   "sidebar.profile.copyUserId": "Click to copy user ID",
   "sidebar.profile.userIdCopied": "User ID copied",
   "sidebar.profile.userIdCopyFailed": "Copy failed. Please try again",
-  "sidebar.profile.notLoggedIn": "Connect",
   "app.selectFile": "Select a file to get started",
   "app.workspace": "Workspace",
   "browser.title": "Browser",
