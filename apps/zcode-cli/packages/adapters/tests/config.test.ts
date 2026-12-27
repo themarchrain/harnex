@@ -861,6 +861,16 @@ describe("config adapters", () => {
     expect(config.logging?.level).toBeUndefined();
   });
 
+  it("ignores legacy ZCODE_STORAGE_DIR in favor of HARNEX_STORAGE_DIR", () => {
+    expect(parseEnvConfig({ ZCODE_STORAGE_DIR: "/tmp/legacy" }).storage?.dir).toBeUndefined();
+    expect(
+      parseEnvConfig({
+        HARNEX_STORAGE_DIR: "/tmp/harnex-storage",
+        ZCODE_STORAGE_DIR: "/tmp/legacy",
+      }).storage?.dir,
+    ).toBe("/tmp/harnex-storage");
+  });
+
   it("loads the supported memory config fields", async () => {
     const dir = await mkdtemp(join(tmpdir(), "zcode-config-memory-"));
     const path = join(dir, "config.json");

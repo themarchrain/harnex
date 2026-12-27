@@ -22,7 +22,8 @@ export function parseEnvConfig(
     if (value === undefined) continue;
 
     // HARNEX_STORAGE_DIR 属于对外契约变量，只从 HARNEX_ 前缀读取；
-    // 其余内部配置键仍按原 ZCODE_ 前缀解析，避免宿主旧 ZCODE_STORAGE_DIR 串入存储目录。
+    // 旧 ZCODE_STORAGE_DIR 不映射存储目录，其余内部配置键仍按原 ZCODE_ 前缀解析。
+    if (key === `${prefix}STORAGE_DIR`) continue;
     const configKey =
       key === "HARNEX_STORAGE_DIR"
         ? "STORAGE_DIR"

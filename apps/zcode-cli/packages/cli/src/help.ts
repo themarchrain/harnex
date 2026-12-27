@@ -5,7 +5,5 @@ export function formatCliHelp(
   locale?: UiLocale,
   detectedLocale?: SupportedLocale,
 ): string {
-  return getZCodeCopy(locale, detectedLocale)
-    .cli.help(version)
-    .replace(/(?<![\w@])zcode(?=\s|$|[\[\]])/gu, "harnex");
+  return getZCodeCopy(locale, detectedLocale).cli.help(version);
 }

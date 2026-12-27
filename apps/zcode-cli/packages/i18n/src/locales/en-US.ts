@@ -7,12 +7,12 @@ export const enUS: ZCodeCopy = {
       localeUnsupported: (value) =>
         `Unsupported --locale value: ${value}. Supported locales: en-US, zh-CN, auto.`,
     },
-    help: (version) => `zcode ${version}
+    help: (version) => `harnex ${version}
 
 Usage:
-  zcode [command] [options]
+  harnex [command] [options]
 
-With no command, zcode opens the full-screen TUI.
+With no command, harnex opens the full-screen TUI.
 
 Commands:
   app-server Run the ZCode Protocol stdio app server
