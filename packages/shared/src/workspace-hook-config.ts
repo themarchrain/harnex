@@ -18,7 +18,11 @@ export const WORKSPACE_HOOK_EVENT_NAMES = [
 ] as const;
 
 export type WorkspaceHookEventName = (typeof WORKSPACE_HOOK_EVENT_NAMES)[number];
-export type WorkspaceHookConfigFileKind = "zcode.json" | ".zcode/config.json" | "explicit";
+export type WorkspaceHookConfigFileKind =
+  | "zcode.json"
+  | ".zcode/config.json"
+  | ".agents/settings.json"
+  | "explicit";
 
 const positiveNumberSchema = z.number().finite().positive();
 
@@ -184,6 +188,7 @@ function buildWorkspaceHookCandidatePaths(directories: readonly string[]): strin
   return directories.flatMap((directory) => [
     join(directory, "zcode.json"),
     join(directory, ".zcode", "config.json"),
+    join(directory, ".agents", "settings.json"),
   ]);
 }
 
@@ -239,19 +244,29 @@ export function createWorkspaceHookSourceInput(input: {
   const canonicalPath = resolve(input.path);
   const explicitProjectConfig = input.explicitProjectConfig === true;
   const configDirectory = dirname(canonicalPath);
+  const configDirectoryName = basename(configDirectory);
+  const configFileName = basename(canonicalPath);
+  const isAgentsSettings =
+    configDirectoryName === ".agents" && configFileName === "settings.json";
   return {
     canonicalPath,
-    baseDir: basename(configDirectory) === ".zcode" ? dirname(configDirectory) : configDirectory,
+    baseDir:
+      configDirectoryName === ".zcode" || configDirectoryName === ".agents"
+        ? dirname(configDirectory)
+        : configDirectory,
     discoveryOrder: input.discoveryOrder,
     configFileKind: explicitProjectConfig
       ? "explicit"
-      : basename(canonicalPath) === "zcode.json"
-        ? "zcode.json"
-        : ".zcode/config.json",
+      : isAgentsSettings
+        ? ".agents/settings.json"
+        : configFileName === "zcode.json"
+          ? "zcode.json"
+          : ".zcode/config.json",
     explicitProjectConfig,
     editable:
       !explicitProjectConfig &&
-      canonicalPath === resolve(input.workingDirectory, ".zcode", "config.json"),
+      (canonicalPath === resolve(input.workingDirectory, ".agents", "settings.json") ||
+        canonicalPath === resolve(input.workingDirectory, ".zcode", "config.json")),
     hooks: input.hooks,
   };
 }

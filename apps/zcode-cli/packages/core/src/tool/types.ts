@@ -278,6 +278,7 @@ export interface ToolExecutionContext {
   setWorkingDirectory?: (cwd: string) => Promise<void> | void;
   workingDirectory: string;
   workspaceRoot: string;
+  cliStorageRoot?: string;
   workspaceIdentity?: string;
   /** 会话所属 workspace 的 key；受管 worktree 会话 = 项目，不等于 workingDirectory。 */
   workspaceKey?: string;

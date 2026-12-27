@@ -20,6 +20,7 @@ import {
 } from "../src/tool/handlers/plan-mode.js";
 import { createToolRegistry } from "../src/tool/registry.js";
 import { MemoryFileSystem } from "./memory-test-utils.js";
+import { resolveApprovedPlanFilePath } from "../src/runtime/helpers/plan-file-continuity.js";
 
 describe("plan mode tools", () => {
   it("enters plan mode without requesting approval", async () => {
@@ -145,7 +146,13 @@ describe("plan mode tools", () => {
     expect(result.modelContent).toContain("User has approved your plan");
     expect(result.modelContent).toContain("## Approved Plan");
     expect(
-      fileSystemPort.files["/workspace/project/.zcode/plans/plan-sess_exit-plan-mode.md"],
+      fileSystemPort.files[
+        resolveApprovedPlanFilePath({
+          cliStorageRoot: "/storage/cli",
+          sessionId,
+          workspaceRoot: "/workspace/project",
+        })
+      ],
     ).toBe("\n  1. Update the service boundary\n2. Add tests\n\n");
     expect(mode).toBe("build");
     expect(prePlanMode).toBeUndefined();
@@ -465,6 +472,7 @@ function createPlanModeExecutor(input: {
       input.events.push(event);
     },
     fileSystemPort: input.fileSystemPort ?? new MemoryFileSystem({}),
+    getCliStorageRoot: () => "/storage/cli",
     getMode: input.mode,
     permissionBroker: input.permissionBroker,
     permissionService: new PermissionService(defaultPermissionConfig),

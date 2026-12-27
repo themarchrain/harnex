@@ -109,12 +109,18 @@ export function restorePostCompactFiles(
   },
 ): Promise<PostCompactFileRestore> {
   const instructions = runtime.contextSourceSnapshot?.userInstructions;
+  const cliStorageRoot = runtime.config?.memory?.cliStorageRoot;
   return buildPostCompactFileRestore({
     excludedPaths: [
-      resolveApprovedPlanFilePath({
-        sessionId: runtime.sessionId,
-        workspaceRoot: runtime.workspaceRoot,
-      }),
+      ...(cliStorageRoot
+        ? [
+            resolveApprovedPlanFilePath({
+              cliStorageRoot,
+              sessionId: runtime.sessionId,
+              workspaceRoot: runtime.workspaceRoot,
+            }),
+          ]
+        : []),
       ...(runtime.memoryRoot ? [join(runtime.memoryRoot, MEMORY_INDEX_FILE_NAME)] : []),
       ...(instructions
         ? normalizedInstructionSources(instructions).map((source) => source.filePath)

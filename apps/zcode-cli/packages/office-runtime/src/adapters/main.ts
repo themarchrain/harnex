@@ -3,7 +3,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { OfficeError } from "#office/contract.ts";
 import { createDocumentOwner } from "#office/app/documents.ts";
-import { createWorkspaceFiles, createDocumentImporter } from "#office/adapters/files.ts";
+import {
+  createDocumentImporter,
+  createWorkspaceFiles,
+  resolveOfficeCliStorageRoot,
+} from "#office/adapters/files.ts";
 import { createOfficeServer } from "#office/adapters/server.ts";
 import { PARSERS } from "#office/adapters/parsers.ts";
 
@@ -16,9 +20,10 @@ export async function main(): Promise<void> {
     standardFontDataUrl: `${join(assetRoot, "pdfjs/standard_fonts")}/`,
   };
   const workspace = process.env.ZCODE_WORKSPACE_ROOT || process.cwd();
+  const cliStorageRoot = resolveOfficeCliStorageRoot();
 
   const owner = createDocumentOwner({
-    files: createWorkspaceFiles(workspace),
+    files: createWorkspaceFiles(workspace, { cliStorageRoot }),
     async parse(file) {
       const parse = PARSERS[file.kind];
       if (!parse) throw new OfficeError("unsupported_type", `Unsupported file: ${file.path}`);
@@ -28,7 +33,10 @@ export async function main(): Promise<void> {
 
   const reportCleanupError = (error: unknown) =>
     process.stderr.write(`Document import cleanup: ${String(error)}\n`);
-  const importer = createDocumentImporter(workspace, { onCleanupError: reportCleanupError });
+  const importer = createDocumentImporter(workspace, {
+    cliStorageRoot,
+    onCleanupError: reportCleanupError,
+  });
   await importer.initialize();
   const server = createOfficeServer({ owner, assetRoot, importer });
   let stopping = false;

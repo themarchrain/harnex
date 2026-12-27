@@ -262,6 +262,7 @@ function createRuntimeToolExecutor(
     getWorkingDirectory: () => runtime.workingDirectory,
     setWorkingDirectory: runtime.setWorkingDirectory.bind(runtime),
     getWorkspaceRoot: () => runtime.workspaceRoot,
+    getCliStorageRoot: () => runtime.config.memory?.cliStorageRoot,
     workspaceIdentity: runtime.config.workspaceIdentity?.toString(),
     workspaceKey: runtime.config.workspaceKey,
     remoteSessionId: runtime.config.remoteSessionId,

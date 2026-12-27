@@ -17,6 +17,7 @@ const { kinds, title } = JSON.parse(await readFile(join(root, "package.json"), "
 const has = (...wanted) => wanted.every((kind) => kinds.includes(kind));
 const ui = (path) => `ui://${name}/${path}`;
 const workspace = await mkdtemp(join(tmpdir(), `${name}-smoke-`));
+const storageRoot = await mkdtemp(join(tmpdir(), `${name}-storage-`));
 await cp(join(here, "fixtures"), join(workspace, "docs"), {
   recursive: true,
   filter: (path) => !path.endsWith(".py"),
@@ -43,7 +44,11 @@ try {
       command: process.execPath,
       args: [join(root, "dist/server.mjs")],
       cwd: workspace,
-      env: { PATH: process.env.PATH ?? "", ZCODE_WORKSPACE_ROOT: workspace },
+      env: {
+        PATH: process.env.PATH ?? "",
+        HARNEX_STORAGE_DIR: storageRoot,
+        ZCODE_WORKSPACE_ROOT: workspace,
+      },
       stderr: "pipe",
     }),
   );
@@ -311,4 +316,5 @@ try {
 } finally {
   await client.close();
   await rm(workspace, { recursive: true, force: true });
+  await rm(storageRoot, { recursive: true, force: true });
 }

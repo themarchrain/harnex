@@ -1860,6 +1860,7 @@ describe("AgentRuntime manual compact", () => {
   it("re-reads recent files from disk after compact and keeps them in the live read state", async () => {
     const sessionId = createSessionId("runtime-compact-read-state-reminder");
     const workspace = "/tmp/zcode-runtime-compact-read-state";
+    const cliStorageRoot = "/storage/cli";
     const requests: Array<Array<{ role: string; content: string }>> = [];
     let normalResponseCount = 0;
     const files = {
@@ -1870,7 +1871,7 @@ describe("AgentRuntime manual compact", () => {
       unreadable: `${workspace}/src/unreadable.ts`,
       bashBackfill: `${workspace}/src/bash-backfill.ts`,
       instructions: `${workspace}/AGENTS.md`,
-      plan: resolveApprovedPlanFilePath({ sessionId, workspaceRoot: workspace }),
+      plan: resolveApprovedPlanFilePath({ cliStorageRoot, sessionId, workspaceRoot: workspace }),
       memory: "/Users/dev/.codex/memories/private-note.md",
     };
     // 修复原因：读取失败时曾直接取错误的 code，抛出的不是对象（如 null）时会让整个 compact 失败。
@@ -1937,6 +1938,7 @@ describe("AgentRuntime manual compact", () => {
         mode: "yolo",
         systemPrompt: "You are a compact read-state reminder test agent.",
         workingDirectory: workspace,
+        memory: { cliStorageRoot, enabled: false },
       },
       {
         contextSourcePort,
@@ -2487,8 +2489,15 @@ describe("AgentRuntime manual compact", () => {
     const store = createRecordingSessionStore();
     const requests: Array<{ messages: Array<{ content: unknown; role: string }> }> = [];
     const planMarker = "E2E_PLAN_FILE_COMPACT_CONTINUITY_MARKER";
+    const workspaceRoot = "/workspace/project";
+    const cliStorageRoot = "/storage/cli";
+    const planPath = resolveApprovedPlanFilePath({
+      cliStorageRoot,
+      sessionId,
+      workspaceRoot,
+    });
     const fileSystemPort = new MemoryFileSystem({
-      "/workspace/project/.zcode/plans/plan-sess_runtime-compact-plan-file-reference.md": `1. Preserve ${planMarker}\n2. Continue after compact`,
+      [planPath]: `1. Preserve ${planMarker}\n2. Continue after compact`,
     });
     const modelImplementation = {
       async generateText(request: {
@@ -2517,7 +2526,8 @@ describe("AgentRuntime manual compact", () => {
       sessionId,
       {
         systemPrompt: "You are a compact plan-file reference test agent.",
-        workingDirectory: "/workspace/project",
+        workingDirectory: workspaceRoot,
+        memory: { cliStorageRoot, enabled: false },
       },
       {
         eventStore,
@@ -2561,6 +2571,7 @@ describe("AgentRuntime manual compact", () => {
       {
         systemPrompt: "You are a compact plan-file reference test agent.",
         workingDirectory: "/workspace/unused-before-resume",
+        memory: { cliStorageRoot, enabled: false },
       },
       {
         eventStore,

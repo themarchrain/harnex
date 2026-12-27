@@ -2511,3 +2511,11 @@ exceptions:
     rule: unmanaged-new-file
     paths: [apps/zcode-cli/packages/cli/src/tui-prompt-handler-runtime.ts]
     reason: 已入库的 TUI 进程运行时准备只删除已移除的事件遥测析构接线并把环境清洗改为同步调用；provider registry 启动、App 创建顺序与环境清洗语义不变，不接管整个 zcode-cli 目录。
+  - id: project-agents-config-snapshot-files
+    rule: unmanaged-new-file
+    paths:
+      - apps/zcode-cli/packages/bootstrap/src/zcode-protocol/saved-workflows-run.ts
+      - apps/zcode-cli/packages/core/src/permission/workflow-draft-path.ts
+      - apps/zcode-cli/packages/core/src/tool/handlers/workflow-drafts.ts
+      - packages/services/src/file/workspaceFileIgnore.ts
+    reason: 项目声明配置统一收敛到 .agents/ 时需要修改这四个已纳入上游快照的既有文件：保存工作流运行加载、工作流草稿路径与工具草稿处理只切换路径常量，工作区文件忽略规则只切换 .agentsignore 文件名与模板提示。不新增文件、owner、协议或模块边界，接管整个 zcode-cli 或 services 未受管模块不在本次范围内。

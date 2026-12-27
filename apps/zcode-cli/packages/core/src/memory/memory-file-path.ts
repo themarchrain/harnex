@@ -17,6 +17,7 @@ const SENSITIVE_MEMORY_PATH_SEGMENTS = new Set([
   ".claude",
   ".zcode",
   ".harnex",
+  ".agents",
   "skills",
   "commands",
   "agents",

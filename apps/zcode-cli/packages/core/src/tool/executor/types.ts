@@ -157,6 +157,7 @@ export interface ToolExecutorOptions {
   getWorkingDirectory?: () => string;
   setWorkingDirectory?: (cwd: string) => Promise<void> | void;
   getWorkspaceRoot?: () => string;
+  getCliStorageRoot?: () => string | undefined;
   getMemoryRoot?: () => string | undefined;
   traceContext?: TraceContext;
   mode?: CollaborationMode;
@@ -304,6 +305,7 @@ export interface ToolExecutorDeps {
   getWorkingDirectory: () => string;
   setWorkingDirectory?: (cwd: string) => Promise<void> | void;
   getWorkspaceRoot: () => string;
+  getCliStorageRoot?: () => string | undefined;
   workspaceIdentity?: string;
   workspaceKey?: string;
   remoteSessionId?: string;

@@ -1,4 +1,5 @@
-import { basename, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 import {
   createWorkspaceHookBundleSnapshot,
   type WorkspaceHookBundleSnapshot,
@@ -29,7 +30,7 @@ export function createWorkspaceHookReviewMutationPort(
   options: WorkspaceHookReviewMutationPortOptions,
 ): WorkspaceHookReviewMutationPort {
   const workingDirectory = resolve(options.workingDirectory);
-  const editableConfigPath = resolve(workingDirectory, ".zcode", "config.json");
+  const editableConfigPath = resolveEditableConfigPath(workingDirectory);
   const lockKey = editableConfigPath;
 
   return {
@@ -105,6 +106,13 @@ async function rebuildSnapshot(
     );
   }
   return createWorkspaceHookBundleSnapshot(snapshot);
+}
+
+function resolveEditableConfigPath(workingDirectory: string): string {
+  const canonical = resolve(workingDirectory, ".agents", "settings.json");
+  if (existsSync(canonical)) return canonical;
+  const legacy = resolve(workingDirectory, ".zcode", "config.json");
+  return existsSync(legacy) ? legacy : canonical;
 }
 
 async function withWorkspaceMutationLock<T>(key: string, operation: () => Promise<T>): Promise<T> {

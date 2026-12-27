@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import { InMemoryJournalStore } from "@zcode/dynamic-workflow";
 import { runWorkflowScript } from "../src/index.js";
 import { AutoDriver } from "./auto-driver.js";
-import { askSpecsFor, TEST_CWD } from "./helpers.js";
+import { askSpecsFor, TEST_CWD, TEST_CLI_STORAGE_ROOT } from "./helpers.js";
 
 const RUN = "run";
 
@@ -39,6 +39,7 @@ describe("run metadata through the real entry point", () => {
       // 调用方给定的元数据：verbatim 递到 EngineConfig，harness 不加工。
       scriptHash: "caller-computed-hash",
       parentSessionId: "sess_parent",
+      cliStorageRoot: TEST_CLI_STORAGE_ROOT,
       cwd: TEST_CWD,
       toolCallId: "call-origin",
     });
@@ -69,6 +70,7 @@ describe("run metadata through the real entry point", () => {
     await runWorkflowScript({
       scriptText: SCRIPT,
       runId: RUN,
+      cliStorageRoot: TEST_CLI_STORAGE_ROOT,
       cwd: TEST_CWD,
       caps: { maxConcurrency: 16 },
       askSpecs: askSpecsFor(SCRIPT),
@@ -105,6 +107,7 @@ describe("run metadata through the real entry point", () => {
     await runWorkflowScript({
       scriptText: SCRIPT,
       runId: RUN,
+      cliStorageRoot: TEST_CLI_STORAGE_ROOT,
       cwd: TEST_CWD,
       caps: { maxConcurrency: 16 },
       askSpecs: askSpecsFor(SCRIPT),
@@ -130,6 +133,7 @@ describe("run metadata through the real entry point", () => {
     const driver = new AutoDriver(journal, {});
 
     const settlement = await runWorkflowScript({
+    cliStorageRoot: TEST_CLI_STORAGE_ROOT,
     cwd: TEST_CWD,
       lowered: "return 7;",
       runId: RUN,
@@ -159,6 +163,7 @@ describe("run metadata through the real entry point", () => {
     const driver = new AutoDriver(journal, {});
 
     await runWorkflowScript({
+    cliStorageRoot: TEST_CLI_STORAGE_ROOT,
     cwd: TEST_CWD,
       lowered: "return 1;",
       runId: RUN,
@@ -181,6 +186,7 @@ describe("run metadata through the real entry point", () => {
     const driver = new AutoDriver(journal, {});
 
     await runWorkflowScript({
+    cliStorageRoot: TEST_CLI_STORAGE_ROOT,
     cwd: TEST_CWD,
       lowered: "return 1;",
       runId: RUN,
@@ -213,6 +219,7 @@ describe("run metadata through the real entry point", () => {
     } as const;
 
     await runWorkflowScript({
+    cliStorageRoot: TEST_CLI_STORAGE_ROOT,
     cwd: TEST_CWD,
       ...base,
       scriptText: SCRIPT,
@@ -227,6 +234,7 @@ describe("run metadata through the real entry point", () => {
     const resumed = new AutoDriver(journal, {});
     await expect(
       runWorkflowScript({
+    cliStorageRoot: TEST_CLI_STORAGE_ROOT,
     cwd: TEST_CWD,
         ...base,
         scriptText: `${SCRIPT}\n// edited`,

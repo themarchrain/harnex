@@ -170,7 +170,11 @@ export function inferScriptWorkflowScope(
   scriptPath: string,
   workingDirectory: string,
 ): "explicit" | "project" | "user" {
-  if (isWithin(scriptPath, join(workingDirectory, ".zcode", "workflows"))) return "project";
+  if (
+    isWithin(scriptPath, join(workingDirectory, ".agents", "workflows")) ||
+    isWithin(scriptPath, join(workingDirectory, ".zcode", "workflows"))
+  )
+    return "project";
   if (isWithin(scriptPath, join(homedir(), ".harnex", "workflows"))) return "user";
   return "explicit";
 }

@@ -18,7 +18,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { spawn as spawnType } from "node:child_process";
 import { runWorkflowScript } from "../src/index.js";
 import { AutoDriver } from "./auto-driver.js";
-import { askSpecsFor, TEST_CWD } from "./helpers.js";
+import { askSpecsFor, TEST_CWD, TEST_CLI_STORAGE_ROOT } from "./helpers.js";
 import { InMemoryJournalStore } from "@zcode/dynamic-workflow";
 
 // 包一层真 spawn：只截获 options，子进程照常启动——桥接、结算全走真实路径。
@@ -47,6 +47,7 @@ describe("sandbox child spawn env", () => {
     const journal = new InMemoryJournalStore();
     const driver = new AutoDriver(journal, { asks: { "ask#1": () => ({ type: "text", finalText: "hi" }) } });
     const settlement = await runWorkflowScript({
+    cliStorageRoot: TEST_CLI_STORAGE_ROOT,
     cwd: TEST_CWD,
       scriptText: SCRIPT,
       runId: "run",

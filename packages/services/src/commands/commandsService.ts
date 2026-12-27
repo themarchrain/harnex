@@ -54,7 +54,7 @@ const ZCODE_COMMAND_DESCRIPTOR: CommandAgentSourceDescriptor = {
   agentSource: "zcodeAgent",
   directorySource: "zcode",
   userDirectorySegments: [".harnex", "commands"],
-  workspaceDirectorySegments: [".zcode", "commands"],
+  workspaceDirectorySegments: [".agents", "commands"],
   fileExtension: ".md",
   format: "markdown",
   namespaceSeparator: "/",
@@ -65,14 +65,24 @@ const COMMAND_AGENT_SOURCE_DESCRIPTORS: Record<CommandAgentSource, CommandAgentS
   zcodeAgent: ZCODE_COMMAND_DESCRIPTOR,
 };
 
-const COMMAND_DIRECTORY_SOURCE_DESCRIPTORS: readonly CommandAgentSourceDescriptor[] = [
-  ZCODE_COMMAND_DESCRIPTOR,
+const AGENTS_COMMAND_DESCRIPTOR: CommandAgentSourceDescriptor = {
+  ...ZCODE_COMMAND_DESCRIPTOR,
+  directorySource: "agents",
+  userDirectorySegments: [".agents", "commands"],
+  workspaceDirectorySegments: [".agents", "commands"],
+};
+
+const PROJECT_COMMAND_DIRECTORY_SOURCE_DESCRIPTORS: readonly CommandAgentSourceDescriptor[] = [
+  AGENTS_COMMAND_DESCRIPTOR,
   {
     ...ZCODE_COMMAND_DESCRIPTOR,
-    directorySource: "agents",
-    userDirectorySegments: [".agents", "commands"],
-    workspaceDirectorySegments: [".agents", "commands"],
+    workspaceDirectorySegments: [".zcode", "commands"],
   },
+];
+
+const USER_COMMAND_DIRECTORY_SOURCE_DESCRIPTORS: readonly CommandAgentSourceDescriptor[] = [
+  ZCODE_COMMAND_DESCRIPTOR,
+  AGENTS_COMMAND_DESCRIPTOR,
 ];
 
 function getCommandSourceDescriptor(
@@ -546,15 +556,13 @@ export function createCommandsService(_options?: CommandsServiceOptions): IComma
     // ZCode Agent 需要先合并所有 workspace 目录，再合并所有 user 目录；
     // 按每个目录交错读取 project/user 会让 user .zcode 抢在 workspace .agents 前面。
     for (const agentSource of agentSources) {
-      const descriptors =
-        agentSource === ZCODE_COMMAND_AGENT_SOURCE
-          ? COMMAND_DIRECTORY_SOURCE_DESCRIPTORS
-          : [getCommandSourceDescriptor(agentSource)];
-
       if (params.workspacePath) {
         const workspacePath = params.workspacePath;
         await discoverCommandsFromDirectorySources({
-          descriptors,
+          descriptors:
+            agentSource === ZCODE_COMMAND_AGENT_SOURCE
+              ? PROJECT_COMMAND_DIRECTORY_SOURCE_DESCRIPTORS
+              : [getCommandSourceDescriptor(agentSource)],
           commandsRootForDescriptor: (descriptor) =>
             join(workspacePath, ...descriptor.workspaceDirectorySegments),
           commands: userCommands,
@@ -565,7 +573,10 @@ export function createCommandsService(_options?: CommandsServiceOptions): IComma
       }
 
       await discoverCommandsFromDirectorySources({
-        descriptors,
+        descriptors:
+          agentSource === ZCODE_COMMAND_AGENT_SOURCE
+            ? USER_COMMAND_DIRECTORY_SOURCE_DESCRIPTORS
+            : [getCommandSourceDescriptor(agentSource)],
         commandsRootForDescriptor: getUserCommandsRootForDescriptor,
         commands: userCommands,
         enabledOverrides,
@@ -626,7 +637,7 @@ export function createCommandsService(_options?: CommandsServiceOptions): IComma
     const name = getCommandName(commandsRoot, filePath, descriptor);
 
     const location = buildCommandLocation({
-      descriptor,
+      descriptor: target.scope === "project" ? AGENTS_COMMAND_DESCRIPTOR : descriptor,
       commandsRoot,
       scope: target.scope,
       ...(target.projectPath ? { projectPath: target.projectPath } : {}),
@@ -716,7 +727,7 @@ export function createCommandsService(_options?: CommandsServiceOptions): IComma
     const name = getCommandName(commandsRoot, newFilePath, descriptor);
 
     const location = buildCommandLocation({
-      descriptor,
+      descriptor: target.scope === "project" ? AGENTS_COMMAND_DESCRIPTOR : descriptor,
       commandsRoot,
       scope: target.scope,
       ...(target.projectPath ? { projectPath: target.projectPath } : {}),
@@ -1013,9 +1024,7 @@ async function discoverCommandsFromDirectorySources(params: {
       scope: params.scope,
       ...(params.projectPath ? { projectPath: params.projectPath } : {}),
     });
-    // `.zcode` 是强优先级来源；只要读到有效命令，同 scope 的 `.agents` 就不再参与。
-    if (descriptor.directorySource === "zcode" && discoveredCount > 0) {
-      break;
-    }
+    // 第一个目录来源命中后停止后半部分来源，保持目录来源的优先级。
+    if (discoveredCount > 0) break;
   }
 }

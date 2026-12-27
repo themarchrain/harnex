@@ -226,7 +226,7 @@ describe("plugin sensitive option storage", () => {
       });
       for (const workspaceRoot of [repositoryRoot, nestedRoot]) {
         const workspaceConfig = await readFile(
-          join(workspaceRoot, ".zcode", "config.json"),
+          join(workspaceRoot, ".agents", "settings.json"),
           "utf8",
         );
         expect(workspaceConfig).not.toMatch(/(outer|inner)-secret/u);

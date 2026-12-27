@@ -12,6 +12,7 @@ import {
 } from "../src/subagent/persistent-memory.js";
 import { formatAgentProfilesForPrompt, type AgentProfile } from "../src/subagent/profile.js";
 import { MemoryFileSystem } from "./memory-test-utils.js";
+import { resolveProjectStorageRoot } from "../src/memory/project-root.js";
 
 const fixture = readFileSync(
   new URL("./fixtures/memory/custom-agent-memory.md", import.meta.url),
@@ -26,15 +27,22 @@ const scopeGuidance = JSON.parse(
 ) as Record<"user" | "project" | "local", string>;
 
 describe("persistent custom-agent memory", () => {
-  it("uses the exact agent key replacement and three ZCode scope roots", () => {
+  it("uses the exact agent key replacement and three agent memory scope roots", () => {
     expect(sanitizePersistentAgentMemoryKey("reviewer/a b")).toBe("reviewer-a-b");
     expect(sanitizePersistentAgentMemoryKey("review😀agent")).toBe("review--agent");
     expect(sanitizePersistentAgentMemoryKey("!!!")).toBe("---");
     expect(sanitizePersistentAgentMemoryKey("")).toBe("unknown");
 
-    expect(root("user")).toBe("/storage/agent-memory/reviewer-a-b");
-    expect(root("project")).toBe("/workspace/app/.zcode/agent-memory/reviewer-a-b");
-    expect(root("local")).toBe("/workspace/app/.zcode/agent-memory-local/reviewer-a-b");
+    const localProjectRoot = resolveProjectStorageRoot({
+      cliStorageRoot: "/storage/cli",
+      workspacePath: "/workspace/app",
+    });
+    expect(root("user")).toBe("/storage/cli/agent-memory/reviewer-a-b");
+    expect(root("project")).toBe("/workspace/app/.agents/agent-memory/reviewer-a-b");
+    expect(root("local")).toBe(`${localProjectRoot}/agent-memory/reviewer-a-b`);
+    expect(root("local").startsWith("/workspace/app")).toBe(false);
+    expect(root("project")).not.toContain("/.zcode/");
+    expect(root("local")).not.toContain("/.zcode/");
   });
 
   it.each(["user", "project", "local"] as const)(
@@ -164,12 +172,12 @@ describe("persistent custom-agent memory", () => {
 
     const loaded = await loadPersistentAgentMemory({
       fileSystemPort: fileSystem,
-      memory: { enabled: true, storageRoot: "/storage", use: true },
+      memory: { cliStorageRoot: "/storage/cli", enabled: true, storageRoot: "/storage", use: true },
       profile: customProfile({ memory: "user", tools: ["Write"] }),
       workspaceRoot: "/workspace/app",
     });
 
-    expect(loaded?.rootDir).toBe("/storage/agent-memory/reviewer-a-b");
+    expect(loaded?.rootDir).toBe("/storage/cli/agent-memory/reviewer-a-b");
     expect(loaded?.prompt).toContain("# Persistent Agent Memory");
   });
 });
@@ -177,6 +185,7 @@ describe("persistent custom-agent memory", () => {
 function root(scope: "user" | "project" | "local"): string {
   return resolvePersistentAgentMemoryRoot({
     agentName: "reviewer/a b",
+    cliStorageRoot: "/storage/cli",
     scope,
     storageRoot: "/storage",
     workspaceRoot: "/workspace/app",

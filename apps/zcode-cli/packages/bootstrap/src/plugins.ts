@@ -1,5 +1,5 @@
 import { rm } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, resolve, sep, win32 } from "node:path";
+import { dirname, isAbsolute, join, resolve, win32 } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
   addSuppressedBuiltinInFileConfig,
@@ -1157,7 +1157,7 @@ async function configureZCodePluginLocked(options: ConfigureZCodePluginOptions):
     configPath: resolvePluginConfigPath(options, configResult, workingDirectory),
     options: normalizedOptions,
     plugin,
-    // workspace 配置固定写 <workingDirectory>/.zcode/config.json，它的 baseDir 就是 workingDirectory。
+    // workspace 配置固定写 <workingDirectory>/.agents/settings.json，它的 baseDir 就是 workingDirectory。
     scope:
       options.scope === "workspace"
         ? { kind: "workspace", root: workingDirectory }
@@ -1549,20 +1549,22 @@ function resolvePluginConfigPath(
     return configResult.sources.user.path;
   }
 
-  // Workspace Plugin 配置固定落在当前 `<workspace>/.zcode/config.json`。嵌套 workspace
+  // Workspace Plugin 配置固定落在当前 `<workspace>/.agents/settings.json`。嵌套 workspace
   // 可能同时发现仓库根与自身的配置，读取端 innermost 优先；写入端也必须锁定当前
   // workspace，不能用 project discovery 的第一个 outermost 文件。
-  const workspaceConfigPath = join(workingDirectory, ".zcode", "config.json");
+  const workspaceConfigPath = join(workingDirectory, ".agents", "settings.json");
   const projectConfigPaths = [
     ...(options.projectConfigPath ? [options.projectConfigPath] : []),
     ...configResult.sources.project.paths,
   ];
-  const existingWorkspaceConfig = projectConfigPaths.find(
-    (path) =>
-      normalizePluginConfigPathForComparison(path) ===
-      normalizePluginConfigPathForComparison(workspaceConfigPath),
-  );
-  if (existingWorkspaceConfig) return existingWorkspaceConfig;
+  for (const candidate of [workspaceConfigPath, join(workingDirectory, ".zcode", "config.json")]) {
+    const existingWorkspaceConfig = projectConfigPaths.find(
+      (path) =>
+        normalizePluginConfigPathForComparison(path) ===
+        normalizePluginConfigPathForComparison(candidate),
+    );
+    if (existingWorkspaceConfig) return existingWorkspaceConfig;
+  }
   return workspaceConfigPath;
 }
 
@@ -1570,13 +1572,14 @@ export function isWorkspacePluginConfigPath(
   path: string,
   platform: NodeJS.Platform = process.platform,
 ): boolean {
-  if (platform === "win32") {
-    return (
-      win32.basename(path).toLowerCase() === "config.json" &&
-      win32.basename(win32.dirname(path)).toLowerCase() === ".zcode"
-    );
-  }
-  return basename(path) === "config.json" && basename(dirname(path)) === ".zcode";
+  const normalizedPath = platform === "win32" ? path.replaceAll("\\", "/") : path;
+  const segments = normalizedPath.split("/");
+  const fileName = segments.at(-1)?.toLowerCase();
+  const directory = segments.at(-2)?.toLowerCase();
+  return (
+    (fileName === "settings.json" && directory === ".agents") ||
+    (fileName === "config.json" && directory === ".zcode")
+  );
 }
 
 export function resolveMarketplaceRefreshTargetIds(input: {

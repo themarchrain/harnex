@@ -55,6 +55,8 @@ const MAX_ARTIFACT_BYTES = 256 * 1024;
 const validateFn: ValidateFn = (schema, value) => validate(schema as JsonSchema, value);
 
 interface DynamicWorkflowSnippetServiceDeps {
+  /** CLI 存储根；入口文件落到其 projects/<slug>-<hash>/workflow-runs/ 下。 */
+  cliStorageRoot: string;
   /** files.glob / files.read / files.grep 落到的文件系统端口。 */
   fileSystemPort: FileSystemPort;
   /** git.* world-read 落到的子进程执行端口。 */
@@ -132,6 +134,7 @@ export function createDynamicWorkflowSnippetService(
         worldRunCommands: new Set(worldRun.commands),
         caps: caps(),
         ...(childSpawn === undefined ? {} : { childSpawn }),
+        cliStorageRoot: deps.cliStorageRoot,
         cwd: request.cwd,
         lowered: lowered.code,
         makeDriver: () => createSnippetDriver(worldReadDeps, captureLog),

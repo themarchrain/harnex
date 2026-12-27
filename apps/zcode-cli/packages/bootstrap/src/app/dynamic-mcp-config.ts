@@ -43,6 +43,11 @@ export async function createAppMcpConfigurationSource(input: {
     userConfigPath: userPath,
     fallbackPaths: {
       ...(userPath ? { [userPath]: join(resolvePath("~/"), ".agents", "mcp.json") } : {}),
+      [join(workingDirectory, ".agents", "settings.json")]: join(
+        workingDirectory,
+        ".agents",
+        "mcp.json",
+      ),
       [join(workingDirectory, ".zcode", "config.json")]: join(
         workingDirectory,
         ".agents",

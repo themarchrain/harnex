@@ -1,5 +1,5 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
@@ -34,6 +34,35 @@ function makeWorkspace(): { workspace: string; configPath: string } {
             SessionStart: [
               {
                 hooks: [{ type: "command", command: "echo reviewed", enabled: true }],
+              },
+            ],
+          },
+        },
+      },
+      null,
+      2,
+    )}\n`,
+    "utf8",
+  );
+  return { workspace, configPath };
+}
+
+function makeAgentsWorkspace(): { workspace: string; configPath: string } {
+  const workspace = mkdtempSync(join(tmpdir(), "workspace-hook-review-mutation-"));
+  roots.push(workspace);
+  mkdirSync(join(workspace, ".git"));
+  const configPath = join(workspace, ".agents", "settings.json");
+  mkdirSync(join(workspace, ".agents"));
+  writeFileSync(
+    configPath,
+    `${JSON.stringify(
+      {
+        hooks: {
+          enabled: true,
+          events: {
+            SessionStart: [
+              {
+                hooks: [{ type: "command", command: "echo agents-reviewed", enabled: true }],
               },
             ],
           },
@@ -165,5 +194,31 @@ describe("real workspace Hook review mutation port", () => {
     expect(
       JSON.parse(readFileSync(configPath, "utf8")).hooks.events.SessionStart[0].hooks[0].enabled,
     ).toBe(false);
+  });
+
+  it("uses .agents/settings.json as the canonical editable project hook config", async () => {
+    const { workspace, configPath } = makeAgentsWorkspace();
+    const current = await snapshot(workspace);
+    const port = createWorkspaceHookReviewMutationPort({
+      workingDirectory: workspace,
+      workspaceIdentity: current.workspaceIdentity,
+      runtimeRoot,
+    });
+
+    const next = await port.toggle(
+      {
+        snapshot: current,
+        reviewItemId: current.hooks[0]!.reviewItemId,
+        enabled: false,
+      },
+      () => {
+        expect(
+          JSON.parse(readFileSync(configPath, "utf8")).hooks.events.SessionStart[0].hooks[0],
+        ).toMatchObject({ command: "echo agents-reviewed", enabled: false });
+      },
+    );
+
+    expect(next.hooks[0]).toMatchObject({ declarationEnabled: false, configuredEnabled: false });
+    await expect(readFile(join(workspace, ".zcode", "config.json"), "utf8")).rejects.toThrow();
   });
 });

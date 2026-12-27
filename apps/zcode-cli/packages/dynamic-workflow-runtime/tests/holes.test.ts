@@ -16,7 +16,7 @@ import {
 } from "@zcode/dynamic-workflow";
 import { runWorkflowScript, type RunControlBinding } from "../src/index.js";
 import { AutoDriver, type AutoDriverConfig } from "./auto-driver.js";
-import { TEST_CWD } from "./helpers.js";
+import { TEST_CWD, TEST_CLI_STORAGE_ROOT } from "./helpers.js";
 
 type BoundEngine = Pick<
   WorkflowEngine,
@@ -69,6 +69,7 @@ async function runLowered(
     opts.onEvent?.(event, requireEngine);
   };
   const settlement = await runWorkflowScript({
+    cliStorageRoot: TEST_CLI_STORAGE_ROOT,
     cwd: TEST_CWD,
     runId: `holes-${++runSeq}`,
     lowered,
@@ -318,6 +319,7 @@ describe("holes — a parked hole is a request in flight", () => {
     const journal = new InMemoryJournalStore();
     const driver = new AutoDriver(journal);
     await runWorkflowScript({
+      cliStorageRoot: TEST_CLI_STORAGE_ROOT,
       cwd: TEST_CWD,
       runId: `holes-${++runSeq}`,
       lowered: "return 1;",

@@ -421,7 +421,7 @@ function getUserZcodeSkillRoot(): string {
 }
 
 function getWorkspaceZcodeCommandRoot(workspacePath: string): string {
-  return join(workspacePath, ".zcode", "commands");
+  return join(workspacePath, ".agents", "commands");
 }
 
 function getUserZcodeCommandRoot(): string {
@@ -429,7 +429,7 @@ function getUserZcodeCommandRoot(): string {
 }
 
 function getWorkspaceZcodePluginRoot(workspacePath: string): string {
-  return join(workspacePath, ".zcode", "plugins");
+  return join(workspacePath, ".agents", "plugins");
 }
 
 function getUserZcodePluginRoot(): string {
@@ -441,7 +441,11 @@ function getUserZcodeCliConfigPath(): string {
 }
 
 function getWorkspaceZcodeConfigPath(workspacePath: string): string {
-  return join(workspacePath, ".zcode", "config.json");
+  return join(workspacePath, ".agents", "settings.json");
+}
+
+function getWorkspaceZcodeMcpConfigPath(workspacePath: string): string {
+  return join(workspacePath, ".agents", "mcp.json");
 }
 
 function getClaudeUserAgentsFileSourcePath(): string {
@@ -532,7 +536,7 @@ function resolveMcpConfigPathForScope(
   if (targetScope === "global") {
     return getUserZcodeCliConfigPath();
   }
-  return workspacePath ? getWorkspaceZcodeConfigPath(workspacePath) : null;
+  return workspacePath ? getWorkspaceZcodeMcpConfigPath(workspacePath) : null;
 }
 
 async function importSkillDirectory(
@@ -1079,6 +1083,19 @@ async function readMcpServersFromSourceFile(
   }
 }
 
+function isAgentsMcpConfigPath(filePath: string): boolean {
+  return basename(filePath) === "mcp.json" && basename(dirname(filePath)) === ".agents";
+}
+
+function readTargetMcpServers(
+  filePath: string,
+  parsed: Record<string, unknown>,
+): Record<string, McpServerConfig> {
+  return isAgentsMcpConfigPath(filePath)
+    ? readWrappedMcpServers(parsed)
+    : readZcodeMcpServers(parsed);
+}
+
 async function collectExistingMcpServerNameKeys(
   targetScope: SettingsSyncSourceScope,
   workspacePath: string | undefined,
@@ -1087,7 +1104,7 @@ async function collectExistingMcpServerNameKeys(
   const targetConfigPath = resolveMcpConfigPathForScope(targetScope, workspacePath);
   if (targetConfigPath) {
     for (const name of Object.keys(
-      readZcodeMcpServers(await readJsonFileOrEmpty(targetConfigPath)),
+      readTargetMcpServers(targetConfigPath, await readJsonFileOrEmpty(targetConfigPath)),
     )) {
       nameKeys.add(normalizeMcpServerNameKey(name));
     }
@@ -1096,7 +1113,7 @@ async function collectExistingMcpServerNameKeys(
 }
 
 /**
- * 迁移导入写 config.json（MCP 的 mcp.servers、插件的 plugins.dirs）。
+ * 迁移导入写 config.json（MCP 的 mcp.servers、插件的 plugins.dirs）或 workspace 的 `.agents/mcp.json`。
  * 根因：旧实现写入前用 readJsonFileOrEmpty 读取，读失败或 JSON 损坏时返回空对象，再用 writeFile
  * 整文件写回，config.json 里的命令、技能、钩子等其他配置会被冲掉；writeFile 也不是原子写。
  * 修法：改用 updateJsonObjectFile——文件损坏时报错不写，写前重读，只改自己的字段，原子替换。
@@ -1107,16 +1124,27 @@ async function addMcpServerToZcodeConfig(
   name: string,
   config: McpServerConfig,
 ): Promise<void> {
-  await updateJsonObjectFile(filePath, (current) => ({
-    ...current,
-    mcp: {
-      ...(isRecord(current.mcp) ? current.mcp : {}),
-      servers: {
-        ...readZcodeMcpServers(current),
-        [name]: config,
+  await updateJsonObjectFile(filePath, (current) => {
+    if (isAgentsMcpConfigPath(filePath)) {
+      return {
+        ...current,
+        mcpServers: {
+          ...readWrappedMcpServers(current),
+          [name]: config,
+        },
+      };
+    }
+    return {
+      ...current,
+      mcp: {
+        ...(isRecord(current.mcp) ? current.mcp : {}),
+        servers: {
+          ...readZcodeMcpServers(current),
+          [name]: config,
+        },
       },
-    },
-  }));
+    };
+  });
 }
 
 function readStringArray(value: unknown): string[] {

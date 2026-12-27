@@ -192,6 +192,8 @@
   "packages/ui/test/conversationHistoryPagination.test.ts",
   "packages/ui/test/workMode.test.tsx",
   "packages/services/test/skillsService.test.ts",
+  "packages/services/test/workspaceFileIgnore.test.ts",
+  "packages/services/test/projectConfigPaths.test.ts",
   "packages/ui/test/skillsSection.test.tsx",
   "packages/ui/test/toast.test.ts"
 ]

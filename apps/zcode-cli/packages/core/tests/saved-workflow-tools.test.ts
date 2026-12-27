@@ -173,7 +173,7 @@ const DENY: PermissionBrokerPort = {
 };
 
 function savedPath(cwd: string, name: string): string {
-  return join(cwd, ".zcode/workflows", `${name}.dwf.ts`);
+  return join(cwd, ".agents/workflows", `${name}.dwf.ts`);
 }
 
 describe("SaveWorkflow", () => {
@@ -1000,7 +1000,7 @@ describe("CreateWorkflow input schema", () => {
       saved: {
         name: "nightly",
         args: { a: 1 },
-        path: "/p/.zcode/workflows/nightly.dwf.ts",
+        path: "/p/.agents/workflows/nightly.dwf.ts",
         scope: "project",
       },
     });

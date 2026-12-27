@@ -1,8 +1,11 @@
-import { mkdtemp, readFile, readdir, rm, mkdir, writeFile, utimes } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, mkdir, stat, writeFile, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { createDocumentImporter } from "#office/adapters/files.ts";
+import {
+  createDocumentImporter,
+  resolveOfficeProjectStorageRoot,
+} from "#office/adapters/files.ts";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -10,11 +13,12 @@ afterEach(async () => {
 });
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "office-import-"));
-  roots.push(root);
-  return { root, importer: createDocumentImporter(root) };
+  const cliStorageRoot = await mkdtemp(join(tmpdir(), "office-import-cli-"));
+  roots.push(root, cliStorageRoot);
+  return { root, cliStorageRoot, importer: createDocumentImporter(root, { cliStorageRoot }) };
 }
 it("imports ordered chunks and keeps identical filenames independent", async () => {
-  const { root, importer } = await fixture();
+  const { root, cliStorageRoot, importer } = await fixture();
   try {
     const first = await importer.begin("sample.pdf", 4);
     await expect(importer.chunk(first, 2, new Uint8Array([1]))).rejects.toThrow();
@@ -22,8 +26,13 @@ it("imports ordered chunks and keeps identical filenames independent", async () 
     await expect(importer.finish(first)).rejects.toThrow();
     await importer.chunk(first, 2, new Uint8Array([3, 4]));
     const path = await importer.finish(first);
-    expect(path).toMatch(/^\.zcode\/document-imports\/[^/]+\/sample\.pdf$/);
+    expect(path).toMatch(/\/document-imports\/[^/]+\/sample\.pdf$/);
+    expect(path).not.toContain(".zcode");
+    const storageRoot = resolveOfficeProjectStorageRoot(root, cliStorageRoot);
+    expect(resolve(root, path).startsWith(join(storageRoot, "document-imports"))).toBe(true);
     expect([...(await readFile(join(root, path)))]).toEqual([1, 2, 3, 4]);
+    await expect(stat(join(root, ".zcode"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(stat(join(root, ".harnex"))).rejects.toMatchObject({ code: "ENOENT" });
     const second = await importer.begin("sample.pdf", 1);
     await importer.chunk(second, 0, new Uint8Array([5]));
     expect(await importer.finish(second)).not.toBe(path);
@@ -32,31 +41,34 @@ it("imports ordered chunks and keeps identical filenames independent", async () 
   }
 });
 it("rejects traversal and removes canceled partial imports", async () => {
-  const { root, importer } = await fixture();
+  const { root, cliStorageRoot, importer } = await fixture();
   await expect(importer.begin("../sample.pdf", 1)).rejects.toThrow();
   await expect(importer.begin("sample.pdf", 0)).rejects.toThrow();
   const id = await importer.begin("sample.pdf", 1);
   await importer.cancel(id);
-  expect(await readdir(join(root, ".zcode/document-imports"))).toEqual([]);
+  const storageRoot = resolveOfficeProjectStorageRoot(root, cliStorageRoot);
+  expect(await readdir(join(storageRoot, "document-imports"))).toEqual([]);
   await expect(importer.finish(id)).rejects.toThrow();
   await importer.close();
 });
 
 it("serializes concurrent admission and reclaims expired slots", async () => {
-  const { root } = await fixture();
+  const { root, cliStorageRoot } = await fixture();
   let now = Date.now();
-  const importer = createDocumentImporter(root, { now: () => now });
+  const importer = createDocumentImporter(root, { cliStorageRoot, now: () => now });
   const results = await Promise.allSettled(
     Array.from({ length: 5 }, () => importer.begin("a.pdf", 1)),
   );
   expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(4);
   now += 10 * 60 * 1000 + 1;
   const next = await importer.begin("b.pdf", 1);
-  expect(await readdir(join(root, ".zcode/document-imports"))).toHaveLength(1);
+  const storageRoot = resolveOfficeProjectStorageRoot(root, cliStorageRoot);
+  expect(await readdir(join(storageRoot, "document-imports"))).toHaveLength(1);
   await importer.chunk(next, 0, new Uint8Array([1]));
   const path = await importer.finish(next);
   await importer.close();
   expect(await readFile(join(root, path))).toHaveLength(1);
+  expect(await readdir(root)).toEqual([]);
 });
 it("counts import slots per session", async () => {
   const { importer } = await fixture();
@@ -70,8 +82,9 @@ it("counts import slots per session", async () => {
 });
 
 it("startup cleans only expired partials, preserves completed and recent imports", async () => {
-  const { root, importer } = await fixture();
-  const parent = join(root, ".zcode/document-imports");
+  const { root, cliStorageRoot, importer } = await fixture();
+  const storageRoot = resolveOfficeProjectStorageRoot(root, cliStorageRoot);
+  const parent = join(storageRoot, "document-imports");
   for (const [name, file] of [
     ["old", ".partial"],
     ["recent", ".partial"],

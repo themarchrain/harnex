@@ -72,12 +72,15 @@ function resolveUserHomeDir(): string {
 function getRootDir(source: SettingsDirectorySource, workspacePath?: string): string {
   const baseDir = workspacePath ?? resolveUserHomeDir();
   if (source === "zcode") {
-    return workspacePath ? join(baseDir, ".zcode") : join(baseDir, ".harnex", "cli");
+    return workspacePath ? join(baseDir, ".agents") : join(baseDir, ".harnex", "cli");
   }
   return join(baseDir, source === "agents" ? ".agents" : ".claude");
 }
 
 function getConfigPath(source: SettingsDirectorySource, workspacePath?: string): string {
+  if (source === "zcode" && workspacePath) {
+    return join(workspacePath, ".agents", SETTINGS_FILE);
+  }
   return join(
     getRootDir(source, workspacePath),
     source === "zcode" ? ZCODE_CONFIG_FILE : SETTINGS_FILE,
@@ -289,7 +292,6 @@ async function loadHooksImpl(
       workspacePath,
       persistentTrustedDigests,
     }),
-    ...(await loadLegacyHooksFromLocation("agents", workspacePath)),
     ...(await loadLegacyHooksFromLocation("claude", workspacePath)),
     ...fromUserZCodeSource({
       source: userSource,
@@ -313,11 +315,8 @@ async function loadHooksImpl(
  * config.json 里的 MCP、插件等其他配置会被冲掉。
  * 修法：改用 updateJsonObjectFile——文件损坏时报错不写，写前重读，只改 hooks 字段，原子替换。
  */
-async function writeZCodeHooksConfig(
-  workspacePath: string | undefined,
-  hooks: Hook[],
-): Promise<void> {
-  await updateJsonObjectFile(getConfigPath("zcode", workspacePath), (current) => {
+async function writeHooksConfig(configPath: string, hooks: Hook[]): Promise<void> {
+  await updateJsonObjectFile(configPath, (current) => {
     const existingConfig = current as ZCodeConfigFile;
     const enabled = resolveNextRootEnabled(existingConfig.hooks?.enabled, hooks);
     return {
@@ -337,23 +336,36 @@ async function saveHooksImpl(params: {
   scope?: "all" | "user";
   hooks: Hook[];
 }): Promise<void> {
-  const currentProjectConfigPath = resolve(params.workspacePath, ".zcode", "config.json");
+  const currentProjectConfigPath = resolve(params.workspacePath, ".agents", "settings.json");
+  const legacyProjectConfigPath = resolve(params.workspacePath, ".zcode", "config.json");
   const userHooks = params.hooks.filter(
     (hook) =>
       hook.editable !== false &&
       (!hook.location || (hook.location.source === "zcode" && hook.location.scope === "user")),
   );
-  const projectHooks = params.hooks.filter(
+  const editableProjectHooks = params.hooks.filter(
+    (hook) => hook.editable !== false && hook.location?.scope === "project",
+  );
+  const projectHooks = editableProjectHooks.filter(
     (hook) =>
-      hook.editable !== false &&
-      hook.location?.source === "zcode" &&
-      hook.location.scope === "project" &&
+      hook.location?.source === "agents" &&
       (!hook.configuredState ||
         resolve(hook.configuredState.sourcePath) === currentProjectConfigPath),
   );
-  await writeZCodeHooksConfig(undefined, userHooks);
+  const legacyProjectHooks = editableProjectHooks.filter(
+    (hook) =>
+      hook.location?.source === "zcode" &&
+      hook.configuredState !== undefined &&
+      resolve(hook.configuredState.sourcePath) === legacyProjectConfigPath,
+  );
+  await writeHooksConfig(getConfigPath("zcode"), userHooks);
   if (params.scope !== "user") {
-    await writeZCodeHooksConfig(params.workspacePath, projectHooks);
+    if (legacyProjectHooks.length > 0) {
+      await writeHooksConfig(legacyProjectConfigPath, legacyProjectHooks);
+    }
+    if (projectHooks.length > 0 || legacyProjectHooks.length === 0) {
+      await writeHooksConfig(currentProjectConfigPath, projectHooks);
+    }
   }
 }
 
