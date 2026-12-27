@@ -57,7 +57,7 @@ export async function runOfficialMcpRoutingRuntime(artifactDir: string): Promise
         env: {
           HOME: home,
           USERPROFILE: home,
-          ZCODE_DATA_BASE_DIR: home,
+          HARNEX_DATA_BASE_DIR: home,
           ZCODE_OFFICIAL_MCP_DEV_TRUSTED_ORIGINS: origin,
         },
       }),

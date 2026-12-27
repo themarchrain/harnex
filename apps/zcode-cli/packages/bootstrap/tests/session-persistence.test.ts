@@ -85,7 +85,7 @@ describe("session persistence", () => {
       };
       try {
         const app = await createZCodeApp({
-          env: { ZCODE_STORAGE_DIR: tempRoot },
+          env: { HARNEX_STORAGE_DIR: tempRoot },
           loggerFactory,
           ...(modelSelectionMode ? { modelSelectionMode } : {}),
           modelExecutor: {
@@ -665,7 +665,7 @@ describe("session persistence", () => {
       app = await createZCodeApp({
         env: {
           HOME: tempRoot,
-          ZCODE_STORAGE_DIR: tempRoot,
+          HARNEX_STORAGE_DIR: tempRoot,
         },
         modelExecutor: {
           async generateText(request: { messages: Array<{ content: unknown; role: string }> }) {
@@ -860,7 +860,7 @@ describe("session persistence", () => {
     try {
       const app = await createZCodeApp({
         env: {
-          ZCODE_STORAGE_DIR: tempRoot,
+          HARNEX_STORAGE_DIR: tempRoot,
         },
         modelExecutor: {
           async generateText() {
@@ -943,7 +943,7 @@ describe("session persistence", () => {
     try {
       const app = await createZCodeApp({
         env: {
-          ZCODE_STORAGE_DIR: tempRoot,
+          HARNEX_STORAGE_DIR: tempRoot,
         },
         eventStore,
         modelExecutor: {
@@ -1001,7 +1001,7 @@ describe("session persistence", () => {
     try {
       const app = await createZCodeApp({
         env: {
-          ZCODE_STORAGE_DIR: tempRoot,
+          HARNEX_STORAGE_DIR: tempRoot,
         },
         eventStore,
         modelExecutor: {
@@ -1135,7 +1135,7 @@ describe("session persistence", () => {
     try {
       const app = await createZCodeApp({
         env: {
-          ZCODE_STORAGE_DIR: tempRoot,
+          HARNEX_STORAGE_DIR: tempRoot,
         },
         modelExecutor: {
           async generateText() {
@@ -1183,7 +1183,7 @@ describe("session persistence", () => {
     try {
       const app = await createZCodeApp({
         env: {
-          ZCODE_STORAGE_DIR: tempRoot,
+          HARNEX_STORAGE_DIR: tempRoot,
         },
         eventStore,
         modelExecutor: {
@@ -1264,7 +1264,7 @@ describe("session persistence", () => {
     try {
       const app = await createZCodeApp({
         env: {
-          ZCODE_STORAGE_DIR: tempRoot,
+          HARNEX_STORAGE_DIR: tempRoot,
         },
         modelExecutor: {
           async generateText() {
@@ -1345,7 +1345,7 @@ describe("session persistence", () => {
           options: { reasoningLevel: "high" },
         },
         env: {
-          ZCODE_STORAGE_DIR: tempRoot,
+          HARNEX_STORAGE_DIR: tempRoot,
         },
         modelExecutor: {
           setModelIoFullRetentionEnabled() {},
@@ -1437,7 +1437,7 @@ describe("session persistence", () => {
         env: {
           PATH: shellDir,
           SHELL: join(shellDir, "fish"),
-          ZCODE_STORAGE_DIR: tempRoot,
+          HARNEX_STORAGE_DIR: tempRoot,
         },
         modelExecutor: {
           setModelIoFullRetentionEnabled() {},
@@ -1526,7 +1526,7 @@ describe("session persistence", () => {
       await workflowStore.writeSnapshot(snapshot);
       const app = await createZCodeApp({
         env: {
-          ZCODE_STORAGE_DIR: tempRoot,
+          HARNEX_STORAGE_DIR: tempRoot,
         },
         modelExecutor: {
           setModelIoFullRetentionEnabled() {},
@@ -1665,7 +1665,7 @@ describe("session persistence", () => {
           ...providerEnv,
           ZCODE_LOG_DIR: join(tempRoot, "log"),
           ZCODE_SESSION_DB_PATH: dbPath,
-          ZCODE_STORAGE_DIR: tempRoot,
+          HARNEX_STORAGE_DIR: tempRoot,
         },
         input,
         output,
@@ -1701,7 +1701,7 @@ describe("session persistence", () => {
           ...providerEnv,
           ZCODE_LOG_DIR: logDir,
           ZCODE_SESSION_DB_PATH: dbPath,
-          ZCODE_STORAGE_DIR: tempRoot,
+          HARNEX_STORAGE_DIR: tempRoot,
         },
         input: createClosableReadable(),
         output,
@@ -1743,7 +1743,7 @@ describe("session persistence", () => {
         // 持久化测试不读取操作者配置，避免真实插件和 MCP 混入会话生命周期。
         skipUserConfig: true,
         env: {
-          ZCODE_STORAGE_DIR: tempRoot,
+          HARNEX_STORAGE_DIR: tempRoot,
         },
         modelExecutor: {
           async generateText(request: { messages: Array<{ role: string; content: string }> }) {
@@ -1833,7 +1833,7 @@ describe("session persistence", () => {
         // 持久化测试不读取操作者配置，避免真实插件和 MCP 混入会话生命周期。
         skipUserConfig: true,
         env: {
-          ZCODE_STORAGE_DIR: tempRoot,
+          HARNEX_STORAGE_DIR: tempRoot,
         },
         eventStore,
         executionPort,
@@ -2438,7 +2438,7 @@ describe("session persistence", () => {
 
     try {
       const firstApp = await createZCodeApp({
-        env: { ZCODE_STORAGE_DIR: tempRoot },
+        env: { HARNEX_STORAGE_DIR: tempRoot },
         modelExecutor: createWriteModelExecutor(firstFile, "hello") as never,
         runtimeConfig: {
           mode: "yolo",
@@ -2453,7 +2453,7 @@ describe("session persistence", () => {
       expect(await readFile(firstFile, "utf8")).toBe("hello");
 
       const resumedApp = await createZCodeApp({
-        env: { ZCODE_STORAGE_DIR: tempRoot },
+        env: { HARNEX_STORAGE_DIR: tempRoot },
         modelExecutor: createWriteModelExecutor(secondFile, "world") as never,
         resume: true,
         runtimeConfig: {

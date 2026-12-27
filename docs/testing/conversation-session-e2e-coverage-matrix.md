@@ -4345,7 +4345,7 @@ WFA01：pending，`manual-review/pending/workflow-face-motion.test.mjs`。独立
 灰度档位由 case-local 配置网关 `packages/desktop/test/e2e/helpers/dynamic-workflow-config-mock-server.ts` 提供：
 它复用 `packages/desktop/test/e2e/fixtures/coding-plan-client-configs.json`，只改写 `dynamicWorkflow` 这一个键，
 并按 spec 文件名选档（与 `model-context-budget-config-mock-server.ts` 同一套路），在 wdio 的 `beforeSession` 注入
-`ZCODE_BASE_URL` / `ZCODE_TEST_BASE_URL` / `ZCODE_ENDPOINT_ORIGIN`。disabled、alwaysOn、onDemand 与请求失败（`fetchFailed`，`/client/configs` 回 500）各档 spec 必须分属不同 worker；
+`HARNEX_BASE_URL` / `ZCODE_TEST_BASE_URL` / `ZCODE_ENDPOINT_ORIGIN`。disabled、alwaysOn、onDemand 与请求失败（`fetchFailed`，`/client/configs` 回 500）各档 spec 必须分属不同 worker；
 用户选择 spec 与保存确认窗 spec（DWS-01）的文件名都含 always-on 档片段，与 DWG-08-B 同档：后者靠它让工作流工具进工具集。
 两档共用的定位与观测原语在 `packages/desktop/test/e2e/helpers/dynamic-workflow-gray.ts`。
 动态工作流 spec（本节各文件与 `conversation-session-dynamic-workflow-holes.test.ts`）断言中文文案，
@@ -5801,7 +5801,7 @@ SPR03 在最终构建复跑 `complete-cross`，1/1 PASS：8/16/32 次及闲置�
 
 独立 E2E 通过 `ZCODE_RETENTION_CDP_URL` 连接隔离 App，并由 `ZCODE_RETENTION_ARTIFACT_DIR` 保存原始堆快照、逐次加载断言、截图与测量。必须使用未启用 E2E store bridge 的生产 renderer，保留真实 30 秒 keep-warm。保持 pending，不声明 WDIO formal / Docker 准入。
 
-离线历史由 `packages/desktop/test/e2e/helpers/session-pane-retention-fixture.ts` 播种。运行前同时隔离 HOME、USERPROFILE、ZCODE_DATA_BASE_DIR 与 Electron userData；不要指向真实用户数据。
+离线历史由 `packages/desktop/test/e2e/helpers/session-pane-retention-fixture.ts` 播种。运行前同时隔离 HOME、USERPROFILE、HARNEX_DATA_BASE_DIR 与 Electron userData；不要指向真实用户数据。
 
 验证（2026-10-16）：macOS arm64 / Electron 41.0.3、当前源码的生产 renderer，136 次切换及闲置对照通过。5 个 GC 检查点均只有当前会话的 1 个 snapshot、1 个 store；非当前 snapshot 与 closed store 均为 0。受影响单测 27 文件 / 317 项通过，typecheck、E2E typecheck、lint、架构和改动代码格式检查通过。新增用例保持 pending；未声明 Windows 整机冻结或真实手机 remote 链路已复验。
 

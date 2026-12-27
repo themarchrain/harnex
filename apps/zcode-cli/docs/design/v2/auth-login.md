@@ -72,7 +72,7 @@ The file path resolves in this order:
 1. Explicit file path passed by the caller.
 2. Explicit data base dir passed by the caller, as `<dir>/.zcode/v2/credentials.json`.
 3. `ZCODE_CREDENTIALS_FILE`, an absolute file path.
-4. `ZCODE_DATA_BASE_DIR`, as `<dir>/.zcode/v2/credentials.json`.
+4. `HARNEX_DATA_BASE_DIR`, as `<dir>/.zcode/v2/credentials.json`.
 5. `os.homedir()`, as `~/.zcode/v2/credentials.json`.
 
 `ZCODE_CREDENTIALS_FILE` is process wiring, not a user setting. Only a Source Server
@@ -279,7 +279,7 @@ redact the key and render only `/login <provider>-coding-plan-api-key
 Setup uses `NodePersonalProviderConfigRepository` and
 `NodeModelSelectionConfigRepository.saveConfiguredDefault` to update the selected
 built-in account provider/model. The path is resolved from the explicit
-`personalProviderConfigPath`, then `ZCODE_PERSONAL_PROVIDER_CONFIG_FILE`, then
+`personalProviderConfigPath`, then `HARNEX_PERSONAL_PROVIDER_CONFIG_FILE`, then
 the shared personal provider configuration alongside the credential store.
 Existing personal providers are preserved, including the supported legacy config
 import on first write. OAuth tokens and account API keys are not written by
@@ -348,7 +348,7 @@ HTTP client or `noBrowser` does not isolate persistence.
 Required coverage:
 
 - Credential encryption, decrypt, plaintext compatibility, ZAI logout active
-  provider behavior, and `ZCODE_DATA_BASE_DIR`.
+  provider behavior, and `HARNEX_DATA_BASE_DIR`.
 - OAuth init/poll headers, envelope business errors, pending/ready/failed,
   and timeout.
 - Failed authorization uses the injected temporary store and preserves its

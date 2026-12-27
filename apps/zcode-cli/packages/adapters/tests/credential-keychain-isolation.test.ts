@@ -42,7 +42,7 @@ describe("test credential storage isolation", () => {
     // 只传数据目录、不传受管密钥的调用同样不能回落到宿主机钥匙串。
     const store = createSharedZCodeCredentialStore({
       filePath,
-      env: { ZCODE_DATA_BASE_DIR: dir },
+      env: { HARNEX_DATA_BASE_DIR: dir },
     });
     await store.save("token", "isolated-store-value");
     expect(await store.load("token")).toBe("isolated-store-value");

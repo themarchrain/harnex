@@ -343,7 +343,7 @@ worktree 删除后，使用它的任务保留在侧栏和原项目下，按现�
 
 **原则：在仓库所在的设备上运行同一套实现。** worktree 的 git 命令、文件拷贝、任务行与会话命令都在远端设备上由 Source Server Core 执行，与本机 Window Host 用的是同一个服务实现。远端 CLI 判断会话目录归属时只用文件系统（§9.3），这一判断在远端机器上同样成立。本地与远程的唯一差别是身份：远程 workspace 的 key 是 `remote:` identity，不是路径。
 
-- 受管根目录是远端的 `<数据根目录>/.zcode/worktrees`。Core 与它启动的 CLI 使用同一个 `ZCODE_DATA_BASE_DIR`（默认是远端用户的 HOME，§6.3）。
+- 受管根目录是远端的 `<数据根目录>/.zcode/worktrees`。Core 与它启动的 CLI 使用同一个 `HARNEX_DATA_BASE_DIR`（默认是远端用户的 HOME，§6.3）。
 - 远端 CLI 做归属判定时，项目目录取 identity 中的路径在执行端的表示：Windows 设备把 `/C:/…` 还原为 `C:\…`，规则见 [Windows Source 执行路径](../remote/server-remote-workspace-connection.md#windows-source-执行路径)。worktree 的 cwd 与它映射回的源仓库都是执行端路径；直接用 identity 中的 `/C:/…` 比较，Windows 设备上的 worktree 任务会被判为不属于该项目。
 - 新建、fork、"在当前 worktree 中分叉"、`.worktreeinclude` 拷贝、Hook Trust 继承、权限与记忆共用、删除与删除后的只读，都与本地相同。
 - 任务行图标、会话头部、"已创建 worktree"历史项，在桌面和手机远控中都与本地相同。
@@ -536,7 +536,7 @@ interface ManagedWorktreeCreation {
     <仓库名>/                    linked worktree，`.git` 是一个文件
 ```
 
-- 数据根目录与 Host、CLI 一致：`ZCODE_DATA_BASE_DIR` 优先，否则 homedir。远端设备上，Core 与它启动的 CLI 继承同一个 `ZCODE_DATA_BASE_DIR`（默认是远端用户的 HOME）。bucket 只有 4 位，用来控制 Windows 路径长度。
+- 数据根目录与 Host、CLI 一致：`HARNEX_DATA_BASE_DIR` 优先，否则 homedir。远端设备上，Core 与它启动的 CLI 继承同一个 `HARNEX_DATA_BASE_DIR`（默认是远端用户的 HOME）。bucket 只有 4 位，用来控制 Windows 路径长度。
 - 受管判定：路径符合两级布局；出现在源仓库的 `git worktree list --porcelain` 中；`.git` 是文件且 `git rev-parse --git-common-dir` 指向源仓库。满足的条目参与任务归属、Trust 继承与正常删除。
 - 设备扫描时，符合两级布局、但反向链接校验失败的目录分两种：`.git` 是文件、指向的登记目录不存在（例如源仓库已被删除）列为"源仓库不存在"；连 `.git` 都没有（git 删到一半，§3.11）列为"删除未完成"。这两类条目只用于设置页的显示与删除（§3.11），不参与任务归属与 Trust 继承。删除前对路径做 realpath，确认它仍是受管根目录下的 `<bucket>/<name>` 两级目录且不是符号链接，然后删除该目录与空 bucket。正在创建的 bucket（有创建记录）不按这一规则判断，显示为"创建中"。
 - 项目主目录可能是仓库的子目录（monorepo）。worktree 总是检出整个仓库，任务 cwd 取 `<worktree 根>/<主目录相对仓库 toplevel 的路径>`。起点中没有这个子目录时，创建失败（`start-ref-missing-subdir`）。
@@ -1016,7 +1016,7 @@ forkAssistant: {
 | 12  | renderer 任务列表缓存     | session store 的 `taskListCache` / 乐观层不包含新建的 worktree 会话与 fork 子任务（2026-11-04 E2E 运行时读取为空）；按 cwd 工作的界面改读 Host tasks-index 的任务元数据（与会话头部同源）                                       |
 | 11  | 本地覆盖文件约定          | ZCode CLI 中没有 `*.local.*` 或 override 一类的本地说明 / 设置文件约定，所以拷贝没有默认清单，只认 `.worktreeinclude`                                                                                                           |
 | 13  | 远端已有同一实现          | Source Server Core 用同一个 `createLocalServices` 装配 worktree 服务（`services/src/node.ts`），2026-11-13 前因 `projectStorageHostId` 非 local 被判为远端而全部拒绝；Core 内的 workspace identity 都是 canonical `remote:` key |
-| 14  | 远端数据根目录一致        | Supervisor 以 `ZCODE_DATA_BASE_DIR` 启动 Core，Core 启动 CLI 时继承该变量（不在环境净化名单中）；两者的受管根目录相同                                                                                                           |
+| 14  | 远端数据根目录一致        | Supervisor 以 `HARNEX_DATA_BASE_DIR` 启动 Core，Core 启动 CLI 时继承该变量（不在环境净化名单中）；两者的受管根目录相同                                                                                                           |
 | 15  | 归属判定只依赖文件系统    | CLI 的 `classifyLocalSessionDirectory` 只用 realpath 与受管 worktree resolver，在远端机器上同样成立；Core 与它启动的 CLI 来自同一 release                                                                                       |
 | 16  | 长时间 RPC 调用           | `@zcode/rpc` 的 `channelServer` 超时只针对未注册的频道，不限制调用时长；删除仍改为"检查后返回、后台执行"，避免界面等待                                                                                                          |
 | 17  | 远程按路径寻址的风险      | Core 中 CLI 进程以 identity 为 key（`zcodeAgentProcessManager`）；只按路径请求 `releaseUnderDirectory` 会找不到进程并返回"无驻留会话"。删除改为询问全部存活进程（§8.3）；创建与会话命令带 identity                              |

@@ -82,6 +82,7 @@ export function createPluginEnvOverlay(
     CLAUDE_SESSION_ID: input.sessionId,
     ZCODE_PROJECT_DIR: input.cwd || workingDirectory,
     ZCODE_SESSION_ID: input.sessionId,
+    HARNEX_PROJECT_DIR: input.cwd || workingDirectory,
   };
   if (!plugin) return { set };
   return {
@@ -93,6 +94,8 @@ export function createPluginEnvOverlay(
       ZCODE_PLUGIN_ID: plugin.id,
       ZCODE_PLUGIN_NAME: plugin.name,
       ZCODE_PLUGIN_ROOT: plugin.rootPath,
+      HARNEX_PLUGIN_ROOT: plugin.rootPath,
+      HARNEX_PLUGIN_DATA: plugin.dataPath,
     },
   };
 }
@@ -109,15 +112,18 @@ export function expandPluginVariables(
     CLAUDE_SESSION_ID: input.sessionId,
     ZCODE_PROJECT_DIR: input.cwd || workingDirectory,
     ZCODE_SESSION_ID: input.sessionId,
+    HARNEX_PROJECT_DIR: input.cwd || workingDirectory,
   };
   if (plugin) {
     replacements.CLAUDE_PLUGIN_DATA = plugin.dataPath;
     replacements.CLAUDE_PLUGIN_ROOT = plugin.rootPath;
     replacements.ZCODE_PLUGIN_DATA = plugin.dataPath;
     replacements.ZCODE_PLUGIN_ROOT = plugin.rootPath;
+    replacements.HARNEX_PLUGIN_ROOT = plugin.rootPath;
+    replacements.HARNEX_PLUGIN_DATA = plugin.dataPath;
   }
   return value.replace(
-    /\$\{(CLAUDE_CODE_SESSION_ID|CLAUDE_PLUGIN_DATA|CLAUDE_PLUGIN_ROOT|CLAUDE_PROJECT_DIR|CLAUDE_SESSION_ID|CLAUDE_SKILL_DIR|ZCODE_PLUGIN_DATA|ZCODE_PLUGIN_ROOT|ZCODE_PROJECT_DIR|ZCODE_SESSION_ID|ZCODE_SKILL_DIR)\}/gu,
+    /\$\{(CLAUDE_CODE_SESSION_ID|CLAUDE_PLUGIN_DATA|CLAUDE_PLUGIN_ROOT|CLAUDE_PROJECT_DIR|CLAUDE_SESSION_ID|CLAUDE_SKILL_DIR|HARNEX_PLUGIN_DATA|HARNEX_PLUGIN_ROOT|HARNEX_PROJECT_DIR|ZCODE_PLUGIN_DATA|ZCODE_PLUGIN_ROOT|ZCODE_PROJECT_DIR|ZCODE_SESSION_ID|ZCODE_SKILL_DIR)\}/gu,
     (_match, key: string) => {
       if (key === "CLAUDE_SKILL_DIR" || key === "ZCODE_SKILL_DIR") {
         // hook 运行时没有“当前 skill”语义，不能把该变量交给 shell 展开为空字符串。

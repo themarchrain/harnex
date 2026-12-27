@@ -56,7 +56,7 @@ it("worktree removed after preview releases Host reservation; lost execution res
     );
     const host: SessionDeletionHost = {
       store,
-      env: { ZCODE_DATA_BASE_DIR: root },
+      env: { HARNEX_DATA_BASE_DIR: root },
       files: {
         listSessionFiles: async () => [],
         removeSession: async () => {},

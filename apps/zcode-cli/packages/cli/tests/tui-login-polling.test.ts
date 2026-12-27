@@ -77,14 +77,14 @@ async function fixture(t: TestContext, providerId: "zai" | "bigmodel" = "bigmode
   await personal.update((current) => current);
   personal.dispose();
   const env = {
-    ZCODE_DATA_BASE_DIR: dir,
-    ZCODE_BASE_URL: "https://zcode.example",
+    HARNEX_DATA_BASE_DIR: dir,
+    HARNEX_BASE_URL: "https://zcode.example",
     ZCODE_CREDENTIAL_SECRET: "test-encryption-key",
-    ZCODE_BUILTIN_PROVIDER_CONFIG_FILE: resolve(
+    HARNEX_BUILTIN_PROVIDER_CONFIG_FILE: resolve(
       import.meta.dirname,
       "../../../../../config/provider/zcode-builtin.json",
     ),
-    ZCODE_PERSONAL_PROVIDER_CONFIG_FILE: personalFile,
+    HARNEX_PERSONAL_PROVIDER_CONFIG_FILE: personalFile,
   };
   const store = createSharedZCodeCredentialStore({ env });
   let now = 1_000_000;
@@ -383,7 +383,7 @@ test("TUI tells Z.AI users to sign in again after a business API 401", async (t)
     }),
     sessionStore,
     skipUserConfig: true,
-    runtimeConfig: { mcp: { enabled: false }, workingDirectory: f.env.ZCODE_DATA_BASE_DIR },
+    runtimeConfig: { mcp: { enabled: false }, workingDirectory: f.env.HARNEX_DATA_BASE_DIR },
   });
   t.after(() => app.close());
   const React = await import("react");

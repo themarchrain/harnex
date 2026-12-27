@@ -316,7 +316,7 @@ async function runProtocolAgent(
       env: {
         ZCODE_LOG_DIR: join(root, "log"),
         ZCODE_SESSION_DB_PATH: join(root, "session.sqlite"),
-        ZCODE_STORAGE_DIR: root,
+        HARNEX_STORAGE_DIR: root,
         ...providerEnv,
         ...(runtimeSurface ? { ZCODE_TELEMETRY_RUNTIME_SURFACE: runtimeSurface } : {}),
       },

@@ -75,7 +75,7 @@ export interface ZCodeEndpointUrls {
 export interface RuntimeZCodeEndpointEnv {
   [key: string]: string | undefined;
   ZCODE_ENV?: string;
-  ZCODE_BASE_URL?: string;
+  HARNEX_BASE_URL?: string;
   ZCODE_ENDPOINT_ORIGIN?: string;
   ZCODE_TEST_BASE_URL?: string;
   ZCODE_PRODUCTION_BASE_URL?: string;
@@ -213,7 +213,7 @@ export function resolveRuntimeZCodeEndpointOrigin(
   return resolveZCodeEndpointOrigin({
     env: zcodeEnv,
     envBaseOrigin:
-      readRuntimeEnvValue(env, "ZCODE_BASE_URL") ??
+      readRuntimeEnvValue(env, "HARNEX_BASE_URL") ??
       readRuntimeEnvValue(env, "ZCODE_ENDPOINT_ORIGIN") ??
       scopedBaseOrigin,
     overrideOrigin: options?.overrideOrigin,

@@ -27,8 +27,8 @@ import {
 
 const TEST_ENV = {
   ZCODE_CREDENTIAL_SECRET: "bootstrap-test-secret",
-  ZCODE_BASE_URL: "https://zcode.example",
-  ZCODE_BUILTIN_PROVIDER_CONFIG_FILE: fileURLToPath(
+  HARNEX_BASE_URL: "https://zcode.example",
+  HARNEX_BUILTIN_PROVIDER_CONFIG_FILE: fileURLToPath(
     new URL("../../../../../config/provider/zcode-builtin.json", import.meta.url),
   ),
 };
@@ -62,7 +62,7 @@ describe("ZCode CLI login", () => {
       await expect(
         loginZCodeCli({
           credentialStore,
-          env: { ...TEST_ENV, ZCODE_BASE_URL: undefined },
+          env: { ...TEST_ENV, HARNEX_BASE_URL: undefined },
           httpClient,
           noBrowser: true,
           now: () => 1_000,
@@ -419,7 +419,7 @@ describe("ZCode CLI login", () => {
         credentialStore,
         env: {
           ...TEST_ENV,
-          ZCODE_BUILTIN_PROVIDER_CONFIG_FILE: zcodeBuiltinProviderConfigPath,
+          HARNEX_BUILTIN_PROVIDER_CONFIG_FILE: zcodeBuiltinProviderConfigPath,
         },
         personalProviderConfigPath,
         providerId: "bigmodel",
@@ -435,7 +435,7 @@ describe("ZCode CLI login", () => {
           credentialStore,
           env: {
             ...TEST_ENV,
-            ZCODE_BUILTIN_PROVIDER_CONFIG_FILE: zcodeBuiltinProviderConfigPath,
+            HARNEX_BUILTIN_PROVIDER_CONFIG_FILE: zcodeBuiltinProviderConfigPath,
           },
         }),
       ).resolves.toBe(true);

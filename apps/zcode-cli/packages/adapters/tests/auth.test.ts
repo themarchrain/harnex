@@ -394,7 +394,7 @@ describe("shared ZCode credentials path", () => {
     const assigned = join(tmpdir(), "zcode-server-root", "credentials", "credentials.json");
     expect(
       resolveSharedZCodeCredentialsPath({
-        env: { [credentialsFileEnv]: assigned, ZCODE_DATA_BASE_DIR: join(tmpdir(), "other") },
+        env: { [credentialsFileEnv]: assigned, HARNEX_DATA_BASE_DIR: join(tmpdir(), "other") },
       }),
     ).toBe(assigned);
   });
@@ -414,7 +414,7 @@ describe("shared ZCode credentials path", () => {
     const dataBaseDir = join(tmpdir(), "zcode-data-base");
     expect(
       resolveSharedZCodeCredentialsPath({
-        env: { [credentialsFileEnv]: "  ", ZCODE_DATA_BASE_DIR: dataBaseDir },
+        env: { [credentialsFileEnv]: "  ", HARNEX_DATA_BASE_DIR: dataBaseDir },
       }),
     ).toBe(join(dataBaseDir, ".harnex", "v2", "credentials.json"));
   });
@@ -429,7 +429,7 @@ describe("shared ZCode credentials path", () => {
     const dir = await mkdtemp(join(tmpdir(), "zcode-auth-assigned-file-"));
     const assigned = join(dir, "server", "credentials", "credentials.json");
     const dataBaseDir = join(dir, "home");
-    const env = { ...TEST_ENV, [credentialsFileEnv]: assigned, ZCODE_DATA_BASE_DIR: dataBaseDir };
+    const env = { ...TEST_ENV, [credentialsFileEnv]: assigned, HARNEX_DATA_BASE_DIR: dataBaseDir };
     try {
       await mkdir(join(dir, "server", "credentials"), { recursive: true });
       const store = createSharedZCodeCredentialStore({ env });

@@ -35,9 +35,9 @@ describe("E2E provider endpoint ownership", () => {
     expect(getE2EProviderEndpointEnv([ordinary], "deepseek", "replay")).toEqual({});
     expect(shouldUseProductionE2EProviderEndpoint([ordinary], "deepseek", "replay")).toBe(false);
 
-    requestSecurityEnv.current = { ZCODE_BASE_URL: "https://config.example.com" };
+    requestSecurityEnv.current = { HARNEX_BASE_URL: "https://config.example.com" };
     expect(getE2EProviderEndpointEnv([ordinary], "example-preset", "capture")).toEqual({
-      ZCODE_BASE_URL: "https://config.example.com",
+      HARNEX_BASE_URL: "https://config.example.com",
     });
     expect(shouldUseProductionE2EProviderEndpoint([ordinary], "example-preset", "capture")).toBe(
       true,
@@ -66,5 +66,22 @@ describe("E2E provider endpoint ownership", () => {
     expect(() => shouldUseProductionE2EProviderEndpoint(specs, "deepseek", "replay")).toThrow(
       "必须独立运行",
     );
+  });
+});
+
+describe("HARNEX_BASE_URL external contract", () => {
+  it("prefers HARNEX_BASE_URL and never reads legacy ZCODE_BASE_URL", () => {
+    expect(
+      resolveRuntimeZCodeEndpointOrigin({
+        HARNEX_BASE_URL: "https://harnex.example.test",
+        ZCODE_BASE_URL: "https://legacy.example.test",
+      }),
+    ).toBe("https://harnex.example.test");
+    expect(
+      resolveRuntimeZCodeEndpointOrigin({
+        ZCODE_ENV: "production",
+        ZCODE_BASE_URL: "https://legacy.example.test",
+      }),
+    ).not.toBe("https://legacy.example.test");
   });
 });

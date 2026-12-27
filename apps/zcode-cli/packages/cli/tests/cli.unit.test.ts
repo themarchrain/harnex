@@ -218,19 +218,19 @@ test("prepares beta CLI runtime env with beta storage root", () => {
     ["/usr/bin/node", "/workspace/bin/zcode.js"],
   );
 
-  assert.equal(env.ZCODE_STORAGE_DIR, join(homedir(), ".harnex-beta"));
+  assert.equal(env.HARNEX_STORAGE_DIR, join(homedir(), ".harnex-beta"));
 });
 
 test("preserves explicit storage root when beta mode is enabled", () => {
   const env = prepareCliRuntimeEnv(
     {
       ZCODE_BETA: "1",
-      ZCODE_STORAGE_DIR: "/tmp/custom-zcode-home",
+      HARNEX_STORAGE_DIR: "/tmp/custom-zcode-home",
     },
     ["/usr/bin/node", "/workspace/bin/zcode.js"],
   );
 
-  assert.equal(env.ZCODE_STORAGE_DIR, "/tmp/custom-zcode-home");
+  assert.equal(env.HARNEX_STORAGE_DIR, "/tmp/custom-zcode-home");
 });
 
 test("opens the TUI by default", async () => {
@@ -4821,7 +4821,7 @@ test("loads nearest dotenv without overriding shell env", async () => {
     await mkdir(nested, { recursive: true });
     await writeFile(
       join(tempRoot, ".env"),
-      ["ZCODE_API_KEY=from-file", "ZCODE_BASE_URL=https://example.test"].join("\n"),
+      ["ZCODE_API_KEY=from-file", "HARNEX_BASE_URL=https://example.test"].join("\n"),
     );
 
     const env: NodeJS.ProcessEnv = {
@@ -4831,9 +4831,9 @@ test("loads nearest dotenv without overriding shell env", async () => {
 
     assert.equal(findDotenv(nested), join(tempRoot, ".env"));
     assert.equal(result.loaded, true);
-    assert.deepEqual(result.keys.sort(), ["ZCODE_API_KEY", "ZCODE_BASE_URL"].sort());
+    assert.deepEqual(result.keys.sort(), ["ZCODE_API_KEY", "HARNEX_BASE_URL"].sort());
     assert.equal(env.ZCODE_API_KEY, "from-shell");
-    assert.equal(env.ZCODE_BASE_URL, "https://example.test");
+    assert.equal(env.HARNEX_BASE_URL, "https://example.test");
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
   }
@@ -7145,7 +7145,7 @@ test("storage-migrate real entrypoint honors an isolated custom database and rej
         ...process.env,
         HOME: directory,
         USERPROFILE: directory,
-        ZCODE_DATA_BASE_DIR: directory,
+        HARNEX_DATA_BASE_DIR: directory,
         ZCODE_SESSION_DB_PATH: database,
       },
       stdio: ["ignore", "pipe", "pipe"],

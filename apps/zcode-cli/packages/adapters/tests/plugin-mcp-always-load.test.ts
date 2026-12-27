@@ -1,3 +1,4 @@
+import { resolvePluginMcpServers } from "../src/plugins/mcp.js";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -65,4 +66,45 @@ describe.each(["file", "manifest"] as const)("plugin MCP alwaysLoad from %s", (s
       await rm(root, { recursive: true, force: true });
     }
   });
+});
+
+it("expands HARNEX_PLUGIN_ROOT, HARNEX_PLUGIN_DATA and HARNEX_PROJECT_DIR in plugin MCP config", () => {
+  const loaded = {
+    id: "demo@market",
+    name: "demo",
+    rootPath: "/plugins/demo",
+    manifest: { name: "demo" },
+  } as never;
+  const servers = resolvePluginMcpServers({
+    dataPath: "/data/demo",
+    definitions: {
+      demo: {
+        type: "stdio",
+        command: "node",
+        args: [
+          "${HARNEX_PLUGIN_ROOT}/server.js",
+          "${ZCODE_PLUGIN_ROOT}",
+          "${CLAUDE_PLUGIN_ROOT}",
+          "${HARNEX_PLUGIN_DATA}",
+          "${HARNEX_PROJECT_DIR}",
+        ],
+      },
+    },
+    diagnostics: [],
+    env: {},
+    loaded,
+    options: {},
+    workingDirectory: "/workspace/demo",
+  });
+  const entry = Object.values(servers)[0] as { args: string[]; env: Record<string, string> };
+  expect(entry.args).toEqual([
+    "/plugins/demo/server.js",
+    "/plugins/demo",
+    "/plugins/demo",
+    "/data/demo",
+    "/workspace/demo",
+  ]);
+  expect(entry.env.HARNEX_PLUGIN_ROOT).toBe("/plugins/demo");
+  expect(entry.env.HARNEX_PLUGIN_DATA).toBe("/data/demo");
+  expect(entry.env.HARNEX_PROJECT_DIR).toBe("/workspace/demo");
 });

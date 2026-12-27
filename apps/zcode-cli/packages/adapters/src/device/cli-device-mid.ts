@@ -6,7 +6,7 @@ import { createUuid } from "@zcode/shared";
 const LOCK_RETRY_DELAY_MS = 10;
 const LOCK_RETRY_COUNT = 200;
 const LOCK_STALE_MS = 5 * 60 * 1000;
-const ZCODE_DATA_BASE_DIR_ENV_KEY = "ZCODE_DATA_BASE_DIR";
+const ZCODE_DATA_BASE_DIR_ENV_KEY = "HARNEX_DATA_BASE_DIR";
 
 interface TelemetryState {
   deviceMid?: unknown;

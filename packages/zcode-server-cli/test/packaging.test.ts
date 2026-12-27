@@ -1017,3 +1017,21 @@ it("stages only the target OS keyring binary", () => {
   expect(isTargetSpecificPackage("@napi-rs/keyring-win32-x64-msvc", "linux-x64")).toBe(false);
   expect(isTargetSpecificPackage("@napi-rs/keyring-linux-arm64-gnu", "linux-x64")).toBe(false);
 });
+
+it("resolves default server data root from HARNEX_DATA_BASE_DIR only", async () => {
+  const { getDefaultServerDataRoot } = await import("../src/runtime/paths.js");
+  const previousHarnex = process.env.HARNEX_DATA_BASE_DIR;
+  const previousZcode = process.env.ZCODE_DATA_BASE_DIR;
+  try {
+    process.env.ZCODE_DATA_BASE_DIR = "/tmp/legacy-zcode-base";
+    delete process.env.HARNEX_DATA_BASE_DIR;
+    expect(getDefaultServerDataRoot()).not.toContain("legacy-zcode-base");
+    process.env.HARNEX_DATA_BASE_DIR = "/tmp/harnex-server-base";
+    expect(getDefaultServerDataRoot()).toBe("/tmp/harnex-server-base/.harnex/server");
+  } finally {
+    if (previousHarnex === undefined) delete process.env.HARNEX_DATA_BASE_DIR;
+    else process.env.HARNEX_DATA_BASE_DIR = previousHarnex;
+    if (previousZcode === undefined) delete process.env.ZCODE_DATA_BASE_DIR;
+    else process.env.ZCODE_DATA_BASE_DIR = previousZcode;
+  }
+});

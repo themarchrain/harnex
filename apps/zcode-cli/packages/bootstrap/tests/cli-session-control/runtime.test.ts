@@ -54,7 +54,7 @@ async function fixture(
   });
   const createRootApp = vi.fn(async (input: CliRootAppRequest) => {
     const app = await createRegistryBackedTestApp({
-      env: { ZCODE_STORAGE_DIR: cwd },
+      env: { HARNEX_STORAGE_DIR: cwd },
       skipUserConfig: true,
       sessionId: input.sessionId,
       sessionStore: store,
@@ -225,7 +225,7 @@ describe("CLI session control runtime", () => {
       sessionId: createSessionId(),
       sessionStore: f.store,
       skipUserConfig: true,
-      env: { ZCODE_STORAGE_DIR: f.cwd },
+      env: { HARNEX_STORAGE_DIR: f.cwd },
       modelExecutor: { generateText: async () => answer },
       configuredDefaultModelSelection: { providerId: "zai", modelId: "glm-4.6" },
       runtimeConfig: { workingDirectory: f.cwd },

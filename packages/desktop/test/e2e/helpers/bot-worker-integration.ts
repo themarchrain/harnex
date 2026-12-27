@@ -162,10 +162,10 @@ export async function createBotWorkerIntegration(baseUrl: string, dropTextContai
         env: {
           HOME: home,
           USERPROFILE: home,
-          ZCODE_DATA_BASE_DIR: home,
+          HARNEX_DATA_BASE_DIR: home,
           ZCODE_RUNTIME_ENV: "development",
-          ZCODE_BUILTIN_PROVIDER_CONFIG_FILE: builtin,
-          ZCODE_PERSONAL_PROVIDER_CONFIG_FILE: personalFilePath,
+          HARNEX_BUILTIN_PROVIDER_CONFIG_FILE: builtin,
+          HARNEX_PERSONAL_PROVIDER_CONFIG_FILE: personalFilePath,
         },
       }),
       modelSelectionReadinessSource: modelSelectionService,

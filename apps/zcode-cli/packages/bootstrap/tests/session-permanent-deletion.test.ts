@@ -144,7 +144,7 @@ describe("归档永久删除执行面", () => {
       "init",
     );
     git("-C", project, "worktree", "add", "--detach", wt);
-    host.env = { ZCODE_DATA_BASE_DIR: root };
+    host.env = { HARNEX_DATA_BASE_DIR: root };
     await writeFile(join(wt, "work.txt"), "keep");
     const session = (await store.getSession("root" as SessionId))!;
     await store.createSession({

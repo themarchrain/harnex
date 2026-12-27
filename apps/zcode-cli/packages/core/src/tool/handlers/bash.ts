@@ -517,6 +517,7 @@ function createBashSessionEnv(context: ToolExecutionContext): Record<string, str
     CLAUDE_SESSION_ID: context.sessionId,
     ZCODE_PROJECT_DIR: context.workspaceRoot,
     ZCODE_SESSION_ID: context.sessionId,
+    HARNEX_PROJECT_DIR: context.workspaceRoot,
   };
 }
 

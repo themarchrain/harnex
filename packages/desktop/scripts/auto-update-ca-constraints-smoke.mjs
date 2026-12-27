@@ -348,7 +348,7 @@ if (appArg < 0) {
 const env = {
   ...process.env,
   HOME: home,
-  ZCODE_DATA_BASE_DIR: home,
+  HARNEX_DATA_BASE_DIR: home,
   ZCODE_DESKTOP_HOME_DIR: home,
   ZCODE_DESKTOP_USER_DATA_DIR: resolve(artifact, "user-data"),
   ZCODE_DESKTOP_SESSION_DATA_DIR: resolve(artifact, "session"),

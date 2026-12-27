@@ -19,9 +19,17 @@ export function parseEnvConfig(
   const config: RuntimeConfigPatch = {};
 
   for (const [key, value] of Object.entries(env)) {
-    if (!key.startsWith(prefix) || value === undefined) continue;
+    if (value === undefined) continue;
 
-    const configKey = key.slice(prefix.length);
+    // HARNEX_STORAGE_DIR 属于对外契约变量，只从 HARNEX_ 前缀读取；
+    // 其余内部配置键仍按原 ZCODE_ 前缀解析，避免宿主旧 ZCODE_STORAGE_DIR 串入存储目录。
+    const configKey =
+      key === "HARNEX_STORAGE_DIR"
+        ? "STORAGE_DIR"
+        : key.startsWith(prefix)
+          ? key.slice(prefix.length)
+          : null;
+    if (configKey === null) continue;
     // Storage config
     if (configKey === "STORAGE_DIR") {
       if (!config.storage) config.storage = {};

@@ -29,7 +29,7 @@ describe("createProviderEndpointRoutingSourceHeaders", () => {
     const headers = await createProviderEndpointRoutingSourceHeaders({
       appVersion: "1.2.3",
       env: {
-        ZCODE_DATA_BASE_DIR: dataBaseDir,
+        HARNEX_DATA_BASE_DIR: dataBaseDir,
         ZCODE_ENV: "test",
         ZCODE_TEST_BASE_URL: "https://routing-config.example.test",
       },
@@ -60,7 +60,7 @@ describe("createProviderEndpointRoutingSourceHeaders", () => {
 
     const headers = await createProviderEndpointRoutingSourceHeaders({
       env: {
-        ZCODE_DATA_BASE_DIR: dataBaseDir,
+        HARNEX_DATA_BASE_DIR: dataBaseDir,
         ZCODE_ENV: "production",
         ZCODE_APP_VERSION: "2.0.0",
       },
@@ -79,7 +79,7 @@ describe("createProviderEndpointRoutingSourceHeaders", () => {
     const dataBaseDir = await mkdtemp(join(tmpdir(), "zcode-routing-client-language-"));
     tempDirs.push(dataBaseDir);
     const headers = await createProviderEndpointRoutingSourceHeaders({
-      env: { ZCODE_CLIENT_LANGUAGE: "ru-RU", ZCODE_DATA_BASE_DIR: dataBaseDir },
+      env: { ZCODE_CLIENT_LANGUAGE: "ru-RU", HARNEX_DATA_BASE_DIR: dataBaseDir },
     });
     expect(headers["X-Client-Language"]).toBe("ru-RU");
   });

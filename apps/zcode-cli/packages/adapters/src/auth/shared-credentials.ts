@@ -20,7 +20,7 @@ import {
   writeCredentialRecordLocked,
 } from "@zcode/shared/credential-security";
 
-const ZCODE_DATA_BASE_DIR_ENV_KEY = "ZCODE_DATA_BASE_DIR";
+const ZCODE_DATA_BASE_DIR_ENV_KEY = "HARNEX_DATA_BASE_DIR";
 const ZAI_PROVIDER_ID = "zai";
 const WRITE_PROBE_VALUE = "zcode-credential-write-probe";
 const credentialChangeListeners = new Map<string, Set<() => void | Promise<void>>>();

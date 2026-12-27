@@ -5,6 +5,7 @@ import {
   createConfig,
   createConfigWithPluginMigrations,
   resolveWorkspaceStorageDir,
+  resolveZCodeDataBaseDir,
   updateUiLocaleInFileConfig,
 } from "../src/config/index.js";
 import { parseEnvConfig } from "../src/config/env-config.adapter.js";
@@ -840,7 +841,7 @@ describe("config adapters", () => {
 
   it("parses the supported ZCODE environment surface", () => {
     const config = parseEnvConfig({
-      ZCODE_STORAGE_DIR: "/tmp/zcode",
+      HARNEX_STORAGE_DIR: "/tmp/zcode",
       ZCODE_HTTP_PROXY: "http://127.0.0.1:7890",
       ZCODE_NO_PROXY: "localhost,127.0.0.1",
       ZCODE_AGENT_CA_CERT: "/tmp/zcode-ca.pem",
@@ -2563,3 +2564,10 @@ async function readLogEntries(logDir: string): Promise<Array<Record<string, unkn
   const content = await readFile(join(logDir, files[0]!), "utf8");
   return content.trim().split("\n").map(JSON.parse) as Array<Record<string, unknown>>;
 }
+
+describe("resolveZCodeDataBaseDir external contract", () => {
+  it("uses HARNEX_DATA_BASE_DIR and ignores legacy ZCODE_DATA_BASE_DIR", () => {
+    expect(resolveZCodeDataBaseDir({ HARNEX_DATA_BASE_DIR: "/tmp/harnex-root", ZCODE_DATA_BASE_DIR: "/tmp/zcode-root" })).toBe("/tmp/harnex-root");
+    expect(resolveZCodeDataBaseDir({ ZCODE_DATA_BASE_DIR: "/tmp/zcode-root" })).not.toBe("/tmp/zcode-root");
+  });
+});

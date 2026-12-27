@@ -117,7 +117,7 @@ function main() {
     const storageRoot = join(e2eRoot, "storage");
     const seaEnv = {
       ...process.env,
-      ZCODE_STORAGE_DIR: storageRoot,
+      HARNEX_STORAGE_DIR: storageRoot,
     };
     delete seaEnv.ZCODE_BFS_BINARY;
     delete seaEnv.ZCODE_RG_BINARY;

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { resolveZCodeDataBaseDir } from "@zcode/adapters/config";
 import { getDefaultLogDir } from "@zcode/adapters/logging";
 
-const isolatedRoot = process.env.ZCODE_DATA_BASE_DIR?.trim() ?? "";
+const isolatedRoot = process.env.HARNEX_DATA_BASE_DIR?.trim() ?? "";
 
 function isWithin(parent: string, child: string): boolean {
   const rel = relative(resolve(parent), resolve(child));

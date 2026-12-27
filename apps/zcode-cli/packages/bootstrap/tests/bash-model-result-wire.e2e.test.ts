@@ -65,12 +65,12 @@ let fixture: Fixture | undefined;
 let previousStorageDir: string | undefined;
 
 beforeEach(() => {
-  previousStorageDir = process.env.ZCODE_STORAGE_DIR;
+  previousStorageDir = process.env.HARNEX_STORAGE_DIR;
 });
 
 afterEach(async () => {
-  if (previousStorageDir === undefined) delete process.env.ZCODE_STORAGE_DIR;
-  else process.env.ZCODE_STORAGE_DIR = previousStorageDir;
+  if (previousStorageDir === undefined) delete process.env.HARNEX_STORAGE_DIR;
+  else process.env.HARNEX_STORAGE_DIR = previousStorageDir;
   if (fixture) {
     await fixture.close();
     await rm(fixture.root, { recursive: true, force: true });
@@ -372,7 +372,7 @@ async function createFixture(
   const workspace = join(root, "workspace");
   const storageDir = join(root, "storage");
   await mkdir(workspace, { recursive: true });
-  process.env.ZCODE_STORAGE_DIR = storageDir;
+  process.env.HARNEX_STORAGE_DIR = storageDir;
   const hookLog = join(root, "hook-inputs.jsonl");
   const hooks = options.recordHooks ? await recordingHooks(root, hookLog) : undefined;
   // 在这里取值：下面 run 的参数也叫 options，会遮住本函数的 options。
@@ -421,7 +421,7 @@ async function createFixture(
   // shell 用隔离的 HOME，不读本机 shell 配置；PATH 等其余环境沿用测试进程。
   const home = join(root, "home");
   await mkdir(home, { recursive: true });
-  const env = { ...process.env, HOME: home, ZCODE_STORAGE_DIR: storageDir };
+  const env = { ...process.env, HOME: home, HARNEX_STORAGE_DIR: storageDir };
 
   const waitForRequest = (predicate: (body: WireBody) => boolean) =>
     waitFor(() => bodies.some(predicate), waiters);

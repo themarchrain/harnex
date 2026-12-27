@@ -4766,7 +4766,7 @@ describe("NodeExecutionAdapter", () => {
     const adapter = new NodeExecutionAdapter({
       processEnv: {
         ...process.env,
-        ZCODE_STORAGE_DIR: storageRoot,
+        HARNEX_STORAGE_DIR: storageRoot,
       },
     });
 

@@ -30,7 +30,7 @@ type NodeClipboardImageReaderOptions = {
 };
 
 function resolveDefaultClipboardDirectory(processEnv: NodeJS.ProcessEnv = process.env): string {
-  const storageRoot = processEnv.ZCODE_STORAGE_DIR?.trim() || join(homedir(), ".harnex");
+  const storageRoot = processEnv.HARNEX_STORAGE_DIR?.trim() || join(homedir(), ".harnex");
   return join(storageRoot, "clipboard");
 }
 

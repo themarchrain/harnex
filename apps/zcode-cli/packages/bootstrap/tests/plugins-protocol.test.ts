@@ -166,10 +166,10 @@ describe("plugins protocol contracts", () => {
 
   it("serializes marketplace mutations behind the workspace plugin storage lock", async () => {
     const root = await mkdtemp(join(tmpdir(), "zcode-protocol-marketplace-lock-"));
-    const previousStorageDir = process.env.ZCODE_STORAGE_DIR;
-    process.env.ZCODE_STORAGE_DIR = join(root, "storage");
+    const previousStorageDir = process.env.HARNEX_STORAGE_DIR;
+    process.env.HARNEX_STORAGE_DIR = join(root, "storage");
     const pluginStorageRoot = getPluginStorageRoot(
-      getCliStorageRoot(process.env.ZCODE_STORAGE_DIR),
+      getCliStorageRoot(process.env.HARNEX_STORAGE_DIR),
     );
     let releaseLock = (): void => {};
     let markLockEntered = (): void => {};
@@ -208,18 +208,18 @@ describe("plugins protocol contracts", () => {
     } finally {
       releaseLock();
       await blocker;
-      if (previousStorageDir === undefined) delete process.env.ZCODE_STORAGE_DIR;
-      else process.env.ZCODE_STORAGE_DIR = previousStorageDir;
+      if (previousStorageDir === undefined) delete process.env.HARNEX_STORAGE_DIR;
+      else process.env.HARNEX_STORAGE_DIR = previousStorageDir;
       await rm(root, { force: true, recursive: true });
     }
   });
 
   it("describes a cached marketplace candidate while a long install holds the storage lock", async () => {
     const root = await mkdtemp(join(tmpdir(), "zcode-protocol-describe-lock-"));
-    const previousStorageDir = process.env.ZCODE_STORAGE_DIR;
-    process.env.ZCODE_STORAGE_DIR = join(root, "storage");
+    const previousStorageDir = process.env.HARNEX_STORAGE_DIR;
+    process.env.HARNEX_STORAGE_DIR = join(root, "storage");
     const pluginStorageRoot = getPluginStorageRoot(
-      getCliStorageRoot(process.env.ZCODE_STORAGE_DIR),
+      getCliStorageRoot(process.env.HARNEX_STORAGE_DIR),
     );
     const marketplaceDir = join(pluginStorageRoot, "marketplaces", "e2e-describe");
     await writeTestFile(
@@ -252,18 +252,18 @@ describe("plugins protocol contracts", () => {
     } finally {
       lock.resolve();
       await blocker;
-      if (previousStorageDir === undefined) delete process.env.ZCODE_STORAGE_DIR;
-      else process.env.ZCODE_STORAGE_DIR = previousStorageDir;
+      if (previousStorageDir === undefined) delete process.env.HARNEX_STORAGE_DIR;
+      else process.env.HARNEX_STORAGE_DIR = previousStorageDir;
       await rm(root, { force: true, recursive: true });
     }
   });
 
   it("keeps describe behind the storage lock when the marketplace manifest must be written", async () => {
     const root = await mkdtemp(join(tmpdir(), "zcode-protocol-describe-fetch-lock-"));
-    const previousStorageDir = process.env.ZCODE_STORAGE_DIR;
-    process.env.ZCODE_STORAGE_DIR = join(root, "storage");
+    const previousStorageDir = process.env.HARNEX_STORAGE_DIR;
+    process.env.HARNEX_STORAGE_DIR = join(root, "storage");
     const pluginStorageRoot = getPluginStorageRoot(
-      getCliStorageRoot(process.env.ZCODE_STORAGE_DIR),
+      getCliStorageRoot(process.env.HARNEX_STORAGE_DIR),
     );
     const lock = Promise.withResolvers<void>();
     const entered = Promise.withResolvers<void>();
@@ -289,8 +289,8 @@ describe("plugins protocol contracts", () => {
     } finally {
       lock.resolve();
       await blocker;
-      if (previousStorageDir === undefined) delete process.env.ZCODE_STORAGE_DIR;
-      else process.env.ZCODE_STORAGE_DIR = previousStorageDir;
+      if (previousStorageDir === undefined) delete process.env.HARNEX_STORAGE_DIR;
+      else process.env.HARNEX_STORAGE_DIR = previousStorageDir;
       await rm(root, { force: true, recursive: true });
     }
   });
@@ -776,8 +776,8 @@ describe("plugins protocol contracts", () => {
     "rejects degraded management $name (duringQuery=$duringQuery)",
     async ({ query, duringQuery }) => {
       const root = await mkdtemp(join(tmpdir(), "zcode-plugin-degraded-query-"));
-      const previousStorage = process.env.ZCODE_STORAGE_DIR;
-      process.env.ZCODE_STORAGE_DIR = join(root, "storage");
+      const previousStorage = process.env.HARNEX_STORAGE_DIR;
+      process.env.HARNEX_STORAGE_DIR = join(root, "storage");
       const preparation = createOfficialPluginPreparation({ startupTimeoutMs: 3000 });
       const pluginId = "skill-creator@zcode-plugins-official";
       const entered = Promise.withResolvers<void>();
@@ -834,8 +834,8 @@ describe("plugins protocol contracts", () => {
           commandRoots: [],
         });
         await preparation.dispose();
-        if (previousStorage === undefined) delete process.env.ZCODE_STORAGE_DIR;
-        else process.env.ZCODE_STORAGE_DIR = previousStorage;
+        if (previousStorage === undefined) delete process.env.HARNEX_STORAGE_DIR;
+        else process.env.HARNEX_STORAGE_DIR = previousStorage;
         await rm(root, { force: true, recursive: true });
       }
     },
@@ -876,8 +876,8 @@ describe("plugins protocol contracts", () => {
 
   it("hides the node-repl-host plugin and its host node_repl MCP from settings projections", async () => {
     const root = await mkdtemp(join(tmpdir(), "zcode-browser-host-mcp-protocol-"));
-    const previousStorageDir = process.env.ZCODE_STORAGE_DIR;
-    process.env.ZCODE_STORAGE_DIR = join(root, "cli");
+    const previousStorageDir = process.env.HARNEX_STORAGE_DIR;
+    process.env.HARNEX_STORAGE_DIR = join(root, "cli");
 
     try {
       const result = await listPlugins({} as ZCodeProtocolAgentServerContext, {
@@ -897,8 +897,8 @@ describe("plugins protocol contracts", () => {
         ].map((plugin) => plugin.id),
       ).not.toContain(NODE_REPL_HOST_PLUGIN_ID);
     } finally {
-      if (previousStorageDir === undefined) delete process.env.ZCODE_STORAGE_DIR;
-      else process.env.ZCODE_STORAGE_DIR = previousStorageDir;
+      if (previousStorageDir === undefined) delete process.env.HARNEX_STORAGE_DIR;
+      else process.env.HARNEX_STORAGE_DIR = previousStorageDir;
       await rm(root, { force: true, recursive: true });
     }
   });
@@ -1018,19 +1018,19 @@ async function writeKnownMarketplaces(
 }
 
 // updatePlugin 走真实 bootstrap 路径：它从 workspace 的 config 推导 pluginStorageRoot，
-// 因此用 ZCODE_STORAGE_DIR 把存储根锚定到临时目录（storage.dir 以 "cli" 结尾时
+// 因此用 HARNEX_STORAGE_DIR 把存储根锚定到临时目录（storage.dir 以 "cli" 结尾时
 // getCliStorageRoot 原样返回，故 pluginStorageRoot = <storageDir>/plugins）。
 describe("updatePlugin handler diagnostics", () => {
   const noopContext = {} as unknown as ZCodeProtocolAgentServerContext;
   let previousStorageDir: string | undefined;
 
   beforeEach(() => {
-    previousStorageDir = process.env.ZCODE_STORAGE_DIR;
+    previousStorageDir = process.env.HARNEX_STORAGE_DIR;
   });
 
   afterEach(() => {
-    if (previousStorageDir === undefined) delete process.env.ZCODE_STORAGE_DIR;
-    else process.env.ZCODE_STORAGE_DIR = previousStorageDir;
+    if (previousStorageDir === undefined) delete process.env.HARNEX_STORAGE_DIR;
+    else process.env.HARNEX_STORAGE_DIR = previousStorageDir;
   });
 
   it("update returns diagnostics when a target fails to reinstall", async () => {
@@ -1039,7 +1039,7 @@ describe("updatePlugin handler diagnostics", () => {
     const pluginStorageRoot = getPluginStorageRoot(getCliStorageRoot(storageDir));
     const marketplaceRoot = join(root, "marketplace");
     const pluginRoot = join(marketplaceRoot, "plugins", "demo");
-    process.env.ZCODE_STORAGE_DIR = storageDir;
+    process.env.HARNEX_STORAGE_DIR = storageDir;
 
     try {
       // Arrange: a directory marketplace declaring demo@1.0.0, installed into the
@@ -1106,12 +1106,12 @@ describe("plugins/overview extension summary", () => {
   let previousStorageDir: string | undefined;
 
   beforeEach(() => {
-    previousStorageDir = process.env.ZCODE_STORAGE_DIR;
+    previousStorageDir = process.env.HARNEX_STORAGE_DIR;
   });
 
   afterEach(() => {
-    if (previousStorageDir === undefined) delete process.env.ZCODE_STORAGE_DIR;
-    else process.env.ZCODE_STORAGE_DIR = previousStorageDir;
+    if (previousStorageDir === undefined) delete process.env.HARNEX_STORAGE_DIR;
+    else process.env.HARNEX_STORAGE_DIR = previousStorageDir;
   });
 
   it("adds listing.extensionSummary only when the request asks for it", async () => {
@@ -1119,7 +1119,7 @@ describe("plugins/overview extension summary", () => {
     const storageDir = join(root, "cli");
     const pluginStorageRoot = getPluginStorageRoot(getCliStorageRoot(storageDir));
     const marketplaceRoot = join(root, "marketplace");
-    process.env.ZCODE_STORAGE_DIR = storageDir;
+    process.env.HARNEX_STORAGE_DIR = storageDir;
     const summary = { engines: { zcode: "^1.4.0" }, grants: ["sessions.fullAccess"] };
 
     try {
@@ -1195,7 +1195,7 @@ describe("plugins/overview extension summary", () => {
   });
 });
 
-// restoreBuiltinPlugin / overview 走真实 bootstrap 路径：storageRoot 由 ZCODE_STORAGE_DIR
+// restoreBuiltinPlugin / overview 走真实 bootstrap 路径：storageRoot 由 HARNEX_STORAGE_DIR
 // 锚定（storage.dir 以 "cli" 结尾时 getCliStorageRoot 原样返回，pluginStorageRoot =
 // <storageDir>/plugins）；suppressedBuiltins 必须写到 handler 实际解析的 user config，即
 // ~/.harnex/cli/config.json（文件头部已把 homedir 重定向到 FAKE_HOME，故落在隔离目录）。
@@ -1206,19 +1206,19 @@ describe("restoreBuiltinPlugin handler", () => {
   let previousStorageDir: string | undefined;
 
   beforeEach(() => {
-    previousStorageDir = process.env.ZCODE_STORAGE_DIR;
+    previousStorageDir = process.env.HARNEX_STORAGE_DIR;
   });
 
   afterEach(async () => {
-    if (previousStorageDir === undefined) delete process.env.ZCODE_STORAGE_DIR;
-    else process.env.ZCODE_STORAGE_DIR = previousStorageDir;
+    if (previousStorageDir === undefined) delete process.env.HARNEX_STORAGE_DIR;
+    else process.env.HARNEX_STORAGE_DIR = previousStorageDir;
     await rm(userConfigPath, { force: true });
   });
 
   it("restoreBuiltinPlugin clears suppression via protocol handler", async () => {
     const root = await mkdtemp(join(tmpdir(), "zcode-bootstrap-restore-handler-"));
     const storageDir = join(root, "cli");
-    process.env.ZCODE_STORAGE_DIR = storageDir;
+    process.env.HARNEX_STORAGE_DIR = storageDir;
 
     try {
       // Arrange: user config (the path the handler actually reads/writes) suppresses
@@ -1256,7 +1256,7 @@ describe("restoreBuiltinPlugin handler", () => {
   it("restores a suppressed bundled plugin through the locked install handler without deadlocking", async () => {
     const root = await mkdtemp(join(tmpdir(), "zcode-bootstrap-install-handler-"));
     const storageDir = join(root, "cli");
-    process.env.ZCODE_STORAGE_DIR = storageDir;
+    process.env.HARNEX_STORAGE_DIR = storageDir;
 
     try {
       await writeTestFile(

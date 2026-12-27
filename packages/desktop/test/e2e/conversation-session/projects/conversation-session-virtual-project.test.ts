@@ -913,7 +913,7 @@ describe("虚拟项目", () => {
           ...process.env,
           HOME: serverHome,
           USERPROFILE: serverHome,
-          ZCODE_DATA_BASE_DIR: serverHome,
+          HARNEX_DATA_BASE_DIR: serverHome,
           ZCODE_DESKTOP_HOME_DIR: serverHome,
         },
         stdio: ["pipe", "pipe", "pipe"],

@@ -145,7 +145,7 @@ await import(${JSON.stringify(mainEntry)});
               HOME: resolveE2EHomeDir(),
               USERPROFILE: resolveE2EHomeDir(),
               ZCODE_DESKTOP_HOME_DIR: resolveE2EHomeDir(),
-              ZCODE_DATA_BASE_DIR: resolveE2EHomeDir(),
+              HARNEX_DATA_BASE_DIR: resolveE2EHomeDir(),
               ZCODE_DESKTOP_APPLICATION_NAME: productName,
               ZCODE_DESKTOP_USER_DATA_DIR: userData,
               ZCODE_DESKTOP_SESSION_DATA_DIR: join(userData, "session"),

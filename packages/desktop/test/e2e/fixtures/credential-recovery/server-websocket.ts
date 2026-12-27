@@ -11,9 +11,9 @@ import { ZCODE_RPC_HOST_CAPABILITY_HEADER } from "@zcode/shared";
 
 const childMode = process.argv.includes("--stdio-child");
 const home = childMode
-  ? process.env.ZCODE_DATA_BASE_DIR!
+  ? process.env.HARNEX_DATA_BASE_DIR!
   : await mkdtemp(join(tmpdir(), "credential-rpc-"));
-process.env.ZCODE_DATA_BASE_DIR = home;
+process.env.HARNEX_DATA_BASE_DIR = home;
 process.env.ZCODE_DESKTOP_HOME_DIR = home;
 const { createHttpServer } = await import("@zcode/server");
 const { createStdioServer } = await import("@zcode/server/stdio");

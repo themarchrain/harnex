@@ -400,7 +400,7 @@ const SCRIPT_INTERPRETERS = new Set([
   "ruby",
   "perl",
 ]);
-const PROJECT_DIR_VARIABLES = ["ZCODE_PROJECT_DIR", "CLAUDE_PROJECT_DIR"] as const;
+const PROJECT_DIR_VARIABLES = ["HARNEX_PROJECT_DIR", "ZCODE_PROJECT_DIR", "CLAUDE_PROJECT_DIR"] as const;
 // process 不经过 shell，`${VAR}` 由 Runtime 按文本展开为 cwd，作为单个 argv 传递。
 const PROCESS_PROJECT_DIR_PREFIXES = PROJECT_DIR_VARIABLES.map((name) => `\${${name}}/`);
 // 修复原因（第五轮 SG-01）：command 经 shell 执行，未加引号的 $VAR 会被 shell 按 cwd 中的空格拆开；

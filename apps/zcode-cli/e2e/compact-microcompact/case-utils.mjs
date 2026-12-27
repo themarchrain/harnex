@@ -118,7 +118,7 @@ export async function createApp(input) {
   return input.modules.createZCodeApp({
     env: {
       ...process.env,
-      ZCODE_STORAGE_DIR: input.storageDir,
+      HARNEX_STORAGE_DIR: input.storageDir,
       // 会话库默认在用户目录；需要检查或改写库内容的 case 用它指到本 case 的临时目录。
       ...(input.sessionDbPath ? { ZCODE_SESSION_DB_PATH: input.sessionDbPath } : {}),
     },

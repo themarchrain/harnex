@@ -42,7 +42,7 @@ async function runDaemonLauncher(
     {
       env: {
         ...process.env,
-        ZCODE_DATA_BASE_DIR: layout.dataBaseDir,
+        HARNEX_DATA_BASE_DIR: layout.dataBaseDir,
         ZCODE_SERVER_ROOT: layout.serverRoot,
       },
       stdio: ["ignore", "pipe", "pipe"],

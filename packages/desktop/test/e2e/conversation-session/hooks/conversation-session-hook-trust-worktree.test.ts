@@ -34,7 +34,7 @@ import {
 } from "#e2e/helpers/v4-conversation";
 
 const TEST_TIMEOUT_MS = 180_000;
-// E2E 的 ZCODE_DATA_BASE_DIR 即 DEFAULT_WORKSPACE 的父目录；受管根目录与 Host 同一规则推导。
+// E2E 的 HARNEX_DATA_BASE_DIR 即 DEFAULT_WORKSPACE 的父目录；受管根目录与 Host 同一规则推导。
 const MANAGED_ROOT = join(dirname(DEFAULT_WORKSPACE), ".zcode", "worktrees");
 const HOOKS_SECTION_SELECTOR = '[data-testid="hooks-settings-section"]';
 // 「新建」按钮由 SettingsResourceHeaderActions 渲染，按 data 属性定位，不依赖 locale。

@@ -69,7 +69,7 @@ export async function seedProviderReadinessHistoryFixture(
       ...process.env,
       HOME: options.e2eHomeDir,
       USERPROFILE: options.e2eHomeDir,
-      ZCODE_DATA_BASE_DIR: options.e2eHomeDir,
+      HARNEX_DATA_BASE_DIR: options.e2eHomeDir,
     },
     timeout: 30_000,
     windowsHide: true,

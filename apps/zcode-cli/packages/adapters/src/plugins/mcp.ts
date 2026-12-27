@@ -252,6 +252,9 @@ function resolveMcpServerConfig(
         ZCODE_PROJECT_DIR: context.workingDirectory,
         CLAUDE_PLUGIN_DATA: context.dataPath,
         CLAUDE_PLUGIN_ROOT: context.loaded.rootPath,
+        HARNEX_PLUGIN_DATA: context.dataPath,
+        HARNEX_PLUGIN_ROOT: context.loaded.rootPath,
+        HARNEX_PROJECT_DIR: context.workingDirectory,
         ...(isRecord(server.env) ? server.env : {}),
       },
       context,
@@ -422,12 +425,15 @@ function resolveTemplate(
     switch (name) {
       case "CLAUDE_PLUGIN_ROOT":
       case "ZCODE_PLUGIN_ROOT":
+      case "HARNEX_PLUGIN_ROOT":
         return context.loaded.rootPath;
       case "CLAUDE_PLUGIN_DATA":
       case "ZCODE_PLUGIN_DATA":
+      case "HARNEX_PLUGIN_DATA":
         return context.dataPath;
       case "CLAUDE_PROJECT_DIR":
       case "ZCODE_PROJECT_DIR":
+      case "HARNEX_PROJECT_DIR":
         return context.workingDirectory;
       case "CLAUDE_CODE_SESSION_ID":
       case "CLAUDE_SESSION_ID":

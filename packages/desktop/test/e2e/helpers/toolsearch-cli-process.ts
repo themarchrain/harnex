@@ -121,9 +121,9 @@ export async function createToolSearchCliFixture(
     TMPDIR: process.env.TMPDIR,
     NODE_ENV: "test",
     ...(options.modelIo ? { ZCODE_RUNTIME_ENV: "development" } : {}),
-    ZCODE_DATA_BASE_DIR: root,
-    ZCODE_PERSONAL_PROVIDER_CONFIG_FILE: personalPath,
-    ZCODE_BUILTIN_PROVIDER_CONFIG_FILE: join(repoRoot, "config/provider/zcode-builtin.json"),
+    HARNEX_DATA_BASE_DIR: root,
+    HARNEX_PERSONAL_PROVIDER_CONFIG_FILE: personalPath,
+    HARNEX_BUILTIN_PROVIDER_CONFIG_FILE: join(repoRoot, "config/provider/zcode-builtin.json"),
   };
   return {
     root,

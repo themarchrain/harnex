@@ -270,7 +270,7 @@ describe("受管 worktree 远程项目 manual-review E2E", () => {
           ...process.env,
           HOME: serverHome,
           USERPROFILE: serverHome,
-          ZCODE_DATA_BASE_DIR: serverHome,
+          HARNEX_DATA_BASE_DIR: serverHome,
           ZCODE_DESKTOP_HOME_DIR: serverHome,
         },
         stdio: ["pipe", "pipe", "pipe"],

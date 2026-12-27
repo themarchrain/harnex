@@ -27,6 +27,7 @@ import {
   createWorkspaceHookRuntimeAdmission,
   createWorkspaceHookTrustRecords,
 } from "../src/hooks/index.js";
+import { createPluginEnvOverlay, expandPluginVariables } from "../src/hooks/configured-runner-input.js";
 import type { HookRegistration } from "../src/hooks/types.js";
 
 function preToolInput() {
@@ -456,5 +457,22 @@ describe("workspace PreToolUse hook onError", () => {
 
     expect(events.at(-1)?.type).toBe(SessionEventType.HookRunBlocked);
     expect(result?.permissionBehavior).toBe("deny");
+  });
+});
+
+describe("HARNEX plugin template variables", () => {
+  it("injects HARNEX_PLUGIN_* alongside legacy plugin variables and expands HARNEX templates", () => {
+    const plugin = { id: "demo@market", name: "demo", rootPath: "/plugins/demo", dataPath: "/data/demo" } as never;
+    const input = { sessionId: "sess_1", cwd: "/work" } as never;
+    const overlay = createPluginEnvOverlay(plugin, input, "/work");
+    expect(overlay.set.HARNEX_PLUGIN_ROOT).toBe("/plugins/demo");
+    expect(overlay.set.HARNEX_PLUGIN_DATA).toBe("/data/demo");
+    expect(overlay.set.HARNEX_PROJECT_DIR).toBe("/work");
+    expect(overlay.set.ZCODE_PLUGIN_ROOT).toBe("/plugins/demo");
+    expect(expandPluginVariables("${HARNEX_PLUGIN_ROOT}/run.sh", plugin, input, "/work")).toBe("/plugins/demo/run.sh");
+    expect(expandPluginVariables("${HARNEX_PLUGIN_DATA}", plugin, input, "/work")).toBe("/data/demo");
+    expect(expandPluginVariables("${HARNEX_PROJECT_DIR}", plugin, input, "/work")).toBe("/work");
+    expect(expandPluginVariables("${ZCODE_PLUGIN_ROOT}", plugin, input, "/work")).toBe("/plugins/demo");
+    expect(expandPluginVariables("${CLAUDE_PLUGIN_ROOT}", plugin, input, "/work")).toBe("/plugins/demo");
   });
 });

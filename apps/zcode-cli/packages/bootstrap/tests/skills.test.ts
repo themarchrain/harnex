@@ -66,7 +66,7 @@ describe("inspectZCodeSkill", () => {
 
     try {
       const outcome = await listZCodeSkills({
-        env: { ZCODE_STORAGE_DIR: join(dir, "storage") },
+        env: { HARNEX_STORAGE_DIR: join(dir, "storage") },
         skipUserConfig: true,
         workingDirectory: dir,
       });
@@ -87,7 +87,7 @@ describe("inspectZCodeSkill", () => {
     const dir = await mkdtemp(join(tmpdir(), "zcode-bootstrap-document-skills-"));
 
     try {
-      const env = { ZCODE_STORAGE_DIR: join(dir, "storage") };
+      const env = { HARNEX_STORAGE_DIR: join(dir, "storage") };
       const userConfigPath = join(dir, "user-config.json");
       await writeFile(userConfigPath, JSON.stringify({ plugins: { workMode: "office" } }));
       const outcome = await listZCodeSkills({
