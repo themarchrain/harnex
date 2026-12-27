@@ -18,7 +18,6 @@ interface WebImportMetaEnv {
 
 export interface WebZaiOAuthConfig extends WebZaiOAuthProviderConfig {
   devOrigin?: string;
-  shareRedirectUri: string;
   allowDevReturnToRedirect: boolean;
 }
 
@@ -60,7 +59,6 @@ export function createWebZaiOAuthConfig(env: WebImportMetaEnv = {}): WebZaiOAuth
     // BigModel 用 appId 而不是 client_id，且默认值就是桌面端在用的 "zcode"。
     bigmodelAppId: env.VITE_BIGMODEL_OAUTH_APP_ID?.trim() || "zcode",
     redirectUri: zcodeEndpointUrls.webRemoteCallbackUrl,
-    shareRedirectUri: zcodeEndpointUrls.webShareCallbackUrl,
     ...(devOrigin ? { devOrigin } : {}),
     allowDevReturnToRedirect: env.VITE_WEB_REMOTE_ALLOW_DEV_RETURN_TO === "true",
   };
@@ -71,11 +69,6 @@ const env = ((import.meta as ImportMeta & { env?: WebImportMetaEnv }).env ??
 
 export const WEB_ZAI_OAUTH_CONFIG: WebZaiOAuthConfig = createWebZaiOAuthConfig(env);
 
-export function resolveWebAuthDevReturnTo(
-  config: WebZaiOAuthConfig,
-  surface: "remote" | "share" = "remote",
-): string | undefined {
-  return config.devOrigin
-    ? `${config.devOrigin}/${surface === "share" ? "share/callback" : "remote/v4"}`
-    : undefined;
+export function resolveWebAuthDevReturnTo(config: WebZaiOAuthConfig): string | undefined {
+  return config.devOrigin ? `${config.devOrigin}/remote/v4` : undefined;
 }

@@ -1,9 +1,14 @@
 import type { ProviderEndpointRoutingPort } from "@zcode/contracts";
 import type { ProviderEndpointRoutingFactoryOptions } from "../provider-endpoint-routing-options.js";
-import { createStaticProviderEndpointRoutingPort } from "../official-coding-plan-gateway.js";
 
+/** 模型端点始终直连用户配置的供应商地址。 */
 export function createProviderEndpointRoutingPort(
   options: ProviderEndpointRoutingFactoryOptions,
 ): ProviderEndpointRoutingPort {
-  return createStaticProviderEndpointRoutingPort(options.endpointOrigin);
+  void options;
+  return {
+    async resolve(requestUrl) {
+      return { routed: false, url: requestUrl };
+    },
+  };
 }

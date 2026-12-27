@@ -768,7 +768,7 @@ export function useRootWorkspaceActions({
     }
   }, [activeWorkspaceIdentity, activeWorkspacePath, tabStoreApi]);
 
-  // 设置页（分享管理）跳到指定会话：与自动化「打开会话」共用 workspace 解析，
+  // 设置页跳到指定会话：与自动化「打开会话」共用 workspace 解析，
   // 远程 tab 未打开时 fail-closed，不凭 identity 伪造远程 tab。
   const handleOpenTaskFromSettings = useCallback(
     (target: { workspacePath: string; workspaceIdentity?: string; taskId: string }) => {

@@ -27,16 +27,6 @@ describe("Coding Plan E2E mock env", () => {
       ).toBe(false);
     },
   );
-  it.each(["", "manual-review/pending/"])(
-    "分享发布用例在 %s 路径提供登录态和本地分享 API",
-    (directory) => {
-      expect(
-        shouldPrepareCodingPlanTeamMock([
-          `./test/e2e/conversation-session/${directory}conversation-session-share-publish-import.test.ts`,
-        ]),
-      ).toBe(true);
-    },
-  );
   it("商店登录区域用例把 Z.ai 业务域也留在 team mock，换用例时只清理自己写入的值", () => {
     const baseUrl = "http://127.0.0.1:43123";
     const environment: Record<string, string | undefined> = {};
