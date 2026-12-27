@@ -133,7 +133,7 @@ describe("subagent initialization source", () => {
           loggerFactory: createNodeLoggerFactory({ logDir }),
           env: {
             HARNEX_STORAGE_DIR: storage,
-            ZCODE_SESSION_DB_PATH: join(storage, "cli", "db", "db.sqlite"),
+            HARNEX_SESSION_DB_PATH: join(storage, "cli", "db", "db.sqlite"),
           },
           userConfigPath: configPath,
           runtimeConfig: {
@@ -240,7 +240,7 @@ describe("subagent initialization source", () => {
     let app: Awaited<ReturnType<typeof createRegistryBackedTestApp>> | undefined;
     try {
       app = await createRegistryBackedTestApp({
-        env: { HARNEX_STORAGE_DIR: root, ZCODE_SESSION_DB_PATH: join(root, "db.sqlite") },
+        env: { HARNEX_STORAGE_DIR: root, HARNEX_SESSION_DB_PATH: join(root, "db.sqlite") },
         skipUserConfig: true,
         runtimeConfig: {
           workingDirectory: root,
@@ -294,7 +294,7 @@ describe("subagent initialization source", () => {
     try {
       await expect(
         createRegistryBackedTestApp({
-          env: { HARNEX_STORAGE_DIR: root, ZCODE_SESSION_DB_PATH: join(root, "db.sqlite") },
+          env: { HARNEX_STORAGE_DIR: root, HARNEX_SESSION_DB_PATH: join(root, "db.sqlite") },
           skipUserConfig: true,
           runtimeConfig: { workingDirectory: root, mcp: { enabled: false, servers: {} } },
           readSubagentRuntimeConfig: async () => {

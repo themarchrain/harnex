@@ -73,7 +73,7 @@ describe("process provider registry runtime", () => {
       return new Response(JSON.stringify(builtin));
     });
     const credentialStore = createSharedZCodeCredentialStore({
-      env: { HARNEX_DATA_BASE_DIR: root, ZCODE_CREDENTIAL_SECRET: "process-registry-test" },
+      env: { HARNEX_DATA_BASE_DIR: root, HARNEX_CREDENTIAL_SECRET: "process-registry-test" },
     });
     await credentialStore.save("zcodejwttoken", "fixture-cli-config");
     const env = {
@@ -445,7 +445,7 @@ describe("process provider registry runtime", () => {
     const personalFilePath = join(root, "personal.json");
     const credentialStore = createSharedZCodeCredentialStore({
       baseDir: join(root, "home"),
-      env: { ZCODE_CREDENTIAL_SECRET: "process-registry-test" },
+      env: { HARNEX_CREDENTIAL_SECRET: "process-registry-test" },
     });
     const providerId = "configured-standalone-provider";
     const accountIdentity = "account-1";

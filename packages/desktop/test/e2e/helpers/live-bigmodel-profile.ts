@@ -38,7 +38,7 @@ export async function importLiveBigModelCredentials(caseMarker: string): Promise
   const username = userInfo().username;
   const sourceCipher = createCredentialCipherProvider({
     env: {
-      ZCODE_CREDENTIAL_SECRET: `zcode-credential-fallback:${platform()}:${sourceHome}:${username}`,
+      HARNEX_CREDENTIAL_SECRET: `zcode-credential-fallback:${platform()}:${sourceHome}:${username}`,
     },
   });
   const original = JSON.parse(
@@ -68,8 +68,8 @@ export async function importLiveBigModelCredentials(caseMarker: string): Promise
   setDataBaseDir(paths.homeDir);
   const targetCipher = createCredentialCipherProvider({
     env: {
-      ZCODE_CREDENTIAL_SECRET:
-        process.env.ZCODE_CREDENTIAL_SECRET ||
+      HARNEX_CREDENTIAL_SECRET:
+        process.env.HARNEX_CREDENTIAL_SECRET ||
         `zcode-credential-fallback:${platform()}:${paths.homeDir}:${username}`,
     },
   });

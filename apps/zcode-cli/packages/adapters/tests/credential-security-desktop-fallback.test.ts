@@ -183,7 +183,7 @@ describe("Desktop private file key fallback", () => {
     const unavailable = unavailableKeyStore();
     const cipher = createSystemCredentialCipher({
       filePath: fixture.file,
-      env: { ZCODE_CREDENTIAL_SECRET: "explicit-managed-secret-0123456789" },
+      env: { HARNEX_CREDENTIAL_SECRET: "explicit-managed-secret-0123456789" },
       ...unavailable,
     });
     expect(await cipher.encrypt("token")).toMatch(/^enc:v2:env:/);
@@ -533,7 +533,7 @@ describe("new OS ciphertext requires an OS source marker", () => {
       filePath: fixture.file,
       cipher: createSystemCredentialCipher({
         filePath: fixture.file,
-        env: { ZCODE_CREDENTIAL_SECRET: "explicit-managed-secret-0123456789" },
+        env: { HARNEX_CREDENTIAL_SECRET: "explicit-managed-secret-0123456789" },
       }),
     });
     await store.save("server", "value");
@@ -549,7 +549,7 @@ describe("new OS ciphertext requires an OS source marker", () => {
       filePath: fixture.file,
       cipher: createSystemCredentialCipher({
         filePath: fixture.file,
-        env: { ZCODE_CREDENTIAL_SECRET: "explicit-managed-secret-0123456789" },
+        env: { HARNEX_CREDENTIAL_SECRET: "explicit-managed-secret-0123456789" },
       }),
     });
     await store.save("server", "value");

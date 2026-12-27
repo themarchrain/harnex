@@ -1,4 +1,4 @@
-// Env Config Adapter - Parse the intentionally small ZCODE_* environment surface.
+// Env Config Adapter - Parse the intentionally small HARNEX_* environment surface.
 
 import type { RuntimeConfigPatch } from "@zcode/contracts";
 
@@ -6,10 +6,10 @@ interface EnvConfigOptions {
   prefix?: string;
 }
 
-const DEFAULT_PREFIX = "ZCODE_";
+const DEFAULT_PREFIX = "HARNEX_";
 
 /**
- * Parse ZCODE_* environment variables into config
+ * Parse HARNEX_* environment variables into config
  */
 export function parseEnvConfig(
   env: Record<string, string | undefined> = process.env,
@@ -21,15 +21,7 @@ export function parseEnvConfig(
   for (const [key, value] of Object.entries(env)) {
     if (value === undefined) continue;
 
-    // HARNEX_STORAGE_DIR 属于对外契约变量，只从 HARNEX_ 前缀读取；
-    // 旧 ZCODE_STORAGE_DIR 不映射存储目录，其余内部配置键仍按原 ZCODE_ 前缀解析。
-    if (key === `${prefix}STORAGE_DIR`) continue;
-    const configKey =
-      key === "HARNEX_STORAGE_DIR"
-        ? "STORAGE_DIR"
-        : key.startsWith(prefix)
-          ? key.slice(prefix.length)
-          : null;
+    const configKey = key.startsWith(prefix) ? key.slice(prefix.length) : null;
     if (configKey === null) continue;
     // Storage config
     if (configKey === "STORAGE_DIR") {
@@ -76,7 +68,7 @@ export function parseEnvConfig(
  */
 export function getToolConcurrencyConfig(): { maxConcurrency: number } {
   return {
-    maxConcurrency: normalizeNumber(process.env.ZCODE_MAX_TOOL_CONCURRENCY ?? "10"),
+    maxConcurrency: normalizeNumber(process.env.HARNEX_MAX_TOOL_CONCURRENCY ?? "10"),
   };
 }
 

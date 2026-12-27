@@ -121,7 +121,9 @@ export async function prepareServerCredentialFile(
   const serverFilePath = resolve(options.serverFilePath);
   const serverDir = dirname(serverFilePath);
   if (!(await isDirectory(serverDir))) {
-    const managedSecret = Boolean(env.ZCODE_CREDENTIAL_SECRET || env.ZCODE_CREDENTIAL_SECRET_FILE);
+    const managedSecret = Boolean(
+      env.HARNEX_CREDENTIAL_SECRET || env.HARNEX_CREDENTIAL_SECRET_FILE,
+    );
     // 锁序与 prepareServerCredentialStorage 一致：凭据文件锁 → 密钥锁。
     const useServerFile = await withFileLock(sharedFilePath, () =>
       withFileLock(`${sharedFilePath}.keyring`, async () => {

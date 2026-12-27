@@ -34,7 +34,7 @@ process.exitCode = Number(process.env.FIXTURE_EXIT_CODE || 0);
     `
 import { writeFile } from 'node:fs/promises';
 await writeFile(process.env.FIXTURE_WEB_RESULT, JSON.stringify({
-  cwd: process.cwd(), port: process.env.PORT, host: process.env.ZCODE_SERVER_HOST,
+  cwd: process.cwd(), port: process.env.PORT, host: process.env.HARNEX_SERVER_HOST,
   workspace: process.env.HARNEX_SERVER_WORKSPACE, staticRoot: process.env.ZCODE_WEB_STATIC_ROOT,
   command: process.env.ZCODE_AGENT_SERVER_COMMAND, args: JSON.parse(process.env.ZCODE_AGENT_SERVER_ARGS_JSON),
   token: process.env.HARNEX_SERVER_AUTH_TOKEN,

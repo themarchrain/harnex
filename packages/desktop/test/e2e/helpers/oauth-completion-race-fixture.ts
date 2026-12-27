@@ -299,7 +299,7 @@ export async function prepareOAuthCompletionRaceFixture(
   const baseUrl = `http://127.0.0.1:${address.port}`;
   const envPatch = {
     ZCODE_E2E_OAUTH_RACE_URL: baseUrl,
-    ZCODE_CREDENTIAL_SECRET: "oauth-completion-race-fixture",
+    HARNEX_CREDENTIAL_SECRET: "oauth-completion-race-fixture",
     HARNEX_BASE_URL: baseUrl,
     ZCODE_TEST_BASE_URL: baseUrl,
     ZCODE_ENDPOINT_ORIGIN: baseUrl,

@@ -4,8 +4,8 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { vi } from "vitest";
 
 // 测试进程默认使用合成凭据密钥，避免未显式传入 env 的路径访问宿主机钥匙串。
-process.env.ZCODE_CREDENTIAL_SECRET =
-  process.env.ZCODE_CREDENTIAL_SECRET ?? "harnex-test-credential-secret-0123456789";
+process.env.HARNEX_CREDENTIAL_SECRET =
+  process.env.HARNEX_CREDENTIAL_SECRET ?? "harnex-test-credential-secret-0123456789";
 
 // 测试进程的数据根默认落到临时目录：未显式指定 HARNEX_DATA_BASE_DIR 时自动创建并在进程退出后删除，
 // 避免单测把插件缓存、会话数据库与日志写进宿主机 ~/.harnex。

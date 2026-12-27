@@ -186,7 +186,7 @@ test("prepares a sanitized CLI runtime env with ZCode-owned runtime keys", () =>
     NODE_ENV: "development",
     HTTP_PROXY: "http://ambient-proxy:8080",
     NODE_EXTRA_CA_CERTS: "/tmp/ambient-ca.pem",
-    ZCODE_HTTP_PROXY: "http://zcode-proxy:8080",
+    HARNEX_HTTP_PROXY: "http://zcode-proxy:8080",
     no_proxy: ".example.test",
     npm_config_proxy: "http://npm-proxy:8080",
   };
@@ -195,7 +195,7 @@ test("prepares a sanitized CLI runtime env with ZCode-owned runtime keys", () =>
   const toolEnv = readZCodeToolEnvPassthroughEnv(env);
 
   assert.equal(env.ZCODE_RUNTIME_ENV, "production");
-  assert.equal(env.ZCODE_HTTP_PROXY, "http://zcode-proxy:8080");
+  assert.equal(env.HARNEX_HTTP_PROXY, "http://zcode-proxy:8080");
   assert.deepEqual(toolEnv, {
     HTTP_PROXY: "http://ambient-proxy:8080",
     NODE_EXTRA_CA_CERTS: "/tmp/ambient-ca.pem",
@@ -213,7 +213,7 @@ test("prepares a sanitized CLI runtime env with ZCode-owned runtime keys", () =>
 test("prepares beta CLI runtime env with beta storage root", () => {
   const env = prepareCliRuntimeEnv(
     {
-      ZCODE_BETA: "1",
+      HARNEX_BETA: "1",
     },
     ["/usr/bin/node", "/workspace/bin/zcode.js"],
   );
@@ -224,7 +224,7 @@ test("prepares beta CLI runtime env with beta storage root", () => {
 test("preserves explicit storage root when beta mode is enabled", () => {
   const env = prepareCliRuntimeEnv(
     {
-      ZCODE_BETA: "1",
+      HARNEX_BETA: "1",
       HARNEX_STORAGE_DIR: "/tmp/custom-zcode-home",
     },
     ["/usr/bin/node", "/workspace/bin/zcode.js"],
@@ -7146,7 +7146,7 @@ test("storage-migrate real entrypoint honors an isolated custom database and rej
         HOME: directory,
         USERPROFILE: directory,
         HARNEX_DATA_BASE_DIR: directory,
-        ZCODE_SESSION_DB_PATH: database,
+        HARNEX_SESSION_DB_PATH: database,
       },
       stdio: ["ignore", "pipe", "pipe"],
     });

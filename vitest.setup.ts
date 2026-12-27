@@ -47,8 +47,8 @@ vi.mock("node:os", async (importOriginal) => {
 });
 
 // 测试进程默认使用合成凭据密钥并阻断真实原生钥匙串，避免工程测试触碰宿主机凭据存储。
-process.env.ZCODE_CREDENTIAL_SECRET =
-  process.env.ZCODE_CREDENTIAL_SECRET ?? "harnex-test-credential-secret-0123456789";
+process.env.HARNEX_CREDENTIAL_SECRET =
+  process.env.HARNEX_CREDENTIAL_SECRET ?? "harnex-test-credential-secret-0123456789";
 
 vi.mock("@napi-rs/keyring", () => {
   const values = new Map<string, string>();

@@ -118,9 +118,9 @@ describe("System credential storage across a data directory change", () => {
     const bootstrapSettingsFile = join(paths.appDataDir, "setting.json");
     const keychainLink = join(paths.homeDir, "Library", "Keychains");
     const accounts = [paths.credentialsFile, customCredentialsFile].map(accountFor);
-    expect(await browser.electron.execute(() => Boolean(process.env.ZCODE_CREDENTIAL_SECRET))).toBe(
-      false,
-    );
+    expect(
+      await browser.electron.execute(() => Boolean(process.env.HARNEX_CREDENTIAL_SECRET)),
+    ).toBe(false);
     try {
       await waitForShell();
       // 1) 默认根：合成旧明文经真实 Host 委托 Main 迁移为 OS 密文，并创建默认根的系统条目。

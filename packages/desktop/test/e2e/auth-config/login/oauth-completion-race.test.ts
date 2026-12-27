@@ -999,7 +999,7 @@ async function readCredentials(): Promise<Record<string, string>> {
   >;
   const cipher = createSystemCredentialCipher({
     filePath: getE2EAppDataPaths().credentialsFile,
-    env: { ZCODE_CREDENTIAL_SECRET: "oauth-completion-race-fixture" },
+    env: { HARNEX_CREDENTIAL_SECRET: "oauth-completion-race-fixture" },
   });
   return Object.fromEntries(
     await Promise.all(

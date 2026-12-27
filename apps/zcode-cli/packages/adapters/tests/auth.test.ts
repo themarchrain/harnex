@@ -17,7 +17,7 @@ import {
 } from "../src/auth/index.js";
 
 const TEST_ENV = {
-  ZCODE_CREDENTIAL_SECRET: "test-secret",
+  HARNEX_CREDENTIAL_SECRET: "test-secret",
 };
 
 afterEach(() => {

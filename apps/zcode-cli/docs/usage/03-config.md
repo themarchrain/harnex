@@ -89,8 +89,8 @@
 
 ## 环境变量与网络
 
-常用运行变量包括 `HARNEX_STORAGE_DIR`、`ZCODE_SESSION_DB_PATH`、`ZCODE_LOG_DIR`、`ZCODE_LOG_CONSOLE=1`、`ZCODE_HTTP_PROXY`、`ZCODE_NO_PROXY`、`ZCODE_AGENT_CA_CERT` 和 `ZCODE_MAX_TOOL_CONCURRENCY`。`ZCODE_LOG_LEVEL` 不是受支持的日志级别设置。
+常用运行变量包括 `HARNEX_STORAGE_DIR`、`HARNEX_SESSION_DB_PATH`、`ZCODE_LOG_DIR`、`ZCODE_LOG_CONSOLE=1`、`HARNEX_HTTP_PROXY`、`HARNEX_NO_PROXY`、`HARNEX_AGENT_CA_CERT` 和 `HARNEX_MAX_TOOL_CONCURRENCY`。`ZCODE_LOG_LEVEL` 不是受支持的日志级别设置。
 
-CLI 会从有效工作目录向上查找 `.env`，既有环境变量不被覆盖。评测工作区及其父目录不要遗留意外的 `.env`。使用 `network.httpProxy` 或 `ZCODE_HTTP_PROXY` 配置 CLI 网络；不要假设调用者的所有标准代理、证书或 telemetry 变量会原样进入运行时。
+CLI 会从有效工作目录向上查找 `.env`，既有环境变量不被覆盖。评测工作区及其父目录不要遗留意外的 `.env`。使用 `network.httpProxy` 或 `HARNEX_HTTP_PROXY` 配置 CLI 网络；不要假设调用者的所有标准代理、证书或 telemetry 变量会原样进入运行时。
 
 完整隔离需要同时考虑用户目录、数据基目录、工作目录和已有环境变量，见[批量任务](13-automation.md)。

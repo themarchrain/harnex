@@ -79,7 +79,7 @@ async function fixture(t: TestContext, providerId: "zai" | "bigmodel" = "bigmode
   const env = {
     HARNEX_DATA_BASE_DIR: dir,
     HARNEX_BASE_URL: "https://zcode.example",
-    ZCODE_CREDENTIAL_SECRET: "test-encryption-key",
+    HARNEX_CREDENTIAL_SECRET: "test-encryption-key",
     HARNEX_BUILTIN_PROVIDER_CONFIG_FILE: resolve(
       import.meta.dirname,
       "../../../../../config/provider/zcode-builtin.json",
