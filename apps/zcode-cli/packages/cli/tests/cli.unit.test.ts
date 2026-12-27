@@ -233,6 +233,13 @@ test("preserves explicit storage root when beta mode is enabled", () => {
   assert.equal(env.HARNEX_STORAGE_DIR, "/tmp/custom-zcode-home");
 });
 
+test("recognizes only harnex-beta entrypoints as beta", () => {
+  const beta = prepareCliRuntimeEnv({}, ["/usr/bin/node", "/workspace/bin/harnex-beta"]);
+  assert.equal(beta.HARNEX_STORAGE_DIR, join(homedir(), ".harnex-beta"));
+  const legacy = prepareCliRuntimeEnv({}, ["/usr/bin/node", "/workspace/bin/zcode-beta"]);
+  assert.equal(legacy.HARNEX_STORAGE_DIR, undefined);
+});
+
 test("opens the TUI by default", async () => {
   const ctx = createContext([]);
   let opened = false;
@@ -1007,61 +1014,16 @@ test("zcode commands list prints custom commands", async () => {
   assert.match(ctx.stdout.output(), /\/review \[scope\]/);
 });
 
-test("zcode login runs OAuth flow and prints the authorization URL", async () => {
-  const ctx = createContext(["login", "--no-browser"]);
-  let sawNoBrowser = false;
-  const exitCode = await run(ctx, {
-    ...createPromptDeps(),
-    loginZCodeCli: async (options) => {
-      sawNoBrowser = options?.noBrowser === true;
-      await options?.onAuthorizeUrl?.({
-        authorize_url: "https://chat.z.ai/oauth/authorize?state=state",
-        expires_at: 1735000000,
-        flow_id: "flow-1",
-        poll_interval_sec: 2,
-        poll_token: "poll-token",
-      });
-      return {
-        configPath: "/home/test/.zcode/v2/model-selection.json",
-        credentialsPath: "/home/test/.zcode/v2/credentials.json",
-        model: "zai/glm-5.1",
-        providerId: "zai",
-        user: {
-          user_id: "u_1",
-          email: "alice@example.com",
-          name: "Alice",
-        },
-      };
-    },
-  });
+test("rejects removed login and logout commands", async () => {
+  for (const command of ["login", "logout"]) {
+    const ctx = createContext([command]);
+    const exitCode = await run(ctx);
 
-  assert.equal(exitCode, 0);
-  assert.equal(sawNoBrowser, true);
-  assert.match(ctx.stdout.output(), /Open this URL to sign in/);
-  assert.match(ctx.stdout.output(), /https:\/\/chat\.z\.ai\/oauth\/authorize/);
-  assert.match(ctx.stdout.output(), /Login successful as Alice/);
-  assert.match(
-    ctx.stdout.output(),
-    /Model selection: \/home\/test\/\.zcode\/v2\/model-selection\.json/,
-  );
-});
-
-test("zcode logout clears shared OAuth credentials", async () => {
-  const ctx = createContext(["logout"]);
-  let logoutCalled = false;
-  const exitCode = await run(ctx, {
-    ...createPromptDeps(),
-    logoutZCodeCli: async () => {
-      logoutCalled = true;
-      return {
-        credentialsPath: "/home/test/.zcode/v2/credentials.json",
-      };
-    },
-  });
-
-  assert.equal(exitCode, 0);
-  assert.equal(logoutCalled, true);
-  assert.match(ctx.stdout.output(), /Logged out from Coding Plan accounts/);
+    assert.equal(exitCode, 1);
+    assert.match(ctx.stderr.output(), new RegExp(`Unknown command: ${command}`));
+    assert.match(ctx.stderr.output(), /Usage:/);
+    assert.equal(ctx.stdout.output(), "");
+  }
 });
 
 test("parses login and logout slash commands", () => {
@@ -4098,6 +4060,8 @@ test("prints help with help flag", async () => {
   assert.match(ctx.stdout.output(), /--surface <surface>/);
   assert.match(ctx.stdout.output(), /--resume <sessionId>/);
   assert.match(ctx.stdout.output(), /sessionId \(sess_\.\.\.\)/);
+  assert.doesNotMatch(ctx.stdout.output(), /^  login\b/m);
+  assert.doesNotMatch(ctx.stdout.output(), /^  logout\b/m);
   assert.equal(ctx.stderr.output(), "");
 });
 
