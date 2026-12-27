@@ -24,7 +24,7 @@ describe("Todo104 CLI 同文件默认选择", () => {
     directories.push(directory);
     const personalPath = join(directory, "injected-personal.json");
     const env = {
-      ZCODE_CREDENTIAL_SECRET: "todo104-fixture-only",
+      HARNEX_CREDENTIAL_SECRET: "todo104-fixture-only",
       HARNEX_PERSONAL_PROVIDER_CONFIG_FILE: personalPath,
       HARNEX_BUILTIN_PROVIDER_CONFIG_FILE: fileURLToPath(
         new URL("../../../../../config/provider/zcode-builtin.json", import.meta.url),

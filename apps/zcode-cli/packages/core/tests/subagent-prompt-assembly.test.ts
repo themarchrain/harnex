@@ -546,6 +546,7 @@ describe("subagent provider-visible prompt assembly", () => {
       const eventStore = createTestSessionEventStore();
       const memoryRoot = resolvePersistentAgentMemoryRoot({
         agentName: "persistent-reviewer",
+        cliStorageRoot: "/storage/cli",
         scope,
         storageRoot: "/storage",
         workspaceRoot: "/repo",
@@ -561,7 +562,12 @@ describe("subagent provider-visible prompt assembly", () => {
       const runtime = createTestAgentRuntime(
         sessionId,
         {
-          memory: { enabled: true, storageRoot: "/storage", use: true },
+          memory: {
+            cliStorageRoot: "/storage/cli",
+            enabled: true,
+            storageRoot: "/storage",
+            use: true,
+          },
           mode: "build",
           modelSelection: createTestModelSelection(createMainModelSelection()),
           workingDirectory: "/repo",

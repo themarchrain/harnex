@@ -20,7 +20,7 @@ describe("post-compact file restore", () => {
       edited: `${root}/src/edited.ts`,
       bashBackfill: `${root}/src/bash.ts`,
       seeded: `${root}/memory/MEMORY.md`,
-      draft: `${root}/.zcode/workflows/draft.js`,
+      draft: `${root}/.agents/workflows/draft.js`,
       plan: `${root}/.zcode/plans/plan-session.md`,
       instructions: `${root}/AGENTS.md`,
       codexMemory: "/Users/dev/.codex/memories/note.md",

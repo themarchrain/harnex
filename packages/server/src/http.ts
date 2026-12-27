@@ -166,6 +166,10 @@ export function resolveHttpServerId(options: HttpServerOptions = {}): string {
   );
 }
 
+export function resolveServerHost(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return env["HARNEX_SERVER_HOST"]?.trim() || env["HOST"]?.trim() || undefined;
+}
+
 function resolveServerWorkspaces(options: HttpServerOptions): ServerRemoteWorkspaceInfo[] {
   if (options.workspaces) {
     return options.workspaces;

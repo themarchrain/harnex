@@ -314,9 +314,11 @@ export function createFaultServiceHarness(
   const settledAtByRun = new Map<string, number>();
   const parentSessionId = `fault-parent-${randomUUID().slice(0, 8)}`;
   const cwd = mkdtempSync(join(tmpdir(), "dwf-fault-matrix-"));
+  const cliStorageRoot = join(cwd, ".cli-storage");
   let submitted = 0;
 
   const service = createDynamicWorkflowRunService({
+    cliStorageRoot,
     concurrency: wiring.governor,
     createActorRuntime: (input) => {
       const runtime = makeActorRuntime(wiring, {

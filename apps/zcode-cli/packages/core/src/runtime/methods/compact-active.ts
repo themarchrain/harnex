@@ -511,9 +511,10 @@ async function compactActiveConversationImpl(
       // 修复原因：文件恢复曾用读取状态里缓存的视图，补回的可能是旧内容或片段；现在重读当前文件。
       // plan 文件、补回文件和指令文件互不依赖，并行读取。
       const [planFileReferenceEntry, fileRestore, instructionReread] = await Promise.all([
-        this.fileSystemPort
+        this.fileSystemPort && this.config.memory?.cliStorageRoot
           ? readApprovedPlanFileReferenceEntry({
               abortSignal: options.abortSignal,
+              cliStorageRoot: this.config.memory.cliStorageRoot,
               fileSystemPort: this.fileSystemPort,
               sessionId: this.sessionId,
               traceContext: modelTraceContext,

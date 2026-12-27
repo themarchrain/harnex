@@ -63,6 +63,8 @@ const DEFAULT_CAPS: Caps = { maxConcurrency: 16 };
  */
 export const TEST_CWD: string = mkdtempSync(join(tmpdir(), "dwf-test-cwd-"));
 
+export const TEST_CLI_STORAGE_ROOT: string = mkdtempSync(join(tmpdir(), "dwf-test-cli-"));
+
 /** 用真实管线跑一份脚本；AutoDriver 按 opts 里的 asks/worldReads 自动扮演模型。 */
 export async function runScript(scriptText: string, opts: RunScriptOptions = {}): Promise<RunScriptResult> {
   const journal = opts.journal ?? new InMemoryJournalStore();
@@ -74,6 +76,7 @@ export async function runScript(scriptText: string, opts: RunScriptOptions = {})
   });
   const settlement = await runWorkflowScript({
     scriptText,
+    cliStorageRoot: TEST_CLI_STORAGE_ROOT,
     cwd: TEST_CWD,
     runId: opts.runId ?? "run",
     caps: opts.caps ?? DEFAULT_CAPS,

@@ -66,6 +66,10 @@ const DIRECTORY_MCP_DESCRIPTORS: readonly DirectoryMcpDescriptor[] = [
   AGENTS_MCP_DESCRIPTOR,
 ];
 
+function defaultDescriptorForScope(scope: Exclude<McpScope, "common">): DirectoryMcpDescriptor {
+  return scope === "workspace" ? AGENTS_MCP_DESCRIPTOR : ZCODE_MCP_DESCRIPTOR;
+}
+
 export interface McpSyncServiceDependencies {
   setWorkspaceMcpTrust?: IMcpSyncService["setWorkspaceMcpTrust"];
   /**
@@ -181,7 +185,11 @@ async function saveMcpToUserDirectory(payload: SaveCliMcpToUserDirectoryRequest)
     const scope: Exclude<McpScope, "common"> = payload.projectPath ? "workspace" : "user";
     const location =
       payload.location ??
-      buildDirectoryMcpLocation(ZCODE_MCP_DESCRIPTOR, scope, payload.projectPath);
+      buildDirectoryMcpLocation(
+        defaultDescriptorForScope(scope),
+        scope,
+        payload.projectPath,
+      );
     await writeServerEnabledToFile(
       findDescriptorByLocation(location),
       location,
@@ -194,7 +202,7 @@ async function saveMcpToUserDirectory(payload: SaveCliMcpToUserDirectoryRequest)
 
   const scope: Exclude<McpScope, "common"> = payload.projectPath ? "workspace" : "user";
   const existingServers = await readDirectoryServersFromFile(
-    ZCODE_MCP_DESCRIPTOR,
+    defaultDescriptorForScope(scope),
     scope,
     payload.projectPath,
   );
@@ -222,15 +230,15 @@ async function readDirectoryServersFromPreferredSources(
   scope: Exclude<McpScope, "common">,
   workspacePath?: string,
 ): Promise<NativeMcpServerRecord[]> {
-  const zcodeServers = await readDirectoryServersFromFile(
-    ZCODE_MCP_DESCRIPTOR,
-    scope,
-    workspacePath,
-  );
-  if (zcodeServers.length > 0) {
-    return zcodeServers;
+  const descriptors =
+    scope === "workspace"
+      ? [AGENTS_MCP_DESCRIPTOR, ZCODE_MCP_DESCRIPTOR]
+      : [ZCODE_MCP_DESCRIPTOR, AGENTS_MCP_DESCRIPTOR];
+  for (const descriptor of descriptors) {
+    const servers = await readDirectoryServersFromFile(descriptor, scope, workspacePath);
+    if (servers.length > 0) return servers;
   }
-  return readDirectoryServersFromFile(AGENTS_MCP_DESCRIPTOR, scope, workspacePath);
+  return [];
 }
 
 async function readDirectoryServersFromFile(
@@ -269,9 +277,10 @@ async function writeZCodeServersToFile(
   servers: Record<string, Record<string, unknown>>,
   workspacePath?: string,
 ): Promise<void> {
-  const filePath = buildDirectoryConfigPath(ZCODE_MCP_DESCRIPTOR, scope, workspacePath);
+  const descriptor = defaultDescriptorForScope(scope);
+  const filePath = buildDirectoryConfigPath(descriptor, scope, workspacePath);
   const current = (await readJsonObject(filePath)) ?? {};
-  const next = writeServerMapToJson(current, ZCODE_MCP_DESCRIPTOR.configKeyName, servers);
+  const next = writeServerMapToJson(current, descriptor.configKeyName, servers);
   await writeTextAtomic(filePath, `${JSON.stringify(next, null, 2)}\n`);
 }
 

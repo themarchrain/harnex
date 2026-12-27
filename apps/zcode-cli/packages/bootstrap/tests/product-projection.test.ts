@@ -2134,7 +2134,7 @@ describe("ProductProjection 黄金测试（L1）", () => {
           {
             name: "nightly-sync",
             scope: "project",
-            path: ".zcode/workflows/nightly-sync.dwf.ts",
+            path: ".agents/workflows/nightly-sync.dwf.ts",
             argNames: ["question"],
           },
         ],
@@ -10939,7 +10939,7 @@ describe("workflow-direct-launch 启动轮投影", () => {
     toolCallId: "launch-abc",
     name: "deep-research",
     scope: "global" as const,
-    path: "/home/u/.zcode/workflows/deep-research.ts",
+    path: "/home/u/.harnex/workflows/deep-research.ts",
     args: { topic: "adaptive concurrency" },
     description: "Deep-dive a topic",
   };

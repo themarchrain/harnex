@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import type { FileSystemPort, Logger, TraceContext } from "@zcode/contracts";
 
 import { ensureMemoryDirectoryExists } from "../memory/directory.js";
+import { resolveProjectStorageRoot } from "../memory/project-root.js";
 import type { MemoryRuntimeConfig } from "../runtime/types.js";
 import type { AgentDefinitionsSnapshot } from "./definitions.js";
 import type { AgentProfile, AgentMemoryScope } from "./profile.js";
@@ -17,18 +18,25 @@ export function sanitizePersistentAgentMemoryKey(agentName: string): string {
 
 export function resolvePersistentAgentMemoryRoot(input: {
   agentName: string;
+  cliStorageRoot?: string;
   scope: AgentMemoryScope;
   storageRoot: string;
   workspaceRoot: string;
 }): string {
   const agentKey = sanitizePersistentAgentMemoryKey(input.agentName);
+  const cliStorageRoot = input.cliStorageRoot ?? input.storageRoot;
   if (input.scope === "user") {
-    return join(input.storageRoot, "agent-memory", agentKey);
+    return join(cliStorageRoot, "agent-memory", agentKey);
   }
   const workspace = resolve(input.workspaceRoot);
-  return input.scope === "project"
-    ? join(workspace, ".zcode", "agent-memory", agentKey)
-    : join(workspace, ".zcode", "agent-memory-local", agentKey);
+  if (input.scope === "project") {
+    return join(workspace, ".agents", "agent-memory", agentKey);
+  }
+  return join(
+    resolveProjectStorageRoot({ cliStorageRoot, workspacePath: workspace }),
+    "agent-memory",
+    agentKey,
+  );
 }
 
 function isPersistentAgentMemoryEnabled(
@@ -80,6 +88,7 @@ export async function loadPersistentAgentMemory(input: {
 
   const rootDir = resolvePersistentAgentMemoryRoot({
     agentName: input.profile.name,
+    cliStorageRoot: input.memory.cliStorageRoot,
     scope: input.profile.memory,
     storageRoot: input.memory.storageRoot,
     workspaceRoot: input.workspaceRoot,

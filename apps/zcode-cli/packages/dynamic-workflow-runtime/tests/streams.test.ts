@@ -15,13 +15,14 @@ import {
 } from "@zcode/dynamic-workflow";
 import { runWorkflowScript } from "../src/index.js";
 import { AutoDriver } from "./auto-driver.js";
-import { askSpecsFor, runScript, TEST_CWD } from "./helpers.js";
+import { askSpecsFor, runScript, TEST_CWD, TEST_CLI_STORAGE_ROOT } from "./helpers.js";
 
 /** 直接投喂手写 lowered 体（自由标识符仅 `__host`），返回结算。 */
 async function runLowered(lowered: string): Promise<RunSettlement> {
   const journal = new InMemoryJournalStore();
   const driver = new AutoDriver(journal);
   return runWorkflowScript({
+    cliStorageRoot: TEST_CLI_STORAGE_ROOT,
     cwd: TEST_CWD,
     lowered,
     caps: { maxConcurrency: 4 },
@@ -255,6 +256,7 @@ describe("lexical phases end to end", () => {
     });
     const settlement = await runWorkflowScript({
       scriptText: script,
+      cliStorageRoot: TEST_CLI_STORAGE_ROOT,
       cwd: TEST_CWD,
       runId: "run",
       caps: { maxConcurrency: 16 },

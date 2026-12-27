@@ -8,7 +8,6 @@ const GIT_MARKER = ".git";
 const HOME_PREFIX = "~/";
 const PRIORITY_STEP = 10;
 const ZCODE_USER_DIR = ".harnex";
-const ZCODE_PROJECT_DIR = ".zcode";
 const AGENTS_DIR = ".agents";
 
 export interface CustomCommandRootResolutionOptions {
@@ -110,11 +109,14 @@ function commandRootsForBase(
   scope: CustomCommandRoot["scope"],
   nextPriority: () => number,
 ): CustomCommandRoot[] {
-  // 合并而不是 fallback：兼容 `.agents` 命令和原生 zcode 命令需要同时可见。
-  // 同一级别原生命令先扫描，命令同名时仍按“先到先赢”处理；用户级数据根与项目级配置目录分离。
-  const zcodeDir = scope === "user" ? ZCODE_USER_DIR : ZCODE_PROJECT_DIR;
+  if (scope === "project") {
+    return [
+      root(join(baseDirectory, AGENTS_DIR, COMMANDS_DIR), scope, "agents", nextPriority()),
+      root(join(baseDirectory, ".zcode", COMMANDS_DIR), scope, "zcode", nextPriority()),
+    ];
+  }
   return [
-    root(join(baseDirectory, zcodeDir, COMMANDS_DIR), scope, "zcode", nextPriority()),
+    root(join(baseDirectory, ZCODE_USER_DIR, COMMANDS_DIR), scope, "zcode", nextPriority()),
     root(join(baseDirectory, AGENTS_DIR, COMMANDS_DIR), scope, "agents", nextPriority()),
   ];
 }

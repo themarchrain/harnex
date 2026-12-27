@@ -216,11 +216,12 @@ async function persistApprovedPlanFileBeforeExitPlanMode(input: {
   plan: string;
 }): Promise<void> {
   const { context } = input;
-  if (!context.fileSystemPort) return;
+  if (!context.fileSystemPort || !context.cliStorageRoot) return;
 
   try {
     await writeApprovedPlanFile({
       abortSignal: context.abortSignal,
+      cliStorageRoot: context.cliStorageRoot,
       fileSystemPort: context.fileSystemPort,
       plan: input.plan,
       sessionId: context.sessionId,

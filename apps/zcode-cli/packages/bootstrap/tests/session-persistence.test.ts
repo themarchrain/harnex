@@ -1570,7 +1570,7 @@ describe("session persistence", () => {
       const latest = await resolveLatestSession({
         directory: tempRoot,
         env: {
-          ZCODE_SESSION_DB_PATH: dbPath,
+          HARNEX_SESSION_DB_PATH: dbPath,
         },
       });
 
@@ -1601,7 +1601,7 @@ describe("session persistence", () => {
       await expect(
         createZCodeApp({
           env: {
-            ZCODE_SESSION_DB_PATH: dbPath,
+            HARNEX_SESSION_DB_PATH: dbPath,
           },
           runtimeConfig: {
             workingDirectory: tempRoot,
@@ -1637,7 +1637,7 @@ describe("session persistence", () => {
         runZCodeProtocolAgent({
           env: {
             ...providerEnv,
-            ZCODE_SESSION_DB_PATH: dbPath,
+            HARNEX_SESSION_DB_PATH: dbPath,
           },
           input: createNeverEndingReadable(),
           output,
@@ -1664,7 +1664,7 @@ describe("session persistence", () => {
         env: {
           ...providerEnv,
           ZCODE_LOG_DIR: join(tempRoot, "log"),
-          ZCODE_SESSION_DB_PATH: dbPath,
+          HARNEX_SESSION_DB_PATH: dbPath,
           HARNEX_STORAGE_DIR: tempRoot,
         },
         input,
@@ -1700,7 +1700,7 @@ describe("session persistence", () => {
         env: {
           ...providerEnv,
           ZCODE_LOG_DIR: logDir,
-          ZCODE_SESSION_DB_PATH: dbPath,
+          HARNEX_SESSION_DB_PATH: dbPath,
           HARNEX_STORAGE_DIR: tempRoot,
         },
         input: createClosableReadable(),

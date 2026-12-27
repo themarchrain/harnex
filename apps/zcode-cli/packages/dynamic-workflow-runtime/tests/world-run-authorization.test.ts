@@ -16,7 +16,7 @@ import {
 } from "@zcode/dynamic-workflow";
 import { runWorkflowScript } from "../src/index.js";
 import { AutoDriver } from "./auto-driver.js";
-import { TEST_CWD } from "./helpers.js";
+import { TEST_CWD, TEST_CLI_STORAGE_ROOT } from "./helpers.js";
 
 interface RunOutcome {
   settlement: RunSettlement;
@@ -38,6 +38,7 @@ async function runLowered(
     },
   });
   const settlement = await runWorkflowScript({
+    cliStorageRoot: TEST_CLI_STORAGE_ROOT,
     cwd: TEST_CWD,
     lowered,
     caps: { maxConcurrency: 4 },

@@ -71,6 +71,10 @@ const DIRECTORY_MCP_DESCRIPTORS: readonly DirectoryMcpDescriptor[] = [
   AGENTS_MCP_DESCRIPTOR,
 ];
 
+function defaultDescriptorForScope(scope: Exclude<McpScope, "common">): DirectoryMcpDescriptor {
+  return scope === "workspace" ? AGENTS_MCP_DESCRIPTOR : ZCODE_MCP_DESCRIPTOR;
+}
+
 function buildDirectoryConfigPath(
   descriptor: DirectoryMcpDescriptor,
   scope: Exclude<McpScope, "common">,
@@ -346,26 +350,26 @@ async function readDirectoryServersFromPreferredSources(
   scope: Exclude<McpScope, "common">,
   workspacePath?: string,
 ): Promise<NativeMcpServerRecord[]> {
-  const zcodeServers = await readDirectoryServersFromFile(
-    ZCODE_MCP_DESCRIPTOR,
-    scope,
-    workspacePath,
-  );
-  // `.zcode` 是强优先级来源；只要读到 MCP server，同 scope 的 `.agents` 就不再参与。
-  if (zcodeServers.length > 0) {
-    return zcodeServers;
+  const descriptors =
+    scope === "workspace"
+      ? [AGENTS_MCP_DESCRIPTOR, ZCODE_MCP_DESCRIPTOR]
+      : [ZCODE_MCP_DESCRIPTOR, AGENTS_MCP_DESCRIPTOR];
+  for (const descriptor of descriptors) {
+    const servers = await readDirectoryServersFromFile(descriptor, scope, workspacePath);
+    if (servers.length > 0) return servers;
   }
-  return readDirectoryServersFromFile(AGENTS_MCP_DESCRIPTOR, scope, workspacePath);
+  return [];
 }
 
-/** 写前重读 `.zcode` 的 server map，只改 update 涉及的 server，其他字段原样保留。 */
+/** 写前重读当前作用域的 server map，只改 update 涉及的 server，其他字段原样保留。 */
 async function updateZCodeServersInFile(
   scope: Exclude<McpScope, "common">,
   workspacePath: string | undefined,
   update: (servers: Record<string, Record<string, unknown>>) => void,
 ): Promise<void> {
-  const filePath = buildDirectoryConfigPath(ZCODE_MCP_DESCRIPTOR, scope, workspacePath);
-  const key = ZCODE_MCP_DESCRIPTOR.configKeyName;
+  const descriptor = defaultDescriptorForScope(scope);
+  const filePath = buildDirectoryConfigPath(descriptor, scope, workspacePath);
+  const key = descriptor.configKeyName;
   await updateJsonObjectFile(filePath, (current) => {
     const servers = { ...migrateLegacyEnableFlag(readServerMapFromJson(current, key)).servers };
     update(servers);
@@ -400,7 +404,11 @@ export async function saveCliMcpToUserDirectory(
     const scope: Exclude<McpScope, "common"> = payload.projectPath ? "workspace" : "user";
     const location =
       payload.location ??
-      buildDirectoryMcpLocation(ZCODE_MCP_DESCRIPTOR, scope, payload.projectPath);
+      buildDirectoryMcpLocation(
+        defaultDescriptorForScope(scope),
+        scope,
+        payload.projectPath,
+      );
     await writeServerEnabledToFile(
       findDescriptorByLocation(location),
       location,

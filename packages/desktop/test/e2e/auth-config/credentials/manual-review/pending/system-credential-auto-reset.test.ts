@@ -81,9 +81,9 @@ describe("System credential storage automatic reset", () => {
         if (error.code !== 44) throw error;
       });
     // 真实系统库专项：不得注入托管密钥，否则来源永远是 env，走不到系统库。
-    expect(await browser.electron.execute(() => Boolean(process.env.ZCODE_CREDENTIAL_SECRET))).toBe(
-      false,
-    );
+    expect(
+      await browser.electron.execute(() => Boolean(process.env.HARNEX_CREDENTIAL_SECRET)),
+    ).toBe(false);
     try {
       await waitForShell();
       // 1. 制造已绑定 os 的凭据库：合成明文经 Host 委托 Main 迁移为 OS 密文。

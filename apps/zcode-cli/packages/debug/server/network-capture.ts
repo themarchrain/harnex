@@ -128,8 +128,8 @@ export class NetworkCaptureService {
     const caCertPath = join(this.caDir, "certs", "ca.pem");
     const env: Record<string, string> = url
       ? {
-          ZCODE_HTTP_PROXY: url,
-          ZCODE_AGENT_CA_CERT: caCertPath,
+          HARNEX_HTTP_PROXY: url,
+          HARNEX_AGENT_CA_CERT: caCertPath,
         }
       : {};
 

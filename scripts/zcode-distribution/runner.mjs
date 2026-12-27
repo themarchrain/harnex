@@ -182,7 +182,7 @@ async function serve(options) {
       PORT: String(port),
       ZCODE_AGENT_SERVER_ARGS_JSON: JSON.stringify([agentEntry, "app-server", "--stdio"]),
       ZCODE_AGENT_SERVER_COMMAND: process.execPath,
-      ZCODE_SERVER_HOST: options.host,
+      HARNEX_SERVER_HOST: options.host,
       HARNEX_SERVER_WORKSPACE: options.workspace,
       ZCODE_WEB_STATIC_ROOT: webRoot,
       // 显式关闭 token 时必须清空继承值，否则 --no-token 仍会开启后端鉴权。

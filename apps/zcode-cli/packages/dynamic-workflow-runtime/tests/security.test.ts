@@ -13,13 +13,14 @@ import { CELL_STREAMS_BOOTSTRAP } from "../src/child-cell-streams.js";
 import { childMain } from "../src/child-source.js";
 import { runWorkflowScript } from "../src/index.js";
 import { AutoDriver } from "./auto-driver.js";
-import { TEST_CWD } from "./helpers.js";
+import { TEST_CWD, TEST_CLI_STORAGE_ROOT } from "./helpers.js";
 
 /** 直接投喂手写 lowered 体（自由标识符仅 `__host`），返回结算。 */
 async function runLowered(lowered: string): Promise<RunSettlement> {
   const journal = new InMemoryJournalStore();
   const driver = new AutoDriver(journal);
   return runWorkflowScript({
+    cliStorageRoot: TEST_CLI_STORAGE_ROOT,
     cwd: TEST_CWD,
     lowered,
     caps: { maxConcurrency: 4 },

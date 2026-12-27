@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 import { InMemoryJournalStore } from "@zcode/dynamic-workflow";
 import { runWorkflowScript } from "../src/index.js";
 import { AutoDriver } from "./auto-driver.js";
-import { askSpecsFor, TEST_CWD } from "./helpers.js";
+import { askSpecsFor, TEST_CWD, TEST_CLI_STORAGE_ROOT } from "./helpers.js";
 
 const RUN = "run";
 
@@ -21,6 +21,7 @@ function baseOptions(scriptText: string, journal: InMemoryJournalStore) {
   const driver = new AutoDriver(journal, {});
   return {
     scriptText,
+    cliStorageRoot: TEST_CLI_STORAGE_ROOT,
     cwd: TEST_CWD,
     runId: RUN,
     caps: { maxConcurrency: 16 },
@@ -40,6 +41,7 @@ describe("args in the sandbox", () => {
     const script = "return [String(args.target), Number(args.depth), args.deep];";
 
     const settlement = await runWorkflowScript({
+    cliStorageRoot: TEST_CLI_STORAGE_ROOT,
     cwd: TEST_CWD,
       ...baseOptions(script, journal),
       args: { target: "packages/core", depth: 3, deep: { nested: true } },
@@ -66,6 +68,7 @@ describe("args in the sandbox", () => {
     const journal = new InMemoryJournalStore();
 
     await runWorkflowScript({
+    cliStorageRoot: TEST_CLI_STORAGE_ROOT,
     cwd: TEST_CWD,
       ...baseOptions("return String(args.who);", journal),
       args: { who: "ada" },
@@ -95,6 +98,7 @@ describe("args in the sandbox", () => {
     ].join("\n");
 
     const settlement = await runWorkflowScript({
+    cliStorageRoot: TEST_CLI_STORAGE_ROOT,
     cwd: TEST_CWD,
       ...baseOptions(script, journal),
       args: { original: 1 },

@@ -73,7 +73,7 @@ export async function startAgent(
       USERPROFILE: data,
       ZCODE_LOG_DIR: join(data, "logs"),
       HARNEX_DATA_BASE_DIR: data,
-      ZCODE_SESSION_DB: join(data, "session.sqlite"),
+      HARNEX_SESSION_DB: join(data, "session.sqlite"),
       HARNEX_STORAGE_DIR: data,
       LANG: "en_US.UTF-8",
       ...providerEnv,

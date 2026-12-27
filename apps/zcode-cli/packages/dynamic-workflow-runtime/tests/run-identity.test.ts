@@ -10,12 +10,13 @@ import { describe, expect, it } from "vitest";
 import { InMemoryJournalStore } from "@zcode/dynamic-workflow";
 import { runWorkflowScript } from "../src/index.js";
 import { AutoDriver } from "./auto-driver.js";
-import { askSpecsFor, TEST_CWD } from "./helpers.js";
+import { askSpecsFor, TEST_CWD, TEST_CLI_STORAGE_ROOT } from "./helpers.js";
 
 function baseOptions(scriptText: string, journal: InMemoryJournalStore, runId: string) {
   const driver = new AutoDriver(journal, {});
   return {
     scriptText,
+    cliStorageRoot: TEST_CLI_STORAGE_ROOT,
     cwd: TEST_CWD,
     runId,
     caps: { maxConcurrency: 16 },

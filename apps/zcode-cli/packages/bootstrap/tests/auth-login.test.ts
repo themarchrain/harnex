@@ -26,7 +26,7 @@ import {
 } from "../src/auth-login.js";
 
 const TEST_ENV = {
-  ZCODE_CREDENTIAL_SECRET: "bootstrap-test-secret",
+  HARNEX_CREDENTIAL_SECRET: "bootstrap-test-secret",
   HARNEX_BASE_URL: "https://zcode.example",
   HARNEX_BUILTIN_PROVIDER_CONFIG_FILE: fileURLToPath(
     new URL("../../../../../config/provider/zcode-builtin.json", import.meta.url),

@@ -16,10 +16,12 @@ import { NodeExecutionAdapter } from "@zcode/adapters/exec";
 import { WORLD_RUN_LITERAL_CODE } from "@zcode/dynamic-workflow";
 import { createDynamicWorkflowSnippetService } from "../src/app/dynamic-workflow-snippet-service.js";
 /**
- * 独立的 run cwd：harness 把入口文件写到 `<cwd>/.zcode/workflow-runs/<runId>.mjs` 且保留，
+ * 独立的 run cwd 与 CLI 存储根：harness 把入口文件写到
+ * `<cliStorageRoot>/projects/<slug>-<hash>/workflow-runs/<runId>.mjs` 且保留，
  * 用 process.cwd() 会把存档留在包目录里，并让并行测试文件互相覆写同名入口文件。
  */
 const TEST_CWD: string = mkdtempSync(join(tmpdir(), "dwf-bootstrap-test-cwd-"));
+const TEST_CLI_STORAGE_ROOT: string = join(TEST_CWD, ".cli-storage");
 
 /** 极简内存 fs 端口（照 workflow-driver-world-read-args.test.ts 的桩形状）。 */
 function stubFileSystemPort(glob: string[], read: string, globHangs: boolean): FileSystemPort {
@@ -77,6 +79,7 @@ const trace: TraceContext = {
 
 function makeService(options?: { glob?: string[]; read?: string; globHangs?: boolean }) {
   return createDynamicWorkflowSnippetService({
+    cliStorageRoot: TEST_CLI_STORAGE_ROOT,
     fileSystemPort: stubFileSystemPort(
       options?.glob ?? [],
       options?.read ?? "",
@@ -216,6 +219,7 @@ describe("dynamic workflow snippet service — a message with a malformed shape 
       return adapter.run(...args);
     };
     const service = createDynamicWorkflowSnippetService({
+      cliStorageRoot: TEST_CLI_STORAGE_ROOT,
       fileSystemPort: stubFileSystemPort([], ""),
       executionPort: { run } as unknown as ExecutionPort,
       availableParallelism: () => 4,
@@ -249,6 +253,7 @@ describe("dynamic workflow snippet service — world.run", () => {
 
   function makeWorldRunService() {
     return createDynamicWorkflowSnippetService({
+      cliStorageRoot: TEST_CLI_STORAGE_ROOT,
       fileSystemPort: stubFileSystemPort([], ""),
       // 真执行端口：world.run 的 e2e 意义正在于「同一个 driver 面对真命令」。
       executionPort: new NodeExecutionAdapter({
@@ -304,6 +309,7 @@ describe("dynamic workflow snippet service — a run the snippet never declared"
     });
     const run = vi.fn((...args: RunArgs): ReturnType<ExecutionPort["run"]> => adapter.run(...args));
     const service = createDynamicWorkflowSnippetService({
+      cliStorageRoot: TEST_CLI_STORAGE_ROOT,
       fileSystemPort: stubFileSystemPort([], ""),
       executionPort: { run } as unknown as ExecutionPort,
       availableParallelism: () => 4,

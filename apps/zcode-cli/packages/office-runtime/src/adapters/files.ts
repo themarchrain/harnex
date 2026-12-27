@@ -12,6 +12,7 @@ import {
   rmdir,
   type FileHandle,
 } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   MAX_FILE_BYTES,
@@ -28,6 +29,38 @@ function inside(root: string, target: string) {
 }
 
 const toPosix = (path: string) => path.split(sep).join("/");
+
+function expandHome(value: string): string {
+  return value === "~" ? homedir() : value.startsWith("~/") ? join(homedir(), value.slice(2)) : value;
+}
+
+export function resolveOfficeCliStorageRoot(env: NodeJS.ProcessEnv = process.env): string {
+  const configured = env.HARNEX_STORAGE_DIR?.trim();
+  if (configured) {
+    const storageRoot = expandHome(configured);
+    return basename(storageRoot) === "cli" ? storageRoot : join(storageRoot, "cli");
+  }
+  const dataBaseDir = expandHome(env.HARNEX_DATA_BASE_DIR?.trim() || homedir());
+  return join(dataBaseDir, ".harnex", "cli");
+}
+
+export function resolveOfficeProjectStorageRoot(
+  workspace: string,
+  cliStorageRoot: string,
+): string {
+  const normalizedWorkspacePath = resolve(workspace);
+  const keySource =
+    process.platform === "win32"
+      ? normalizedWorkspacePath.toLowerCase()
+      : normalizedWorkspacePath;
+  const hash = createHash("sha256").update(keySource).digest("hex").slice(0, 16);
+  const slug = (basename(normalizedWorkspacePath) || "project")
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+  return join(cliStorageRoot, "projects", `${slug || "project"}-${hash}`);
+}
 
 export interface LoadedFile {
   /** Workspace-relative path with forward slashes. */
@@ -60,16 +93,28 @@ const SKIP_DIRS = new Set([
   "__pycache__",
 ]);
 
-export function createWorkspaceFiles(workspace: string): WorkspaceFiles {
+export function createWorkspaceFiles(
+  workspace: string,
+  options: { cliStorageRoot?: string } = {},
+): WorkspaceFiles {
   let rootPromise: Promise<string> | undefined;
   const root = () => (rootPromise ??= realpath(workspace));
+  const managedImportDir = () =>
+    join(
+      resolveOfficeProjectStorageRoot(
+        resolve(workspace),
+        options.cliStorageRoot ?? resolveOfficeCliStorageRoot(),
+      ),
+      "document-imports",
+    );
 
   async function resolvePath(input: string) {
     if (typeof input !== "string" || !input.trim() || input.includes("\0"))
       throw new OfficeError("invalid_path", "A document path is required.");
     const base = await root();
+    const importRoot = await managedImportDir();
     const target = resolve(base, input.trim());
-    if (!inside(base, target) && target !== base)
+    if (!inside(base, target) && target !== base && !inside(importRoot, target))
       throw new OfficeError("path_outside_workspace", `Path is outside this workspace: ${input}`);
     const kind = kindOf(target);
     if (!kind)
@@ -85,7 +130,10 @@ export function createWorkspaceFiles(workspace: string): WorkspaceFiles {
         throw new OfficeError("not_found", `File not found: ${toPosix(relative(base, target))}`);
       throw error;
     }
-    if (!inside(base, actual))
+    const realImportRoot = inside(importRoot, target)
+      ? await realpath(importRoot).catch(() => null)
+      : null;
+    if (!inside(base, actual) && !(realImportRoot && inside(realImportRoot, actual)))
       throw new OfficeError("path_outside_workspace", "The path links outside this workspace.");
     return { path: toPosix(relative(base, target)), absolute: actual, kind };
   }
@@ -164,9 +212,14 @@ const MAX_IMPORTS = 4;
 
 export function createDocumentImporter(
   workspace: string,
-  options: { now?: () => number; onCleanupError?: (error: unknown) => void } = {},
+  options: {
+    cliStorageRoot?: string;
+    now?: () => number;
+    onCleanupError?: (error: unknown) => void;
+  } = {},
 ) {
   const now = options.now ?? Date.now;
+  const cliStorageRoot = options.cliStorageRoot ?? resolveOfficeCliStorageRoot();
   const uploads = new Map<
     string,
     {
@@ -190,12 +243,16 @@ export function createDocumentImporter(
     return task;
   };
   async function parent(create = true) {
-    const base = await root();
-    const directory = join(base, ".zcode", "document-imports");
+    const projectRoot = resolveOfficeProjectStorageRoot(resolve(workspace), cliStorageRoot);
+    const directory = join(projectRoot, "document-imports");
     if (create) await mkdir(directory, { recursive: true });
     else if (!(await lstat(directory).catch(() => null))) return null;
-    if (!inside(base, await realpath(directory)))
-      throw new OfficeError("invalid_path", "Import directory must remain inside the workspace.");
+    const realCliRoot = await realpath(cliStorageRoot).catch(() => resolve(cliStorageRoot));
+    const realProjectRoot = await realpath(projectRoot).catch(() => projectRoot);
+    if (!inside(realCliRoot, realProjectRoot))
+      throw new OfficeError("invalid_path", "Import directory must remain inside managed storage.");
+    if (!inside(realProjectRoot, await realpath(directory)))
+      throw new OfficeError("invalid_path", "Import directory must remain inside managed storage.");
     return directory;
   }
   async function discard(id: string) {

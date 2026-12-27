@@ -61,9 +61,9 @@ describe("System credential storage", () => {
       createHash("sha256").update(file).digest("hex"),
       { linux: { store: "secret-service" } },
     );
-    expect(await browser.electron.execute(() => Boolean(process.env.ZCODE_CREDENTIAL_SECRET))).toBe(
-      false,
-    );
+    expect(
+      await browser.electron.execute(() => Boolean(process.env.HARNEX_CREDENTIAL_SECRET)),
+    ).toBe(false);
     try {
       await waitForShell();
       const existing = JSON.parse(await readFile(file, "utf8"));

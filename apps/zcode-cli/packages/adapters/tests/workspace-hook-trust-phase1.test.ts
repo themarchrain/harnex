@@ -325,3 +325,38 @@ describe("workspace hook trust phase 1 discovery", () => {
     }
   });
 });
+
+describe("workspace hook trust canonical .agents settings source", () => {
+  it("discovers .agents/settings.json as an editable project hook source", async () => {
+    const root = await createWorkspace();
+    try {
+      const configPath = join(root, ".agents", "settings.json");
+      await writeJson(
+        configPath,
+        projectHooks({ type: "command", command: "echo agents", enabled: true }),
+      );
+      const result = createConfig({
+        env: {},
+        skipUserConfig: true,
+        workingDirectory: root,
+        workspaceIdentity: "workspace:test",
+      });
+      const snapshot = result.sources.project.workspaceHookSnapshot;
+      expect(snapshot?.sourceFiles).toHaveLength(1);
+      expect(snapshot?.sourceFiles[0]).toMatchObject({
+        canonicalPath: configPath,
+        configFileKind: ".agents/settings.json",
+        editable: true,
+      });
+      expect(snapshot?.hooks[0]).toMatchObject({
+        command: "echo agents",
+        editable: true,
+      });
+      expect(result.sources.project.diagnostics).toContainEqual(
+        expect.objectContaining({ code: "config_project_hooks_pending_trust" }),
+      );
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
+  });
+});

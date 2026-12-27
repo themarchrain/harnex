@@ -130,7 +130,7 @@ ZAI OAuth 登录不再由桌面端直接请求三方 ZAI token 接口。桌面�
 
 密钥说明：
 
-- 优先使用环境变量 `ZCODE_CREDENTIAL_SECRET`
+- 优先使用环境变量 `HARNEX_CREDENTIAL_SECRET`
 - 未配置时使用本机上下文生成 fallback key（用于本地/远程模式下的最小可用加密）
 
 测试：

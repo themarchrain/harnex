@@ -152,7 +152,7 @@ describe("NodeCustomCommandAdapter", () => {
     }
   });
 
-  it("merges .zcode/commands and .agents/commands with .zcode winning duplicates", async () => {
+  it("merges .zcode/commands and .agents/commands with .agents winning duplicates", async () => {
     const dir = await mkdtemp(join(tmpdir(), "zcode-commands-"));
     const zcodeDir = join(dir, ".zcode", "commands");
     const agentsDir = join(dir, ".agents", "commands");
@@ -170,7 +170,7 @@ describe("NodeCustomCommandAdapter", () => {
       expect(outcome.commands.map((command) => command.name)).toEqual(["agents-only", "dup"]);
       expect(outcome.commands.map((command) => command.description)).toEqual([
         "Agents only",
-        "From .zcode",
+        "From .agents",
       ]);
       expect(outcome.diagnostics.map((diagnostic) => diagnostic.code)).toContain(
         "custom_command_duplicate_name",

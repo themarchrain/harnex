@@ -819,6 +819,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
       dynamicWorkflowJournal === undefined
         ? undefined
         : createDynamicWorkflowRunService({
+            cliStorageRoot,
             concurrency: workflowConcurrencyGovernor,
             createActorRuntime: ({
               actor,
@@ -969,6 +970,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
     // snippet 完全瞬态（内存 journal），不该被 run service 的 durability 前提连坐；
     // 所以即使 run 端口因 journal 缺席而不构造，实验通道仍然可用。
     const dynamicWorkflowSnippetPort = createDynamicWorkflowSnippetService({
+      cliStorageRoot,
       executionPort,
       fileSystemPort,
       logger,

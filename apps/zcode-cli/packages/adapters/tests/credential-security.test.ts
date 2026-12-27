@@ -47,9 +47,9 @@ describe("system credential security", () => {
       const secret = " historical-file-secret-0123456789 \n";
       const path = explicit ? fixture.file + ".key" : join(fixture.file, "..", "credential-secret");
       await writeFile(path, secret, { mode: 0o600 });
-      const old = createLegacyCredentialCipher({ ZCODE_CREDENTIAL_SECRET: secret });
+      const old = createLegacyCredentialCipher({ HARNEX_CREDENTIAL_SECRET: secret });
       await writeFile(fixture.file, JSON.stringify({ token: old.encrypt("old-file-identity") }));
-      const env = explicit ? { ZCODE_CREDENTIAL_SECRET_FILE: path } : {};
+      const env = explicit ? { HARNEX_CREDENTIAL_SECRET_FILE: path } : {};
       const cipher = await createLegacyServerCredentialCipher({ filePath: fixture.file, env });
       const candidate = createSharedZCodeCredentialStore({ filePath: fixture.file, cipher });
       expect(await candidate.load("token")).toBe("old-file-identity");
@@ -66,11 +66,29 @@ describe("system credential security", () => {
       await expect(
         createLegacyServerCredentialCipher({
           filePath: fixture.file,
-          env: { ZCODE_CREDENTIAL_SECRET: secret, ZCODE_CREDENTIAL_SECRET_FILE: path },
+          env: { HARNEX_CREDENTIAL_SECRET: secret, HARNEX_CREDENTIAL_SECRET_FILE: path },
         }),
       ).rejects.toHaveProperty("code", "CREDENTIAL_SECURE_STORAGE_UNAVAILABLE");
     },
   );
+  it("ignores legacy ZCODE_CREDENTIAL_SECRET and ZCODE_CREDENTIAL_SECRET_FILE", async () => {
+    const fixture = await setup();
+    const secretPath = join(fixture.file, "..", "legacy-credential-secret");
+    await writeFile(secretPath, "l".repeat(40), { mode: 0o600 });
+    const cipher = createSystemCredentialCipher({
+      filePath: fixture.file,
+      env: {
+        ZCODE_CREDENTIAL_SECRET: "z".repeat(40),
+        ZCODE_CREDENTIAL_SECRET_FILE: secretPath,
+      },
+      keyStore: fixture.keyStore,
+    });
+
+    const encrypted = await cipher.encrypt("token");
+
+    expect(encrypted).toMatch(/^enc:v2:os:/);
+    expect(fixture.writes()).toBe(1);
+  });
   it("keeps a candidate Core readable by its legacy Supervisor until the runtime handoff", async () => {
     const fixture = await setup();
     const options = { filePath: fixture.file, env: {} };
@@ -211,8 +229,8 @@ describe("system credential security", () => {
     expect(await readFile(secretPath, "utf8")).toBe("existing-key-bytes\n");
     await rm(secretPath);
     for (const env of [
-      { ZCODE_CREDENTIAL_SECRET: "explicit" },
-      { ZCODE_CREDENTIAL_SECRET_FILE: secretPath },
+      { HARNEX_CREDENTIAL_SECRET: "explicit" },
+      { HARNEX_CREDENTIAL_SECRET_FILE: secretPath },
     ]) {
       await prepareServerCredentialStorage({ ...options, env });
       await expect(stat(secretPath)).rejects.toHaveProperty("code", "ENOENT");
@@ -275,7 +293,7 @@ describe("system credential security", () => {
     await expect(
       createServerCredentialCipher({
         filePath: fixture.file,
-        env: { ZCODE_CREDENTIAL_SECRET_FILE: fixture.file + ".missing" },
+        env: { HARNEX_CREDENTIAL_SECRET_FILE: fixture.file + ".missing" },
         keyStore,
       }),
     ).rejects.toHaveProperty("code", "CREDENTIAL_SECURE_STORAGE_UNAVAILABLE");
@@ -291,10 +309,10 @@ describe("system credential security", () => {
       for (const source of ["desktop", "cli"]) {
         const fixture = await setup();
         const old = createLegacyCredentialCipher({
-          ZCODE_CREDENTIAL_SECRET: source === "cli" ? secret.trim() : secret,
+          HARNEX_CREDENTIAL_SECRET: source === "cli" ? secret.trim() : secret,
         });
         await writeFile(fixture.file, JSON.stringify({ token: old.encrypt("legacy-value") }));
-        const env = { ZCODE_CREDENTIAL_SECRET: secret };
+        const env = { HARNEX_CREDENTIAL_SECRET: secret };
         const store = createSharedZCodeCredentialStore({ filePath: fixture.file, env });
         expect(await store.load("token"), `${source}/${secret.length}`).toBe("legacy-value");
         expect(JSON.parse(await readFile(fixture.file, "utf8")).token).toMatch(/^enc:v2:env:/);
@@ -308,7 +326,7 @@ describe("system credential security", () => {
     const fixture = await setup();
     const secretPath = fixture.file + ".secret";
     await writeFile(secretPath, "a".repeat(32) + "\n", { mode: 0o600 });
-    const env = { ZCODE_CREDENTIAL_SECRET_FILE: secretPath };
+    const env = { HARNEX_CREDENTIAL_SECRET_FILE: secretPath };
     const cipher = createSystemCredentialCipher({ filePath: fixture.file, env });
     await cipher.initialize();
     const store = createSharedZCodeCredentialStore({ filePath: fixture.file, cipher });
@@ -325,8 +343,8 @@ describe("system credential security", () => {
     const fixture = await setup();
     const secretPath = fixture.file + ".secret";
     for (const env of [
-      { ZCODE_CREDENTIAL_SECRET_FILE: secretPath },
-      { ZCODE_CREDENTIAL_SECRET_FILE: secretPath, ZCODE_CREDENTIAL_SECRET: "another" },
+      { HARNEX_CREDENTIAL_SECRET_FILE: secretPath },
+      { HARNEX_CREDENTIAL_SECRET_FILE: secretPath, HARNEX_CREDENTIAL_SECRET: "another" },
     ]) {
       await expect(
         createSystemCredentialCipher({ filePath: fixture.file, env }).initialize(),
@@ -336,7 +354,7 @@ describe("system credential security", () => {
     await expect(
       createSystemCredentialCipher({
         filePath: fixture.file,
-        env: { ZCODE_CREDENTIAL_SECRET_FILE: secretPath },
+        env: { HARNEX_CREDENTIAL_SECRET_FILE: secretPath },
       }).initialize(),
     ).rejects.toHaveProperty("code", "CREDENTIAL_SECURE_STORAGE_UNAVAILABLE");
   });
@@ -433,10 +451,10 @@ describe("system credential security", () => {
   }, 20_000);
   it("migrates old values, preserves an unrelated broken legacy field, and retains atomic session CAS", async () => {
     const fixture = await setup();
-    const legacy = createLegacyCredentialCipher({ ZCODE_CREDENTIAL_SECRET: "migration-test" });
+    const legacy = createLegacyCredentialCipher({ HARNEX_CREDENTIAL_SECRET: "migration-test" });
     const cipher = createSystemCredentialCipher({
       filePath: fixture.file,
-      env: { ZCODE_CREDENTIAL_SECRET: "migration-test" },
+      env: { HARNEX_CREDENTIAL_SECRET: "migration-test" },
       keyStore: fixture.keyStore,
     });
     await writeFile(
@@ -482,7 +500,7 @@ describe("system credential security", () => {
   });
   it("rejects authentication-tag tampering and reads an empty legacy value", async () => {
     const fixture = await setup();
-    const env = { ZCODE_CREDENTIAL_SECRET: "empty-legacy-test" };
+    const env = { HARNEX_CREDENTIAL_SECRET: "empty-legacy-test" };
     const legacy = createLegacyCredentialCipher(env);
     const cipher = createSystemCredentialCipher({ filePath: fixture.file, env });
     expect(await cipher.decrypt(legacy.encrypt(""))).toBe("");
@@ -501,7 +519,7 @@ describe("system credential security", () => {
     const fixture = await setup();
     const configured = createSystemCredentialCipher({
       filePath: fixture.file,
-      env: { ZCODE_CREDENTIAL_SECRET: "old-managed-key" },
+      env: { HARNEX_CREDENTIAL_SECRET: "old-managed-key" },
     });
     const record = { existing: await configured.encrypt("preserve"), legacy: "legacy-value" };
     await writeFile(fixture.file, JSON.stringify(record));
@@ -586,7 +604,7 @@ describe("system credential key sharing for a copied data root", () => {
     const sourceKeys = countingKeyStore();
     const targetKeys = countingKeyStore(Buffer.alloc(32, 9).toString("base64url"));
     const env: Record<string, string> =
-      kind === "managed" ? { ZCODE_CREDENTIAL_SECRET: "managed-secret-for-copy-test" } : {};
+      kind === "managed" ? { HARNEX_CREDENTIAL_SECRET: "managed-secret-for-copy-test" } : {};
     const sourceCipher = createSystemCredentialCipher({
       filePath: source.file,
       env,

@@ -72,7 +72,8 @@ export async function writeWorkspaceHookConfiguredToggle(input: {
     !entry ||
     !entry.editable ||
     !source?.editable ||
-    source.configFileKind !== ".zcode/config.json" ||
+    (source.configFileKind !== ".zcode/config.json" &&
+      source.configFileKind !== ".agents/settings.json") ||
     resolve(source.canonicalPath) !== configPath
   ) {
     throw mismatch("Workspace Hook toggle target is not the current editable project config");

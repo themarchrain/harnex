@@ -17,7 +17,7 @@ import {
 } from "@zcode/dynamic-workflow";
 import { runWorkflowScript, type RunControlBinding } from "../src/index.js";
 import { AutoDriver } from "./auto-driver.js";
-import { askSpecsFor, TEST_CWD } from "./helpers.js";
+import { askSpecsFor, TEST_CWD, TEST_CLI_STORAGE_ROOT } from "./helpers.js";
 
 const validateFn: ValidateFn = (schema, value) => validate(schema as JsonSchema, value);
 
@@ -58,6 +58,7 @@ describe("harness — 活体控制面绑定", () => {
 
     const settlement = await runWorkflowScript({
       scriptText: SCRIPT,
+      cliStorageRoot: TEST_CLI_STORAGE_ROOT,
       cwd: TEST_CWD,
       runId: RUN,
       caps: { maxConcurrency: 8 },
@@ -97,6 +98,7 @@ describe("harness — 活体控制面绑定", () => {
 
     await runWorkflowScript({
       scriptText: SCRIPT,
+      cliStorageRoot: TEST_CLI_STORAGE_ROOT,
       cwd: TEST_CWD,
       runId: RUN,
       caps: { maxConcurrency: 8 },

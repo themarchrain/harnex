@@ -6,7 +6,7 @@ Default cases:
 
 - `background-bash`: scripted provider, verifies foreground/background stdout-stderr write order, the single-path background result, and the exact completion notification sent to the provider.
 - `bash-read-state`: scripted provider, Bash `cat` backfills read-state for `Edit`, then formatter Bash emits a stale read hint.
-- `read-state-hash-resume`: scripted provider, isolated SQLite (`ZCODE_SESSION_DB_PATH`). Read/Write/Edit persist hash-only read-state snapshots (a ~21 KB file edit stays under 8 KiB per tool part); after cold resume a touched file passes `Edit`, a same-size content change is stale, and a pre-upgrade snapshot with full `content` (no `contentSha256`) still restores.
+- `read-state-hash-resume`: scripted provider, isolated SQLite (`HARNEX_SESSION_DB_PATH`). Read/Write/Edit persist hash-only read-state snapshots (a ~21 KB file edit stays under 8 KiB per tool part); after cold resume a touched file passes `Edit`, a same-size content change is stale, and a pre-upgrade snapshot with full `content` (no `contentSha256`) still restores.
 - `microcompact`: real `deepseek-v4-flash`, two Bash outputs, local MicroCompact projection.
 - `manual-full-compact`: real model, `/compact`, post-compact continuation.
 - `auto-full-compact`: real model, low auto-compact threshold, mid-turn full compact.

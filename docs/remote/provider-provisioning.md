@@ -16,12 +16,12 @@ v0 能力不提供远程配置管理 UI；本地 Environment 是编辑权威，�
 ## 不变量
 
 独立 Server 发布 ready 前验证凭据安全存储。Linux 无 Secret Service 时，管理员须在
-目标服务环境配置 `ZCODE_CREDENTIAL_SECRET_FILE`（目标机的受管 secret 文件，32–4096
-字节、原字节读取）或既有 `ZCODE_CREDENTIAL_SECRET`，不可同时配置。systemd/launchd
+目标服务环境配置 `HARNEX_CREDENTIAL_SECRET_FILE`（目标机的受管 secret 文件，32–4096
+字节、原字节读取）或既有 `HARNEX_CREDENTIAL_SECRET`，不可同时配置。systemd/launchd
 应在服务环境持久配置文件位置，而非只在临时 shell 设置。重启时必须保留同一密钥；
 不能从 Desktop 复制系统主密钥，也不能自动降级到可推导密钥。
 Docker Web App 的 `scripts/docker-run-web-app.sh` 将显式文件只读挂载到容器；可以用
-`ZCODE_CREDENTIAL_SECRET_FILE=/path/to/managed-secret scripts/docker-run-web-app.sh` 启动。
+`HARNEX_CREDENTIAL_SECRET_FILE=/path/to/managed-secret scripts/docker-run-web-app.sh` 启动。
 文件应由管理员以 0600 或受控只读 secret mount 提供，并保证容器运行用户 UID 10001
 可读取；只读挂载不会自动改变宿主文件的属主权限。程序不生成、不打印密钥；没有
 安全后端时启动失败，不接受可能写入失败的 Provisioning。
@@ -33,7 +33,7 @@ Desktop 对 SSH/WSL/Docker 按需启动显式传入 `--prepare-credentials`，�
 读取这个文件，重新连接和进程重启均沿用它，不依赖 shell 类型。仅在没有显式配置、
 已有文件和 v2 密文时创建随机密钥；在凭据锁和密钥锁内排他发布，不覆盖已有文件。
 已有 v2 数据不换密钥；旧 v1 数据先用历史规则认证解密，再迁移到随机文件密钥。
-显式 `ZCODE_CREDENTIAL_SECRET` / `ZCODE_CREDENTIAL_SECRET_FILE` 优先，错误的显式配置
+显式 `HARNEX_CREDENTIAL_SECRET` / `HARNEX_CREDENTIAL_SECRET_FILE` 优先，错误的显式配置
 不能回退到约定文件。不同数据根用各自配置目录，不能复制 Desktop 的系统密钥。
 文件内容按原字节读取，包括换行；从环境变量迁移时须保证字节完全相同，不能用
 自动追加换行的写法改变密钥。密钥丢失或被替换后不能恢复原密文，应独立备份管理。

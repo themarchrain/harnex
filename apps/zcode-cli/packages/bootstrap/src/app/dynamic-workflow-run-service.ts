@@ -203,6 +203,8 @@ export interface DynamicWorkflowActorRuntimeInput {
 }
 
 export interface DynamicWorkflowRunServiceDeps {
+  /** CLI 存储根；入口文件落到其 projects/<slug>-<hash>/workflow-runs/ 下。 */
+  cliStorageRoot: string;
   /** durable journal（dwf_* 表）。缺失即不构造本服务，见文件头不变式 3。 */
   journal: JournalStorePort;
   /**

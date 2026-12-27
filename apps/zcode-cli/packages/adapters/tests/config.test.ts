@@ -7,6 +7,7 @@ import {
   resolveWorkspaceStorageDir,
   resolveZCodeDataBaseDir,
   updateUiLocaleInFileConfig,
+  getToolConcurrencyConfig,
 } from "../src/config/index.js";
 import { parseEnvConfig } from "../src/config/env-config.adapter.js";
 import {
@@ -839,15 +840,15 @@ describe("config adapters", () => {
     }
   });
 
-  it("parses the supported ZCODE environment surface", () => {
+  it("parses the supported HARNEX environment surface", () => {
     const config = parseEnvConfig({
       HARNEX_STORAGE_DIR: "/tmp/zcode",
-      ZCODE_HTTP_PROXY: "http://127.0.0.1:7890",
-      ZCODE_NO_PROXY: "localhost,127.0.0.1",
-      ZCODE_AGENT_CA_CERT: "/tmp/zcode-ca.pem",
-      ZCODE_HTTP_TIMEOUT: "1234",
+      HARNEX_HTTP_PROXY: "http://127.0.0.1:7890",
+      HARNEX_NO_PROXY: "localhost,127.0.0.1",
+      HARNEX_AGENT_CA_CERT: "/tmp/zcode-ca.pem",
+      HARNEX_HTTP_TIMEOUT: "1234",
       ZCODE_LOCALE: "zh-CN",
-      ZCODE_LOG_FORMAT: "json",
+      HARNEX_LOG_FORMAT: "json",
     });
 
     expect(config.model).toBeUndefined();
@@ -903,14 +904,42 @@ describe("config adapters", () => {
   it("parses session database path environment overrides", () => {
     expect(
       parseEnvConfig({
-        ZCODE_SESSION_DB_PATH: "/tmp/zcode/db/db.sqlite",
+        HARNEX_SESSION_DB_PATH: "/tmp/zcode/db/db.sqlite",
       }).storage?.sessionDbPath,
     ).toBe("/tmp/zcode/db/db.sqlite");
     expect(
       parseEnvConfig({
-        ZCODE_SESSION_DB: "/tmp/zcode/legacy.sqlite",
+        HARNEX_SESSION_DB: "/tmp/zcode/legacy.sqlite",
       }).storage?.sessionDbPath,
     ).toBe("/tmp/zcode/legacy.sqlite");
+  });
+
+  it("ignores legacy ZCODE environment variables", () => {
+    expect(
+      parseEnvConfig({
+        ZCODE_STORAGE_DIR: "/tmp/legacy",
+        ZCODE_HTTP_PROXY: "http://127.0.0.1:7890",
+        ZCODE_NO_PROXY: "localhost,127.0.0.1",
+        ZCODE_AGENT_CA_CERT: "/tmp/legacy-ca.pem",
+        ZCODE_HTTP_TIMEOUT: "1234",
+        ZCODE_TIMEOUT: "4321",
+        ZCODE_SESSION_DB_PATH: "/tmp/legacy.sqlite",
+        ZCODE_SESSION_DB: "/tmp/legacy-alias.sqlite",
+        ZCODE_LOG_FORMAT: "json",
+        ZCODE_MAX_TOOL_CONCURRENCY: "3",
+      }),
+    ).toEqual({});
+
+    const previous = process.env.HARNEX_MAX_TOOL_CONCURRENCY;
+    delete process.env.HARNEX_MAX_TOOL_CONCURRENCY;
+    process.env.ZCODE_MAX_TOOL_CONCURRENCY = "3";
+    try {
+      expect(getToolConcurrencyConfig()).toEqual({ maxConcurrency: 10 });
+    } finally {
+      delete process.env.ZCODE_MAX_TOOL_CONCURRENCY;
+      if (previous === undefined) delete process.env.HARNEX_MAX_TOOL_CONCURRENCY;
+      else process.env.HARNEX_MAX_TOOL_CONCURRENCY = previous;
+    }
   });
 
   it("loads no-proxy rules from file config", async () => {

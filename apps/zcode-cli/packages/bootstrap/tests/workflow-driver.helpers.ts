@@ -48,10 +48,12 @@ import type { AgentRuntimeWorkflowDriverDeps } from "../src/app/workflow-driver-
 import type { WorkflowConcurrencyPort } from "../src/app/workflow-concurrency-governor.js";
 
 /**
- * 独立的 run cwd：harness 把入口文件写到 `<cwd>/.zcode/workflow-runs/<runId>.mjs` 且保留，
+ * 独立的 run cwd 与 CLI 存储根：harness 把入口文件写到
+ * `<cliStorageRoot>/projects/<slug>-<hash>/workflow-runs/<runId>.mjs` 且保留，
  * 用 process.cwd() 会把存档留在包目录里，并让并行测试文件互相覆写同名入口文件。
  */
 const TEST_CWD: string = mkdtempSync(join(tmpdir(), "dwf-bootstrap-test-cwd-"));
+const TEST_CLI_STORAGE_ROOT: string = join(TEST_CWD, ".cli-storage");
 
 /** 适配真实校验器到引擎的 ValidateFn 契约。 */
 const validateFn: ValidateFn = (schema, value) => validate(schema as JsonSchema, value);
@@ -343,6 +345,7 @@ export async function runDriverScript(
 
   const settlement = await runWorkflowScript({
     scriptText,
+    cliStorageRoot: TEST_CLI_STORAGE_ROOT,
     cwd: TEST_CWD,
     runId: opts.runId ?? "run",
     caps: opts.caps ?? DEFAULT_CAPS,

@@ -11,17 +11,25 @@ import {
   resolveApprovedPlanFilePath,
   writeApprovedPlanFile,
 } from "../src/runtime/helpers/plan-file-continuity.js";
+import { resolveProjectStorageRoot } from "../src/memory/project-root.js";
+
+const cliStorageRoot = "/storage/cli";
+const workspaceRoot = "/workspace/project";
+const projectStorageRoot = resolveProjectStorageRoot({ cliStorageRoot, workspacePath: workspaceRoot });
 
 describe("plan file continuity", () => {
-  it("resolves approved plan file under workspace root with sanitized session id", () => {
+  it("resolves approved plan file under managed project storage with sanitized session id", () => {
     const path = resolveApprovedPlanFilePath({
+      cliStorageRoot,
       sessionId: "session:with/slashes",
-      workspaceRoot: "/workspace/project",
+      workspaceRoot,
     });
 
     expect(path.replace(/\\/g, "/")).toBe(
-      "/workspace/project/.zcode/plans/plan-session-with-slashes.md",
+      `${projectStorageRoot.replace(/\\/g, "/")}/plans/plan-session-with-slashes.md`,
     );
+    expect(path.replace(/\\/g, "/")).not.toContain("/.zcode/");
+    expect(path.startsWith(workspaceRoot)).toBe(false);
   });
 
   it("writes the approved plan byte-for-byte through FileSystemPort using the deterministic path", async () => {
@@ -34,15 +42,16 @@ describe("plan file continuity", () => {
     const approvedPlan = "\n  1. Read current code\n2. Add compact reminder\n\n";
 
     const result = await writeApprovedPlanFile({
+      cliStorageRoot,
       fileSystemPort,
       plan: approvedPlan,
       sessionId,
       traceContext,
-      workspaceRoot: "/workspace/project",
+      workspaceRoot,
     });
 
     expect(result.path.replace(/\\/g, "/")).toBe(
-      "/workspace/project/.zcode/plans/plan-sess_plan-file-write.md",
+      `${projectStorageRoot.replace(/\\/g, "/")}/plans/plan-sess_plan-file-write.md`,
     );
     expect(fileSystemPort.files[result.path]).toBe(approvedPlan);
   });
@@ -51,11 +60,11 @@ describe("plan file continuity", () => {
     expect(
       formatPlanFileReference({
         planContent: "1. Keep the approved plan\n2. Verify after compact",
-        planFilePath: "/workspace/project/.zcode/plans/plan-session.md",
+        planFilePath: `${projectStorageRoot}/plans/plan-session.md`,
       }),
     ).toBe(
       [
-        "A plan file exists from plan mode at: /workspace/project/.zcode/plans/plan-session.md",
+        `A plan file exists from plan mode at: ${projectStorageRoot}/plans/plan-session.md`,
         "",
         "Plan contents:",
         "",
@@ -69,14 +78,15 @@ describe("plan file continuity", () => {
   it("returns a model-only plan_file_reference entry when the plan file exists", async () => {
     const sessionId = createSessionId("plan-file-reference");
     const fileSystemPort = new MemoryFileSystem({
-      "/workspace/project/.zcode/plans/plan-sess_plan-file-reference.md":
+      [`${projectStorageRoot}/plans/plan-sess_plan-file-reference.md`]:
         "1. Preserve plan marker E2E_PLAN_FILE_CONTINUITY",
     });
 
     const entry = await readApprovedPlanFileReferenceEntry({
+      cliStorageRoot,
       fileSystemPort,
       sessionId,
-      workspaceRoot: "/workspace/project",
+      workspaceRoot,
     });
 
     expect(entry).toMatchObject({
@@ -92,9 +102,10 @@ describe("plan file continuity", () => {
 
   it("returns undefined when the deterministic plan file does not exist", async () => {
     const entry = await readApprovedPlanFileReferenceEntry({
+      cliStorageRoot,
       fileSystemPort: new MemoryFileSystem({}),
       sessionId: createSessionId("no-plan-file"),
-      workspaceRoot: "/workspace/project",
+      workspaceRoot,
     });
 
     expect(entry).toBeUndefined();

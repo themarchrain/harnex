@@ -12,16 +12,20 @@ import {
   systemReminderAttachmentEntry,
   type RuntimeMessageEntry,
 } from "../../agent/message-history.js";
+import { resolveProjectStorageRoot } from "../../memory/project-root.js";
 
 const PLAN_FILE_REFERENCE_MAX_BYTES = PLAN_MODE_MAX_PLAN_CHARS * 4 + 1024;
 
 export function resolveApprovedPlanFilePath(input: {
+  cliStorageRoot: string;
   sessionId: SessionId | string;
   workspaceRoot: string;
 }): string {
   return join(
-    input.workspaceRoot,
-    ".zcode",
+    resolveProjectStorageRoot({
+      cliStorageRoot: input.cliStorageRoot,
+      workspacePath: input.workspaceRoot,
+    }),
     "plans",
     `plan-${sanitizePlanFileSessionId(input.sessionId)}.md`,
   );
@@ -29,6 +33,7 @@ export function resolveApprovedPlanFilePath(input: {
 
 export async function writeApprovedPlanFile(input: {
   abortSignal?: AbortSignal;
+  cliStorageRoot: string;
   fileSystemPort: FileSystemPort;
   plan: string;
   sessionId: SessionId | string;
@@ -58,6 +63,7 @@ export async function writeApprovedPlanFile(input: {
 
 export async function readApprovedPlanFileReferenceEntry(input: {
   abortSignal?: AbortSignal;
+  cliStorageRoot: string;
   fileSystemPort: FileSystemPort;
   sessionId: SessionId | string;
   traceContext?: TraceContext;

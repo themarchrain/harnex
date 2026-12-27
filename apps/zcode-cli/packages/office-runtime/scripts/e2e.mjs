@@ -35,6 +35,7 @@ const has = (kind) => kinds.includes(kind);
 const artifacts = resolve(process.env.OFFICE_E2E_ARTIFACTS || join(tmpdir(), `${name}-e2e`));
 await mkdir(artifacts, { recursive: true });
 const workspace = await mkdtemp(join(tmpdir(), `${name}-e2e-ws-`));
+const storageRoot = await mkdtemp(join(tmpdir(), `${name}-e2e-storage-`));
 await cp(join(root, "fixtures"), join(workspace, "docs"), {
   recursive: true,
   filter: (path) => !path.endsWith(".py"),
@@ -46,7 +47,11 @@ await client.connect(
     command: process.execPath,
     args: [join(plugin, "dist/server.mjs")],
     cwd: workspace,
-    env: { PATH: process.env.PATH ?? "", ZCODE_WORKSPACE_ROOT: workspace },
+    env: {
+      PATH: process.env.PATH ?? "",
+      HARNEX_STORAGE_DIR: storageRoot,
+      ZCODE_WORKSPACE_ROOT: workspace,
+    },
     stderr: "inherit",
   }),
 );
@@ -616,4 +621,5 @@ try {
   await new Promise((done) => server.close(done));
   await client.close();
   await rm(workspace, { recursive: true, force: true });
+  await rm(storageRoot, { recursive: true, force: true });
 }

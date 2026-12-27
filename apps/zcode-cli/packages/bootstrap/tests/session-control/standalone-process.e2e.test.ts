@@ -425,7 +425,7 @@ it("runs all eight session tools in a standalone CLI process and reopens its SQL
           ZCODE_ENV: "test",
           HARNEX_DATA_BASE_DIR: directory,
           HARNEX_STORAGE_DIR: join(directory, "storage"),
-          ZCODE_SESSION_DB_PATH: database,
+          HARNEX_SESSION_DB_PATH: database,
           HARNEX_BUILTIN_PROVIDER_CONFIG_FILE: join(directory, "builtin.json"),
           HARNEX_PERSONAL_PROVIDER_CONFIG_FILE: join(directory, "personal.json"),
           ZCODE_MODEL_TELEMETRY_ENABLED: "false",
