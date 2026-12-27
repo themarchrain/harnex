@@ -145,7 +145,6 @@ import { prepareWebRemoteControlAuthGateFixture } from "./test/e2e/helpers/web-r
 import { prepareAccessToken401Fixture } from "./test/e2e/helpers/access-token-401-fixture.js";
 import { prepareVoiceInputFixture } from "./test/e2e/helpers/asr-mock-server.js";
 import { prepareFeedbackApiFixture } from "./test/e2e/helpers/feedback-api-mock-server.js";
-import { prepareOfficialMcpAuthRoutingFixture } from "#e2e/helpers/mcp-official-auth-routing-fixture";
 import { prepareMcpFailureGuidanceFixture } from "#e2e/helpers/mcp-failure-guidance-fixture";
 import { createE2EReplayFixtureVariables } from "./test/e2e/helpers/e2e-runtime-paths.js";
 import { stageE2EAppOutput } from "./test/e2e/helpers/e2e-app-output-stage.js";
@@ -741,7 +740,6 @@ let stopWebRemoteControlAuthGateFixture: (() => Promise<void>) | null = null;
 let stopAccessToken401Fixture: (() => Promise<void>) | null = null;
 let stopVoiceInputFixture: (() => Promise<void>) | null = null;
 let stopFeedbackApiFixture: (() => Promise<void>) | null = null;
-let stopOfficialMcpAuthRoutingFixture: (() => Promise<void>) | null = null;
 let stopMcpFailureGuidanceFixture: (() => Promise<void>) | null = null;
 let pluginCdnZipFixtureServer: PluginCdnZipFixtureServer | null = null;
 let upstreamE2EBaseUrl: string = e2eProviderPreset.baseUrl;
@@ -5816,12 +5814,6 @@ export const config: WebdriverIO.Config = {
           settingsFile: E2E_APP_SETTINGS_FILE,
           workspacePath: resolve(E2E_HOME_DIR, "ZCodeProject"),
         });
-        stopOfficialMcpAuthRoutingFixture = await prepareOfficialMcpAuthRoutingFixture({
-          specs,
-          credentialsFile: E2E_APP_CREDENTIALS_FILE,
-          settingsFile: E2E_APP_SETTINGS_FILE,
-          workspacePath: resolve(E2E_HOME_DIR, "ZCodeProject"),
-        });
         stopMcpFailureGuidanceFixture = await prepareMcpFailureGuidanceFixture({
           specs,
           credentialsFile: E2E_APP_CREDENTIALS_FILE,
@@ -5981,8 +5973,6 @@ export const config: WebdriverIO.Config = {
           stopVoiceInputFixture = null;
           await stopFeedbackApiFixture?.();
           stopFeedbackApiFixture = null;
-          await stopOfficialMcpAuthRoutingFixture?.();
-          stopOfficialMcpAuthRoutingFixture = null;
           await stopMcpFailureGuidanceFixture?.();
           stopMcpFailureGuidanceFixture = null;
           currentE2EBeforeSessionError = null;
@@ -6076,8 +6066,6 @@ export const config: WebdriverIO.Config = {
           stopVoiceInputFixture = null;
           await stopFeedbackApiFixture?.();
           stopFeedbackApiFixture = null;
-          await stopOfficialMcpAuthRoutingFixture?.();
-          stopOfficialMcpAuthRoutingFixture = null;
           await stopMcpFailureGuidanceFixture?.();
           stopMcpFailureGuidanceFixture = null;
           await stopPluginCdnZipFixture();

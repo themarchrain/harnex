@@ -25,17 +25,17 @@ it.each([
 });
 
 it.each([
-  ["authorization prompt", { authorization: { type: "oauth_authorization_code" } }],
-  ["authorization failure", { failureKind: "oauth_authorization_failed" }],
-  ["origin denied", { failureKind: "official_origin_untrusted" }],
-] as const)("classifies a failed server with %s", (label, extra) => {
+  ["authorization prompt", { authorization: { type: "oauth_authorization_code" } }, "needs_auth"],
+  ["authorization failure", { failureKind: "oauth_authorization_failed" }, "needs_auth"],
+  ["network failure", { failureKind: "network_unreachable" }, "failed"],
+] as const)("classifies a failed server with %s", (_label, extra, expected) => {
   expect(
     classifyServer(
       { servers: { local: {} } } as Parameters<typeof classifyServer>[0],
       "local",
       mcpStatus("failed", extra as Parameters<typeof mcpStatus>[1]),
     ),
-  ).toBe(label === "origin denied" ? "failed" : "needs_auth");
+  ).toBe(expected);
 });
 
 it("a child waits only for its scoped servers that are still connecting", async () => {

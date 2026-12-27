@@ -133,7 +133,7 @@ async function assertAboutWindow() {
           );
           return (
             typeof title === "string" &&
-            title.includes("ZCode") &&
+            title.includes("Harnex") &&
             title.includes(electron.app.getVersion())
           );
         }),
@@ -158,8 +158,7 @@ describe(`问号菜单应用入口（${expectedFlavor}）`, () => {
   before(async () => {
     await enterWorkspace();
     originalSettings = await readSettings();
-    // 动态漏洞入口由配置决定；固定本地配置，避免远端配置或加载占位影响菜单顺序断言。
-    helpConfig = await startHelpConfigFixture({});
+    helpConfig = await startHelpConfigFixture();
     await seedSettings({
       locale: "en-US",
       localePreference: "en-US",
@@ -188,21 +187,18 @@ describe(`问号菜单应用入口（${expectedFlavor}）`, () => {
     await openMenu();
     const labels = await menuLabels();
     expect(labels).toEqual([
-      "Product docs",
-      "User community",
-      "Report an issue",
-      "Request a feature",
       "Export logs",
       "Copy device MID",
       "Resource manager",
+      "Preinstalled tools",
       ...(production ? ["Check for updates"] : []),
-      "About ZCode",
+      "About Harnex",
     ]);
-    expect(await $$('[role="menu"] [role="separator"]')).toHaveLength(1);
+    expect(await $$('[role="menu"] [role="separator"]')).toHaveLength(0);
     await browser.saveScreenshot(join(tmpdir(), "zcode-help-export-en-light.png"));
     await assertLogExport("Export logs", "Exporting logs...");
     await openMenu();
-    await $('[role="menuitem"]*=About ZCode').click();
+    await $('[role="menuitem"]*=About Harnex').click();
     await assertAboutWindow();
   });
 

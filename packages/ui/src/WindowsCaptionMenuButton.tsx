@@ -54,7 +54,7 @@ export function WindowsCaptionMenuButton({
   useWindowsCaptionSpacing?: boolean;
 }) {
   const platform = usePlatform();
-  const { intl, locale } = useZCodeIntl();
+  const { intl } = useZCodeIntl();
   const newTaskShortcutLabel = useShortcutCommandLabel("newTask");
   const openWorkspaceShortcutLabel = useShortcutCommandLabel("openWorkspace");
   const helpMenuActions = createHelpMenuActionHandlers({
@@ -66,7 +66,6 @@ export function WindowsCaptionMenuButton({
     enabled: false,
     visible: false,
   });
-  const [showCommunityMenuItem, setShowCommunityMenuItem] = useState(false);
   const showDesktopUpdateEntry = shouldShowDesktopUpdateEntry();
 
   const syncUpdateState = useCallback(async () => {
@@ -108,27 +107,6 @@ export function WindowsCaptionMenuButton({
         }) ?? (() => {}))
       : undefined;
   }, [platform, showDesktopUpdateEntry, syncStdioTapDevState, syncUpdateState]);
-
-  useEffect(() => {
-    let isCancelled = false;
-
-    void platform.canOpenCommunity(locale).then(
-      (visible) => {
-        if (!isCancelled) {
-          setShowCommunityMenuItem(visible);
-        }
-      },
-      () => {
-        if (!isCancelled) {
-          setShowCommunityMenuItem(false);
-        }
-      },
-    );
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [locale, platform]);
 
   const handleOpenWorkspaceInFileManager = async () => {
     if (readOnlyReason) {
@@ -258,16 +236,6 @@ export function WindowsCaptionMenuButton({
           {intl.formatMessage({ id: "titleBar.menu.help.resourceManager" })}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        {showCommunityMenuItem ? (
-          <DropdownMenuItem
-            onSelect={() => handleExecuteDesktopCommand(DesktopCommandIds.OpenCommunity)}
-          >
-            {intl.formatMessage({ id: "sidebar.menu.community" })}
-          </DropdownMenuItem>
-        ) : null}
-        <DropdownMenuItem onSelect={helpMenuActions.openProductDocs}>
-          {intl.formatMessage({ id: "workspaceHeader.help.docs" })}
-        </DropdownMenuItem>
         <DropdownMenuItem onSelect={helpMenuActions.exportLogs}>
           {intl.formatMessage({ id: "titleBar.menu.help.exportLogs" })}
         </DropdownMenuItem>

@@ -780,7 +780,6 @@ export const DesktopCommandIds = {
   CheckForUpdates: "checkForUpdates",
   RelaunchApp: "relaunchApp",
   RestartAfterCrash: "restartAfterCrash",
-  OpenCommunity: "openCommunity",
   ExportLogs: "exportLogs",
   ToggleDevTools: "toggleDevTools",
   OpenResourceManager: "openResourceManager",
@@ -993,12 +992,6 @@ export interface IPlatformService {
   /** 订阅 main 进程打开内置反馈对话框事件（Desktop） */
 
   /** 订阅 main 进程打开我的工单面板事件（Desktop） */
-
-  /** 打开用户社群入口，由平台自行解析当前语言对应渠道 */
-  openCommunity(): Promise<void>;
-
-  /** 查询当前语言下是否存在可用的用户社群入口 */
-  canOpenCommunity(locale: Locale): Promise<boolean>;
 
   /** 在系统文件管理器中打开指定路径 */
   openInFileManager(path: string): Promise<{ success: boolean; error?: string }>;

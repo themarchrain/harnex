@@ -141,43 +141,6 @@ describe("PAT-KEY-E2E: 账号就绪时创建 Coding Plan Key", () => {
     await waitForWorkspaceApp(DEFAULT_WORKSPACE, 30000);
     expect(await readE2ECredentialValue("oauth:active_provider")).toBe("zai_cn");
     await assertCreation("e2e-linked-bigmodel-jwt");
-    const entitlement = await browser.execute(
-      async (triggerId, providerId) => {
-        const element = document.querySelector(`[data-testid="${triggerId}"]`)!;
-        let fiber = (element as any)[
-          Object.keys(element).find((key) => key.startsWith("__reactFiber"))!
-        ];
-        while (fiber) {
-          const value = fiber.memoizedProps?.value;
-          const services = value?.usageStatsService ? value : fiber.memoizedProps?.services;
-          if (services?.usageStatsService)
-            return services.usageStatsService.getEntitlementSnapshot({
-              preferredProviderId: providerId,
-              accountAccess: {
-                type: "zhipu-account",
-                family: "bigmodel",
-                planKind: "individual-coding-plan",
-              },
-              includeSubscription: true,
-              allowDisabledPreferredProvider: true,
-              requirePreferredProvider: true,
-              allowEnvApiKey: false,
-            });
-          fiber = fiber.return;
-        }
-        throw new Error("Missing entitlement RPC accessor");
-      },
-      TID_LOGIN_TRIGGER,
-      BUILTIN_MODEL_PROVIDER_IDS.bigmodelIndividualCodingPlan,
-    );
-    expect(entitlement.mcpQuota).not.toBeNull();
-    const mcp = (await readCodingPlanUpgradeMockRequests()).requests.find(
-      (request) => request.path === "/api/v1/mcp/usage",
-    );
-    expect(mcp?.headers.authorization).toBe("Bearer e2e-cn-zcode-jwt");
-    expect(mcp?.headers["x-bigmodel-authorization"]).toBe("Bearer e2e-linked-bigmodel-jwt");
-    expect(mcp?.headers["bigmodel-target-type"]).toBe("PERSONAL");
-    expect(mcp?.headers["x-coding-plan-api-key"]).toBeUndefined();
     const reset = await browser.execute(
       async (triggerId, providerId) => {
         const element = document.querySelector(`[data-testid="${triggerId}"]`)!;

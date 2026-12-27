@@ -4,7 +4,6 @@ type MappedMcpServerStatus = {
   authorization?: ZCodeMcpServerStatusSnapshot["authorization"];
   error?: string;
   failureKind?: ZCodeMcpServerStatusSnapshot["failureKind"];
-  serverRequestId?: string;
   status: McpServerStatus;
 };
 
@@ -22,14 +21,12 @@ function mapRuntimeStatusToUi(snapshot: ZCodeMcpServerStatusSnapshot): MappedMcp
         status: snapshot.status,
         error: snapshot.error,
         failureKind: snapshot.failureKind,
-        serverRequestId: snapshot.serverRequestId,
       };
     case "failed":
       return {
         status: "error",
         error: snapshot.error,
         failureKind: snapshot.failureKind ?? "connection_failed",
-        serverRequestId: snapshot.serverRequestId,
       };
     case "disabled":
       return { status: "unknown", error: snapshot.error };
@@ -69,7 +66,6 @@ export function mergeMcpServerStatusSnapshots(
       authorization: mapped.authorization,
       error: mapped.error,
       failureKind: mapped.failureKind,
-      serverRequestId: mapped.serverRequestId,
       toolCount: snapshot.toolCount,
       workspaceTrust: server.scope === "workspace" ? snapshot.workspaceTrust : undefined,
       changed: false,

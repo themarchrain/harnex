@@ -1,11 +1,5 @@
-import {
-  resolveLocaleFromLanguageTag,
-  toZhOrEnLocale,
-  type IPlatformService,
-  type RemoteTarget,
-} from "@zcode/shared";
+import type { IPlatformService, RemoteTarget } from "@zcode/shared";
 import { playTaskNotificationSound } from "@zcode/ui";
-import { resolveWebCommunityUrl } from "#src/communityUrl.js";
 import { saveBrowserFile } from "#src/platform/saveBrowserFile.js";
 
 export function createWebPlatform(): IPlatformService {
@@ -56,21 +50,6 @@ export function createWebPlatform(): IPlatformService {
           }),
     openExternal: (url) => {
       window.open(url, "_blank", "noopener,noreferrer");
-    },
-    openCommunity: async () => {
-      // openCommunity() 不带参数；ZCodeIntlProvider 会把当前界面语言同步到 <html lang>，
-      // 这里按界面语言解析，再收敛成中/英（社群链接只配了中英）。以前要求 lang 精确等于 "en-US"，
-      // Web+Server 的 index.html 是 lang="en"，英/日/俄/韩都会被当成中文。
-      const locale = toZhOrEnLocale(resolveLocaleFromLanguageTag(document.documentElement.lang));
-      const communityUrl = await resolveWebCommunityUrl(locale);
-      if (!communityUrl) {
-        return;
-      }
-      window.open(communityUrl, "_blank", "noopener,noreferrer");
-    },
-    canOpenCommunity: async (locale) => {
-      const communityUrl = await resolveWebCommunityUrl(locale);
-      return typeof communityUrl === "string" && communityUrl.length > 0;
     },
     openInFileManager: () =>
       Promise.resolve({ success: false, error: "Not supported in web mode" }),

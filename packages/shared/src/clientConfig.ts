@@ -16,7 +16,6 @@ export interface DraftModelMigrationRule {
 /** 只允许显式接入的公开字段进入服务快照，不透传账户或 Provider 配置。 */
 export interface ClientConfigSnapshot {
   pluginStoreOrder: PluginStoreOrder | null;
-  zsrcUrl: string | null;
   uiPluginRecommendations: { pluginId: string; surfaceId: string }[];
   draftModelMigration: DraftModelMigrationRule | null;
   // 新页面仍能连接到尚未返回此字段的旧 Host。
@@ -70,14 +69,6 @@ function parseDraftModelMigration(value: unknown): DraftModelMigrationRule | nul
   return notice ? { ...rule, notice } : rule;
 }
 
-const zsrcSchema = z.object({
-  url: z
-    .string()
-    .trim()
-    .url()
-    .refine((value) => /^https?:\/\//i.test(value)),
-});
-
 // 运营可把刷新调到分钟级；上限保持原有的一小时，缺省或非法值不能让客户端比原来更频繁或更慢。
 const REFRESH_INTERVAL_DEFAULT_SECONDS = 3600;
 const REFRESH_INTERVAL_MIN_SECONDS = 60;
@@ -111,7 +102,6 @@ const envelopeSchema = z.object({
       configs: z
         .object({
           pluginStoreOrder: z.unknown().optional(),
-          zsrc: z.unknown().optional(),
           uiPluginRecommendations: z.unknown().optional(),
           draftModelMigration: z.unknown().optional(),
           codingPlanBoosterPack: z.unknown().optional(),
@@ -138,7 +128,6 @@ export function parseClientConfigResponse(payload: unknown): ClientConfigRespons
       pluginStoreOrder: parsePluginStoreOrder(configs?.pluginStoreOrder),
       uiPluginRecommendations:
         uiPluginRecommendationsSchema.safeParse(configs?.uiPluginRecommendations).data ?? [],
-      zsrcUrl: zsrcSchema.safeParse(configs?.zsrc).data?.url ?? null,
       draftModelMigration: parseDraftModelMigration(configs?.draftModelMigration),
       codingPlanBoosterPack: {
         bigmodel: boosterPack?.bigmodel === true,

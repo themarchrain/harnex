@@ -7,14 +7,11 @@ import {
 } from "@zcode/shared/test-ids";
 import {
   ActivityIcon,
-  BookOpenIcon,
   CircleHelpIcon,
   CopyIcon,
   DownloadIcon,
   InfoIcon,
-  UsersIcon,
   RefreshCwIcon,
-  ShieldAlertIcon,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
@@ -22,14 +19,12 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.js";
 import { cn } from "@/components/lib/utils.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { useDesktopUpdateMenu } from "@/hooks/useDesktopUpdateMenu.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
-import { useVulnerabilityReportUrl } from "@/hooks/useVulnerabilityReportUrl.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { createHelpMenuActionHandlers } from "@/lib/helpMenuActions.js";
 import { toast } from "@/components/ui/toast.js";
@@ -49,17 +44,12 @@ export function WorkspaceHelpMenuButton({
   const platform = usePlatform();
   const [open, setOpen] = useState(false);
   const [preinstalledToolsOpen, setPreinstalledToolsOpen] = useState(false);
-  const { url: vulnerabilityReportUrl, loading: vulnerabilityReportLoading } =
-    useVulnerabilityReportUrl(open);
   const updateMenu = useDesktopUpdateMenu(isDesktop);
   const helpMenuLabel = intl.formatMessage({ id: "workspaceHeader.help.menu" });
   const helpMenuActions = createHelpMenuActionHandlers({
     platform,
     intl,
   });
-  const handleOpenCommunity = () => {
-    void platform.openCommunity();
-  };
   const handleOpenResourceManager = () => {
     void platform.executeDesktopCommand(DesktopCommandIds.OpenResourceManager);
   };
@@ -107,33 +97,10 @@ export function WorkspaceHelpMenuButton({
           align="end"
           className="min-w-0 w-max [&_[data-slot=dropdown-menu-item]]:pr-6"
         >
-          <DropdownMenuItem onSelect={helpMenuActions.openProductDocs}>
-            <BookOpenIcon className="size-4" />
-            {intl.formatMessage({ id: "workspaceHeader.help.docs" })}
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={handleOpenCommunity}>
-            <UsersIcon className="size-4" />
-            {intl.formatMessage({ id: "workspaceHeader.help.community" })}
-          </DropdownMenuItem>
-          {vulnerabilityReportLoading || vulnerabilityReportUrl ? (
-            <DropdownMenuItem
-              disabled={vulnerabilityReportLoading}
-              aria-busy={vulnerabilityReportLoading}
-              onSelect={
-                vulnerabilityReportUrl
-                  ? () => platform.openExternal(vulnerabilityReportUrl)
-                  : undefined
-              }
-            >
-              <ShieldAlertIcon className="size-4" />
-              {intl.formatMessage({ id: "workspaceHeader.help.reportVulnerability" })}
-            </DropdownMenuItem>
-          ) : null}
           {/* Windows/Linux 没有原生菜单栏，自绘标题栏箭头菜单也已下线，
             资源管理器只能从这里进；Web 端没有该窗口，不渲染。 */}
           {isDesktop ? (
             <>
-              <DropdownMenuSeparator />
               {/* 独立导出入口曾被移除；复用原菜单动作，保持打包、系统定位与提示一致。 */}
               <DropdownMenuItem onSelect={helpMenuActions.exportLogs}>
                 <DownloadIcon className="size-4" />
