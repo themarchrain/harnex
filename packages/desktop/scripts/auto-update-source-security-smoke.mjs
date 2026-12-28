@@ -75,9 +75,9 @@ async function listen(label) {
   const argv = ['app'];
   const env = {};
   const deepLinkScheme = resolveDeepLinkScheme();
-  if (scenario.input === 'argv') argv.push('--zcode-update-feed-url=' + override.url);
-  if (scenario.input === 'env') env.ZCODE_UPDATE_FEED_URL = override.url;
-  if (scenario.input === 'deep-link') argv.push('--', deepLinkScheme + '://x', '--zcode-update-feed-url=' + override.url);
+  if (scenario.input === 'argv') argv.push('--harnex-update-feed-url=' + override.url);
+  if (scenario.input === 'env') env.HARNEX_UPDATE_FEED_URL = override.url;
+  if (scenario.input === 'deep-link') argv.push('--', deepLinkScheme + '://x', '--harnex-update-feed-url=' + override.url);
   const updateFeedSource = scenario.input === 'direct' ? { url: override.url } : resolveUpdateFeedSourceFromStartupConfig({ argv, env });
   const configPath = resolve(root, 'app-update.yml');
   await writeFile(configPath, 'provider: generic\\nurl: ' + trusted.url + '\\nupdaterCacheDirName: security-smoke\\n');

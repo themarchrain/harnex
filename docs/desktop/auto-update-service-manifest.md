@@ -171,7 +171,7 @@ skippedElectronUpdateVersions?: Partial<Record<"stable" | "preview", string>>;
 ## 兼容与迁移
 
 - 旧安装包若仍按包内 `app-update.yml` 从 CDN stable feed 检查更新，不再由当前 CI 全量阶段自动刷新对应 feed。需要兼容旧包时，应由服务端 manifest 迁移策略、单独的应急发布动作或旧 feed 运维流程承接，避免把新 release 状态再次绑定到 CI 的静态 feed 覆盖。
-- 新安装包默认使用服务端 manifest provider。打包态更新入口只允许既有官方生产或测试 HTTPS 域名，其他通用后端覆盖不会授权更新源，回到官方生产入口。打包后的应用忽略 `ZCODE_UPDATE_FEED_URL`、`--zcode-update-feed-url` 以及内部传入的自定义 manifest URL；深链或启动参数不得改变更新源。未打包的开发态可指定完整 manifest 接口 URL，仍由客户端覆盖 `platform` / `device_mid` / `channel` 查询参数和对应 header。`--` 后的参数不再作为更新器开关解析。
+- 新安装包默认使用服务端 manifest provider。打包态更新入口只允许既有官方生产或测试 HTTPS 域名，其他通用后端覆盖不会授权更新源，回到官方生产入口。打包后的应用忽略 `HARNEX_UPDATE_FEED_URL`、`--harnex-update-feed-url` 以及内部传入的自定义 manifest URL；深链或启动参数不得改变更新源。未打包的开发态可指定完整 manifest 接口 URL，仍由客户端覆盖 `platform` / `device_mid` / `channel` 查询参数和对应 header。`--` 后的参数不再作为更新器开关解析。
 - Windows 签名构建仍读取应用的有效 Authenticode 签名，并写入 `app-update.yml` 的 `publisherName`。该字段记录构建签名身份，不作为未来更新的 DN 白名单；签名或配置读取失败时构建失败。
 - 打包版 Windows NSIS 更新的下载阶段只校验官方清单的文件哈希；下载完成表示文件完整，并不表示已验签。`electron-updater` 的下载阶段不再验数字签名。所有安装入口统一在退出 Host/Agent 前对实际将交给 NSIS 的 EXE 验签，以 `WinVerifyTrust` 为主路径；只接受有效签名及该签名的非空主签名者，不比较旧 DN。
 - 原生组件无法完成查询，或 Windows 明确表示暂时无法查询证书吊销信息时，同一次安装请求内可对同一文件用 Windows PowerShell 的 `Get-AuthenticodeSignature` 尝试一次。两条路径都必须获得 Windows 的有效签名结果和非空签名者；不关闭证书信任检查。原生返回明确无效或未识别的信任状态时不切换到后备，不能用其他工具覆盖 Windows 的拒绝。
@@ -231,16 +231,16 @@ critical 扩展还必须无 PKIjs `parsingError` 标记；DER 可解码但不符
 curl "http://intranet.example.invalid:3011/api/v1/releases/electron/manifest?platform=darwin-aarch64&channel=stable&device_mid=00000000-0000-4000-8000-000000000000"
 ```
 
-然后在仓库根目录启动桌面端。`ZCODE_UPDATE_FEED_URL` 必须传完整 manifest 接口 URL，客户端会在请求时覆盖 `platform`、`channel`、`device_mid` query 和对应 header；`ZCODE_AUTO_UPDATE_DEV=1` 用于在 dev Electron 内打开更新链路，`ZCODE_AUTO_UPDATE_DEV_VERSION` 用于把本地应用版本压低到服务端版本以下，方便触发“发现更新”：
+然后在仓库根目录启动桌面端。`HARNEX_UPDATE_FEED_URL` 必须传完整 manifest 接口 URL，客户端会在请求时覆盖 `platform`、`channel`、`device_mid` query 和对应 header；`ZCODE_AUTO_UPDATE_DEV=1` 用于在 dev Electron 内打开更新链路，`ZCODE_AUTO_UPDATE_DEV_VERSION` 用于把本地应用版本压低到服务端版本以下，方便触发“发现更新”：
 
 ```bash
-ZCODE_UPDATE_FEED_URL="http://intranet.example.invalid:3011/api/v1/releases/electron/manifest" \
+HARNEX_UPDATE_FEED_URL="http://intranet.example.invalid:3011/api/v1/releases/electron/manifest" \
 ZCODE_AUTO_UPDATE_DEV=1 \
 ZCODE_AUTO_UPDATE_DEV_VERSION=3.3.3 \
 pnpm dev:desktop:prod
 ```
 
-如果要测试 preview 通道，在设置页打开“抢先体验/preview 更新”后重新检查更新即可；不要把 channel 固定写进 `ZCODE_UPDATE_FEED_URL`，否则容易和 renderer 设置态不一致。
+如果要测试 preview 通道，在设置页打开“抢先体验/preview 更新”后重新检查更新即可；不要把 channel 固定写进 `HARNEX_UPDATE_FEED_URL`，否则容易和 renderer 设置态不一致。
 
 ## 验证要求
 
