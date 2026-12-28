@@ -24,7 +24,7 @@ interface DirectoryMcpDescriptor {
   source: McpSyncSource;
   directorySource: SettingsDirectorySource;
   userConfigDirSegments: string[];
-  workspaceConfigDirSegments: string[];
+  workspaceConfigDirSegments?: string[];
   fileName: string;
   configKeyName: McpConfigKeyName;
 }
@@ -41,7 +41,6 @@ const ZCODE_MCP_DESCRIPTOR: DirectoryMcpDescriptor = {
   source: "zcode",
   directorySource: "zcode",
   userConfigDirSegments: [".harnex", "cli"],
-  workspaceConfigDirSegments: [".zcode"],
   fileName: "config.json",
   configKeyName: "mcp.servers",
 };
@@ -121,6 +120,9 @@ function buildDirectoryConfigPath(
   }
   const segments =
     scope === "user" ? descriptor.userConfigDirSegments : descriptor.workspaceConfigDirSegments;
+  if (!segments) {
+    throw new Error(`Workspace MCP config is not available for ${descriptor.directorySource}`);
+  }
   return join(baseDir, ...segments, descriptor.fileName);
 }
 
@@ -232,7 +234,7 @@ async function readDirectoryServersFromPreferredSources(
 ): Promise<NativeMcpServerRecord[]> {
   const descriptors =
     scope === "workspace"
-      ? [AGENTS_MCP_DESCRIPTOR, ZCODE_MCP_DESCRIPTOR]
+      ? [AGENTS_MCP_DESCRIPTOR]
       : [ZCODE_MCP_DESCRIPTOR, AGENTS_MCP_DESCRIPTOR];
   for (const descriptor of descriptors) {
     const servers = await readDirectoryServersFromFile(descriptor, scope, workspacePath);

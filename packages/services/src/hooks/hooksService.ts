@@ -337,7 +337,6 @@ async function saveHooksImpl(params: {
   hooks: Hook[];
 }): Promise<void> {
   const currentProjectConfigPath = resolve(params.workspacePath, ".agents", "settings.json");
-  const legacyProjectConfigPath = resolve(params.workspacePath, ".zcode", "config.json");
   const userHooks = params.hooks.filter(
     (hook) =>
       hook.editable !== false &&
@@ -352,20 +351,9 @@ async function saveHooksImpl(params: {
       (!hook.configuredState ||
         resolve(hook.configuredState.sourcePath) === currentProjectConfigPath),
   );
-  const legacyProjectHooks = editableProjectHooks.filter(
-    (hook) =>
-      hook.location?.source === "zcode" &&
-      hook.configuredState !== undefined &&
-      resolve(hook.configuredState.sourcePath) === legacyProjectConfigPath,
-  );
   await writeHooksConfig(getConfigPath("zcode"), userHooks);
-  if (params.scope !== "user") {
-    if (legacyProjectHooks.length > 0) {
-      await writeHooksConfig(legacyProjectConfigPath, legacyProjectHooks);
-    }
-    if (projectHooks.length > 0 || legacyProjectHooks.length === 0) {
-      await writeHooksConfig(currentProjectConfigPath, projectHooks);
-    }
+  if (params.scope !== "user" && (projectHooks.length > 0 || existsSync(currentProjectConfigPath))) {
+    await writeHooksConfig(currentProjectConfigPath, projectHooks);
   }
 }
 

@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import {
   createWorkspaceHookBundleSnapshot,
@@ -109,10 +108,7 @@ async function rebuildSnapshot(
 }
 
 function resolveEditableConfigPath(workingDirectory: string): string {
-  const canonical = resolve(workingDirectory, ".agents", "settings.json");
-  if (existsSync(canonical)) return canonical;
-  const legacy = resolve(workingDirectory, ".zcode", "config.json");
-  return existsSync(legacy) ? legacy : canonical;
+  return resolve(workingDirectory, ".agents", "settings.json");
 }
 
 async function withWorkspaceMutationLock<T>(key: string, operation: () => Promise<T>): Promise<T> {

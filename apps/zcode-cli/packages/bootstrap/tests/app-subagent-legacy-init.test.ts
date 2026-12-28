@@ -72,17 +72,8 @@ describe("App 初始化旧 Subagent 身份", () => {
           }),
         ]),
       );
-      expect(resolveRuntimeConfig.mock.calls[0]?.[0].subagentProfiles).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            name: "legacy",
-            modelSelection: {
-              providerId: "builtin:zai-coding-plan",
-              modelId: "glm-4.6",
-              options: { reasoningLevel: "high" },
-            },
-          }),
-        ]),
+      expect(resolveRuntimeConfig.mock.calls[0]?.[0].subagentProfiles).not.toEqual(
+        expect.arrayContaining([expect.objectContaining({ name: "legacy" })]),
       );
       expect(await readFile(join(userRoot, "user.md"), "utf8")).toBe(
         markdown

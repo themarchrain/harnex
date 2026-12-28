@@ -18,11 +18,7 @@ export const WORKSPACE_HOOK_EVENT_NAMES = [
 ] as const;
 
 export type WorkspaceHookEventName = (typeof WORKSPACE_HOOK_EVENT_NAMES)[number];
-export type WorkspaceHookConfigFileKind =
-  | "zcode.json"
-  | ".zcode/config.json"
-  | ".agents/settings.json"
-  | "explicit";
+export type WorkspaceHookConfigFileKind = "zcode.json" | ".agents/settings.json" | "explicit";
 
 const positiveNumberSchema = z.number().finite().positive();
 
@@ -187,7 +183,6 @@ export function resolveWorkspaceHookConfiguredGates(input: {
 function buildWorkspaceHookCandidatePaths(directories: readonly string[]): string[] {
   return directories.flatMap((directory) => [
     join(directory, "zcode.json"),
-    join(directory, ".zcode", "config.json"),
     join(directory, ".agents", "settings.json"),
   ]);
 }
@@ -250,10 +245,7 @@ export function createWorkspaceHookSourceInput(input: {
     configDirectoryName === ".agents" && configFileName === "settings.json";
   return {
     canonicalPath,
-    baseDir:
-      configDirectoryName === ".zcode" || configDirectoryName === ".agents"
-        ? dirname(configDirectory)
-        : configDirectory,
+    baseDir: configDirectoryName === ".agents" ? dirname(configDirectory) : configDirectory,
     discoveryOrder: input.discoveryOrder,
     configFileKind: explicitProjectConfig
       ? "explicit"
@@ -261,12 +253,11 @@ export function createWorkspaceHookSourceInput(input: {
         ? ".agents/settings.json"
         : configFileName === "zcode.json"
           ? "zcode.json"
-          : ".zcode/config.json",
+          : "explicit",
     explicitProjectConfig,
     editable:
       !explicitProjectConfig &&
-      (canonicalPath === resolve(input.workingDirectory, ".agents", "settings.json") ||
-        canonicalPath === resolve(input.workingDirectory, ".zcode", "config.json")),
+      canonicalPath === resolve(input.workingDirectory, ".agents", "settings.json"),
     hooks: input.hooks,
   };
 }

@@ -48,11 +48,6 @@ export async function createAppMcpConfigurationSource(input: {
         ".agents",
         "mcp.json",
       ),
-      [join(workingDirectory, ".zcode", "config.json")]: join(
-        workingDirectory,
-        ".agents",
-        "mcp.json",
-      ),
     },
     pluginStorageRoot: options.pluginStorageRoot ?? getPluginStorageRoot(input.cliStorageRoot),
     pluginRoots: input.pluginOutcome.plugins,

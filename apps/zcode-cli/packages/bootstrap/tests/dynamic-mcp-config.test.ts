@@ -16,10 +16,11 @@ it("workspace snapshots reload disk configuration while explicit maps and childr
   const root = await mkdtemp(join(tmpdir(), "mcp-app-source-"));
   const workspace = join(root, "workspace");
   const user = join(root, "user.json");
-  await mkdir(join(workspace, ".zcode"), { recursive: true });
+  await mkdir(join(workspace, ".agents"), { recursive: true });
+  await writeFile(join(workspace, ".agents", "settings.json"), "{}");
   await writeFile(
-    join(workspace, ".zcode", "config.json"),
-    JSON.stringify({ mcp: { servers: { shared: { command: "project" } } } }),
+    join(workspace, ".agents", "mcp.json"),
+    JSON.stringify({ mcpServers: { shared: { command: "project" } } }),
   );
   await writeFile(
     user,
@@ -85,6 +86,34 @@ it("workspace snapshots reload disk configuration while explicit maps and childr
   }
 });
 
+it("ignores MCP servers from the workspace legacy directory", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mcp-app-legacy-"));
+  const workspace = join(root, "workspace");
+  const user = join(root, "user.json");
+  await mkdir(join(workspace, ".zcode"), { recursive: true });
+  await writeFile(
+    join(workspace, ".zcode", "config.json"),
+    JSON.stringify({ mcp: { servers: { old: { command: "legacy" } } } }),
+  );
+  await writeFile(user, "{}");
+  const source = await createAppMcpConfigurationSource({
+    options: {},
+    configResult: { sources: { user: { path: user } } } as ConfigResult,
+    runtimeFeatures: {} as AgentRuntimeConfig["runtimeFeatures"],
+    pluginOutcome: { plugins: [] } as unknown as PluginLoadOutcome,
+    builtInMcpServers: {},
+    cliStorageRoot: root,
+    workingDirectory: workspace,
+    logger: { warn: vi.fn(), debug: vi.fn() } as unknown as Logger,
+  });
+  try {
+    expect(source?.getSnapshot().servers.old).toBeUndefined();
+  } finally {
+    source?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it("produces the same first snapshot as the startup configuration path", async () => {
   const root = await mkdtemp(join(tmpdir(), "mcp-app-parity-"));
   const workspace = join(root, "workspace");
@@ -93,7 +122,8 @@ it("produces the same first snapshot as the startup configuration path", async (
   const inline = join(root, "inline-plugin");
   const installed = join(root, "installed-plugin");
   try {
-    await mkdir(join(workspace, ".zcode"), { recursive: true });
+    await mkdir(join(workspace, ".agents"), { recursive: true });
+    await writeFile(join(workspace, ".agents", "settings.json"), "{}");
     await mkdir(pluginStorageRoot, { recursive: true });
     for (const [pluginRoot, name] of [
       [inline, "inline-example"],
@@ -123,7 +153,7 @@ it("produces the same first snapshot as the startup configuration path", async (
       }),
     );
     await writeFile(
-      join(workspace, ".zcode", "config.json"),
+      join(workspace, "zcode.json"),
       JSON.stringify({
         mcp: {
           servers: {

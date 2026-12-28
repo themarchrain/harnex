@@ -145,6 +145,48 @@ describe("project config paths under .agents", () => {
     await expect(stat(join(workspace, ".zcode"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("ignores workspace configuration outside .agents", async () => {
+    const legacyDirectory = join(workspace, ".zcode");
+    await mkdir(join(legacyDirectory, "commands"), { recursive: true });
+    await writeFile(
+      join(legacyDirectory, "config.json"),
+      JSON.stringify({
+        hooks: {
+          enabled: true,
+          events: {
+            SessionStart: [
+              { hooks: [{ type: "command", command: "echo old-hook", enabled: true }] },
+            ],
+          },
+        },
+        mcp: { servers: { old: { type: "stdio", command: "node" } } },
+      }),
+    );
+    await writeFile(
+      join(legacyDirectory, "commands", "review.md"),
+      "---\\nname: review\\ndescription: Review\\n---\\nReview the workspace",
+    );
+
+    const hooks = await createHooksService({ logger: noopLogger as never }).loadHooks({
+      workspacePath: workspace,
+    });
+    const mcp = await createMcpSyncService().loadMcpFromUserDirectory({ workspacePath: workspace });
+    const commands = await createCommandsService().list({ workspacePath: workspace });
+
+    expect(hooks.hooks.some((hook) => hook.command === "echo old-hook")).toBe(false);
+    expect(mcp.servers.some((server) => server.name === "old")).toBe(false);
+    expect(commands.userCommands.some((command) => command.name === "/review")).toBe(false);
+  });
+
+  it("does not create project settings when saving an empty hook list", async () => {
+    const settingsPath = join(workspace, ".agents", "settings.json");
+    await createHooksService({ logger: noopLogger as never }).saveHooks({
+      workspacePath: workspace,
+      hooks: [],
+    });
+    await expect(stat(settingsPath)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("imports workspace MCP servers into .agents/mcp.json using mcpServers", async () => {
     const mcpConfig = { type: "stdio" as const, command: "node", args: ["server.js"] };
     await writeFile(

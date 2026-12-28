@@ -1557,14 +1557,12 @@ function resolvePluginConfigPath(
     ...(options.projectConfigPath ? [options.projectConfigPath] : []),
     ...configResult.sources.project.paths,
   ];
-  for (const candidate of [workspaceConfigPath, join(workingDirectory, ".zcode", "config.json")]) {
-    const existingWorkspaceConfig = projectConfigPaths.find(
-      (path) =>
-        normalizePluginConfigPathForComparison(path) ===
-        normalizePluginConfigPathForComparison(candidate),
-    );
-    if (existingWorkspaceConfig) return existingWorkspaceConfig;
-  }
+  const existingWorkspaceConfig = projectConfigPaths.find(
+    (path) =>
+      normalizePluginConfigPathForComparison(path) ===
+      normalizePluginConfigPathForComparison(workspaceConfigPath),
+  );
+  if (existingWorkspaceConfig) return existingWorkspaceConfig;
   return workspaceConfigPath;
 }
 
@@ -1576,10 +1574,7 @@ export function isWorkspacePluginConfigPath(
   const segments = normalizedPath.split("/");
   const fileName = segments.at(-1)?.toLowerCase();
   const directory = segments.at(-2)?.toLowerCase();
-  return (
-    (fileName === "settings.json" && directory === ".agents") ||
-    (fileName === "config.json" && directory === ".zcode")
-  );
+  return fileName === "settings.json" && directory === ".agents";
 }
 
 export function resolveMarketplaceRefreshTargetIds(input: {

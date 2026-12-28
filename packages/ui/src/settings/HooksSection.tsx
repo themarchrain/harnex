@@ -257,7 +257,7 @@ export function HooksSection({
   const hooksService = useMemo<IHooksService>(() => {
     if (activeScope !== "user") return targetHooksService;
     // Bug 原因：User scope 需要一个路径作 RPC 锚点（本机项目或设备 home），但该路径不是 project。
-    // 强制 user-only 合同，避免把锚点误当 workspace 并覆盖其 .zcode/config.json。
+    // 强制 user-only 合同，避免把锚点误当 workspace 并覆盖项目设置文件。
     return {
       loadHooks: (params) => targetHooksService.loadHooks({ ...params, scope: "user" }),
       saveHooks: (params) => targetHooksService.saveHooks({ ...params, scope: "user" }),

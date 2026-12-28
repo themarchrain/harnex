@@ -350,7 +350,6 @@ async function resolveNamedWorkflowPath(
   const fileName = workflowFileName(name);
   const candidates = [
     join(deps.workingDirectory, ".agents", "workflows", fileName),
-    join(deps.workingDirectory, ".zcode", "workflows", fileName),
     join(homedir(), ".harnex", "workflows", fileName),
   ];
   const builtIn = BUILTIN_WORKFLOW_ALLOWLIST.get(name);

@@ -291,12 +291,7 @@ export const workspaceHookBundleSnapshotSchema = z
           canonicalPath: nonEmptyStringSchema,
           baseDir: nonEmptyStringSchema,
           discoveryOrder: nonnegativeIntegerSchema,
-          configFileKind: z.enum([
-            "zcode.json",
-            ".zcode/config.json",
-            ".agents/settings.json",
-            "explicit",
-          ]),
+          configFileKind: z.enum(["zcode.json", ".agents/settings.json", "explicit"]),
           explicitProjectConfig: z.boolean(),
           editable: z.boolean(),
           hooksRoot: z

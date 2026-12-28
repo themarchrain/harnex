@@ -110,10 +110,7 @@ function commandRootsForBase(
   nextPriority: () => number,
 ): CustomCommandRoot[] {
   if (scope === "project") {
-    return [
-      root(join(baseDirectory, AGENTS_DIR, COMMANDS_DIR), scope, "agents", nextPriority()),
-      root(join(baseDirectory, ".zcode", COMMANDS_DIR), scope, "zcode", nextPriority()),
-    ];
+    return [root(join(baseDirectory, AGENTS_DIR, COMMANDS_DIR), scope, "agents", nextPriority())];
   }
   return [
     root(join(baseDirectory, ZCODE_USER_DIR, COMMANDS_DIR), scope, "zcode", nextPriority()),

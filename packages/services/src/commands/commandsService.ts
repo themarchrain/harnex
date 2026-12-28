@@ -74,10 +74,6 @@ const AGENTS_COMMAND_DESCRIPTOR: CommandAgentSourceDescriptor = {
 
 const PROJECT_COMMAND_DIRECTORY_SOURCE_DESCRIPTORS: readonly CommandAgentSourceDescriptor[] = [
   AGENTS_COMMAND_DESCRIPTOR,
-  {
-    ...ZCODE_COMMAND_DESCRIPTOR,
-    workspaceDirectorySegments: [".zcode", "commands"],
-  },
 ];
 
 const USER_COMMAND_DIRECTORY_SOURCE_DESCRIPTORS: readonly CommandAgentSourceDescriptor[] = [
