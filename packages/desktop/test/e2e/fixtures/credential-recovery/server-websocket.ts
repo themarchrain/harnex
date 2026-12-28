@@ -14,7 +14,7 @@ const home = childMode
   ? process.env.HARNEX_DATA_BASE_DIR!
   : await mkdtemp(join(tmpdir(), "credential-rpc-"));
 process.env.HARNEX_DATA_BASE_DIR = home;
-process.env.ZCODE_DESKTOP_HOME_DIR = home;
+process.env.HARNEX_DESKTOP_HOME_DIR = home;
 const { createHttpServer } = await import("@zcode/server");
 const { createStdioServer } = await import("@zcode/server/stdio");
 const { createCoreHttpServer } =

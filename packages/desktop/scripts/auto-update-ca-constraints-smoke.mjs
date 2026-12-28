@@ -349,10 +349,10 @@ const env = {
   ...process.env,
   HOME: home,
   HARNEX_DATA_BASE_DIR: home,
-  ZCODE_DESKTOP_HOME_DIR: home,
-  ZCODE_DESKTOP_USER_DATA_DIR: resolve(artifact, "user-data"),
-  ZCODE_DESKTOP_SESSION_DATA_DIR: resolve(artifact, "session"),
-  ZCODE_DESKTOP_APPLICATION_NAME: "ZCode CA Constraints Acceptance",
+  HARNEX_DESKTOP_HOME_DIR: home,
+  HARNEX_DESKTOP_USER_DATA_DIR: resolve(artifact, "user-data"),
+  HARNEX_DESKTOP_SESSION_DATA_DIR: resolve(artifact, "session"),
+  HARNEX_DESKTOP_APPLICATION_NAME: "ZCode CA Constraints Acceptance",
 };
 delete env.ELECTRON_RUN_AS_NODE;
 let application;

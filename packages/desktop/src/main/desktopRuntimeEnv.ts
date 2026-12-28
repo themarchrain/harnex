@@ -61,7 +61,7 @@ function isTruthyRuntimeEnvOverride(name: string): boolean {
 // 触发 Electron 单实例锁后只激活已有窗口，Chromedriver 无法接管测试进程。
 // 这里允许测试显式隔离运行时身份，正常桌面/远控路径保持原来的默认值。
 export const runtimeApplicationName =
-  readRuntimeEnvOverride("ZCODE_DESKTOP_APPLICATION_NAME") ??
+  readRuntimeEnvOverride("HARNEX_DESKTOP_APPLICATION_NAME") ??
   (isLocalDevelopmentRuntime
     ? "Harnex Dev"
     : isPreviewPackagedRuntime
@@ -69,18 +69,18 @@ export const runtimeApplicationName =
       : "Harnex");
 // Electron 的 app.getPath("home") 不一定跟随测试进程里的 HOME 覆盖。
 // e2e 默认工作区依赖 home 路径，因此提供显式覆盖，避免测试写到开发者真实 ~/ZCodeProject。
-export const runtimeHomePath = readRuntimeEnvOverride("ZCODE_DESKTOP_HOME_DIR");
+export const runtimeHomePath = readRuntimeEnvOverride("HARNEX_DESKTOP_HOME_DIR");
 // Chromedriver 管理 Electron 时会注入临时 userData；e2e 默认路径模式下导入期不能提前读取 appData。
 export const shouldUseElectronDefaultUserDataPath = isTruthyRuntimeEnvOverride(
-  "ZCODE_DESKTOP_USE_ELECTRON_DEFAULT_USER_DATA",
+  "HARNEX_DESKTOP_USE_ELECTRON_DEFAULT_USER_DATA",
 );
 export const runtimeUserDataPath =
-  readRuntimeEnvOverride("ZCODE_DESKTOP_USER_DATA_DIR") ??
+  readRuntimeEnvOverride("HARNEX_DESKTOP_USER_DATA_DIR") ??
   (shouldUseElectronDefaultUserDataPath
     ? undefined
     : join(getElectronAppPath("appData"), runtimeApplicationName));
 export const runtimeSessionDataPath =
-  readRuntimeEnvOverride("ZCODE_DESKTOP_SESSION_DATA_DIR") ??
+  readRuntimeEnvOverride("HARNEX_DESKTOP_SESSION_DATA_DIR") ??
   (runtimeUserDataPath ? join(runtimeUserDataPath, "session") : undefined);
 // Chromedriver 会注入临时 --user-data-dir，并在该目录等待 DevToolsActivePort。
 // e2e 如果再用 app.setPath 覆盖 userData/sessionData，端口文件会被写到另一个目录，
@@ -297,7 +297,7 @@ function resolveHostProcessNodeEnv(): ZCodeRuntimeEnv {
 }
 
 function resolveRemoteAssetCacheDir(localEnv: LocalRuntimeEnv = {}): string {
-  const overrideCacheDir = resolveEnvValue("ZCODE_REMOTE_ASSET_CACHE_DIR", localEnv);
+  const overrideCacheDir = resolveEnvValue("HARNEX_REMOTE_ASSET_CACHE_DIR", localEnv);
   if (overrideCacheDir) {
     // 开发态需要复用正式版 remote cache 验证下载判断，但不能整体切换 Electron userData。
     // 因此只允许覆盖 remote assets cache 目录，避免污染登录态、窗口状态等其它开发数据。
@@ -537,7 +537,7 @@ export function buildHostProcessEnv(hostProcessLocalEnv: Record<string, string>)
             )
           ? rawInheritedEnv.ZCODE_CUA_BUNDLED_HELPER_APP_PATH?.trim() ||
             join(
-              rawInheritedEnv.ZCODE_HOME?.trim() || join(homedir(), ".harnex"),
+              rawInheritedEnv.HARNEX_HOME?.trim() || join(homedir(), ".harnex"),
               "computer-use",
               "dev",
               DEV_HELPER_APP_NAME,
@@ -582,7 +582,7 @@ export function buildHostProcessEnv(hostProcessLocalEnv: Record<string, string>)
     // 构建身份必须来自 Desktop 编译期元数据，不能让 Agent 在运行时读取工作树或根据安装路径猜测。
     [ZCODE_BUILD_COMMIT_ID_ENV]: ZCODE_COMMIT,
     ...getDataBaseDirEnv(),
-    ZCODE_DESKTOP_HOME_DIR: resolveDesktopBootstrapHomeDir(),
+    HARNEX_DESKTOP_HOME_DIR: resolveDesktopBootstrapHomeDir(),
     ...(windowsAppInstallDir ? { [ZCODE_WINDOWS_APP_INSTALL_DIR_ENV]: windowsAppInstallDir } : {}),
     ...(bundledCuaHelperAppPath
       ? { [ZCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV]: bundledCuaHelperAppPath }

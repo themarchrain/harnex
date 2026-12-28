@@ -52,7 +52,7 @@ describe("预装工具清除数据边界（待审核）", () => {
     const recordPath = await preinstalledFixtureRecordPath(join(roots, (await readdir(roots))[0]!));
     const record = JSON.parse(await readFile(recordPath, "utf8"));
     const environment = await browser.electron.execute(() => ({
-      home: process.env.ZCODE_DESKTOP_HOME_DIR,
+      home: process.env.HARNEX_DESKTOP_HOME_DIR,
       base: process.env.HARNEX_DATA_BASE_DIR,
     }));
     expect(resolve(environment.home!)).toBe(resolve(resolveE2EHomeDir()));

@@ -914,7 +914,7 @@ describe("虚拟项目", () => {
           HOME: serverHome,
           USERPROFILE: serverHome,
           HARNEX_DATA_BASE_DIR: serverHome,
-          ZCODE_DESKTOP_HOME_DIR: serverHome,
+          HARNEX_DESKTOP_HOME_DIR: serverHome,
         },
         stdio: ["pipe", "pipe", "pipe"],
       },

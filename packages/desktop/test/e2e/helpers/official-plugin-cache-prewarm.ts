@@ -40,7 +40,7 @@ export async function prepareOfficialPluginCacheTemplate(input: {
       HOME: input.templateHome,
       USERPROFILE: input.templateHome,
       HARNEX_DATA_BASE_DIR: input.templateHome,
-      ZCODE_DESKTOP_HOME_DIR: input.templateHome,
+      HARNEX_DESKTOP_HOME_DIR: input.templateHome,
     },
     timeout: SEED_TIMEOUT_MS,
     windowsHide: true,

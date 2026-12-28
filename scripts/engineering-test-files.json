@@ -26,6 +26,7 @@
   "packages/desktop/test/desktopAppWorkspaceReadiness.test.ts",
   "packages/desktop/test/desktopBootstrapHome.test.ts",
   "packages/desktop/test/desktopDataBaseDirEnv.test.ts",
+  "packages/desktop/test/desktopRuntimeEnvHarnexEnv.test.ts",
   "packages/desktop/test/desktopDeepLinkProtocol.test.ts",
   "packages/desktop/test/desktopFinderOpenFolderWorkflow.test.ts",
   "packages/desktop/test/desktopE2EContainerScript.test.ts",

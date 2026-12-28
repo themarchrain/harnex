@@ -28,7 +28,7 @@ describe("resolveDesktopBootstrapHomeDir", () => {
     expect(
       resolveDesktopBootstrapHomeDir({
         HARNEX_DATA_BASE_DIR: " /isolated/data ",
-        ZCODE_DESKTOP_HOME_DIR: "/desktop/home",
+        HARNEX_DESKTOP_HOME_DIR: "/desktop/home",
         HOME: "/real/home",
         USERPROFILE: "/profile",
       }),
@@ -38,7 +38,7 @@ describe("resolveDesktopBootstrapHomeDir", () => {
   it("falls back through desktop home, isolated data dir, HOME, USERPROFILE, then homedir", () => {
     expect(
       resolveDesktopBootstrapHomeDir({
-        ZCODE_DESKTOP_HOME_DIR: " /desktop/home ",
+        HARNEX_DESKTOP_HOME_DIR: " /desktop/home ",
         HOME: "/real/home",
         USERPROFILE: "/profile",
       }),
@@ -58,7 +58,7 @@ describe("resolveDesktopBootstrapHomeDir", () => {
     expect(
       resolveDesktopBootstrapHomeDir({
         HARNEX_DATA_BASE_DIR: "  ",
-        ZCODE_DESKTOP_HOME_DIR: "",
+        HARNEX_DESKTOP_HOME_DIR: "",
         HOME: "\t",
         USERPROFILE: " ",
       }),
@@ -68,7 +68,7 @@ describe("resolveDesktopBootstrapHomeDir", () => {
   it("resolves all early settings files under the isolated home without touching real home", () => {
     const isolatedHome = "/tmp/harnex-bootstrap-isolated-home";
     vi.stubEnv("HARNEX_DATA_BASE_DIR", isolatedHome);
-    vi.stubEnv("ZCODE_DESKTOP_HOME_DIR", "");
+    vi.stubEnv("HARNEX_DESKTOP_HOME_DIR", "");
     vi.stubEnv("HOME", homedir());
 
     const expected = join(isolatedHome, ".harnex", "v2", "setting.json");
@@ -83,7 +83,7 @@ describe("resolveDesktopBootstrapHomeDir", () => {
     const decoyHome = mkdtempSync(join(tmpdir(), "harnex-bootstrap-home-"));
     tempDirs.push(dataRoot, decoyHome);
     vi.stubEnv("HARNEX_DATA_BASE_DIR", dataRoot);
-    vi.stubEnv("ZCODE_DESKTOP_HOME_DIR", "");
+    vi.stubEnv("HARNEX_DESKTOP_HOME_DIR", "");
     vi.stubEnv("HOME", decoyHome);
     vi.stubEnv("USERPROFILE", decoyHome);
 
@@ -114,7 +114,7 @@ describe("resolveDesktopBootstrapHomeDir", () => {
       mainSettingsFile,
       JSON.stringify({ dataBaseDir: customDataRoot, fileTreeHtmlClickOpensBrowser: true }),
     );
-    vi.stubEnv("ZCODE_DESKTOP_HOME_DIR", "");
+    vi.stubEnv("HARNEX_DESKTOP_HOME_DIR", "");
     vi.stubEnv("HARNEX_DATA_BASE_DIR", "");
     vi.stubEnv("HOME", bootstrapHome);
     vi.stubEnv("USERPROFILE", bootstrapHome);
@@ -126,10 +126,10 @@ describe("resolveDesktopBootstrapHomeDir", () => {
     expect(getDataBaseDir()).toBe(customDataRoot);
 
     const hostEnv = buildHostProcessEnv({});
-    expect(hostEnv.ZCODE_DESKTOP_HOME_DIR).toBe(bootstrapHome);
+    expect(hostEnv.HARNEX_DESKTOP_HOME_DIR).toBe(bootstrapHome);
     expect(hostEnv.HARNEX_DATA_BASE_DIR).toBe(customDataRoot);
 
-    vi.stubEnv("ZCODE_DESKTOP_HOME_DIR", hostEnv.ZCODE_DESKTOP_HOME_DIR ?? "");
+    vi.stubEnv("HARNEX_DESKTOP_HOME_DIR", hostEnv.HARNEX_DESKTOP_HOME_DIR ?? "");
     vi.stubEnv("HARNEX_DATA_BASE_DIR", hostEnv.HARNEX_DATA_BASE_DIR ?? "");
     vi.stubEnv("HOME", decoyHome);
     vi.stubEnv("USERPROFILE", decoyHome);
@@ -156,7 +156,7 @@ describe("resolveDesktopBootstrapHomeDir", () => {
     const decoyHome = mkdtempSync(join(tmpdir(), "harnex-host-decoy-"));
     tempDirs.push(dataRoot, decoyHome);
     const settingsFile = join(dataRoot, ".harnex", "v2", "setting.json");
-    vi.stubEnv("ZCODE_DESKTOP_HOME_DIR", "");
+    vi.stubEnv("HARNEX_DESKTOP_HOME_DIR", "");
     vi.stubEnv("HARNEX_DATA_BASE_DIR", dataRoot);
     vi.stubEnv("HOME", decoyHome);
     vi.stubEnv("USERPROFILE", decoyHome);
@@ -173,10 +173,10 @@ describe("resolveDesktopBootstrapHomeDir", () => {
 
     setDataBaseDir(dataRoot);
     const hostEnv = buildHostProcessEnv({});
-    expect(hostEnv.ZCODE_DESKTOP_HOME_DIR).toBe(dataRoot);
+    expect(hostEnv.HARNEX_DESKTOP_HOME_DIR).toBe(dataRoot);
     expect(hostEnv.HARNEX_DATA_BASE_DIR).toBe(dataRoot);
 
-    vi.stubEnv("ZCODE_DESKTOP_HOME_DIR", hostEnv.ZCODE_DESKTOP_HOME_DIR ?? "");
+    vi.stubEnv("HARNEX_DESKTOP_HOME_DIR", hostEnv.HARNEX_DESKTOP_HOME_DIR ?? "");
     vi.stubEnv("HARNEX_DATA_BASE_DIR", hostEnv.HARNEX_DATA_BASE_DIR ?? "");
     vi.stubEnv("HOME", decoyHome);
     vi.stubEnv("USERPROFILE", decoyHome);
