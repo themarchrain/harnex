@@ -1,4 +1,5 @@
 import {
+  assertOfficialPlatformBlocked,
   highspeedDrawResponseSchema,
   highspeedHealthyResponseSchema,
   type HighspeedDrawRequest,
@@ -47,6 +48,7 @@ export function createHighspeedHttpTransport(options: {
     resolveHeaders: () => Promise<Record<string, string>>;
     parse: (payload: unknown) => { success: true; data: T } | { success: false; error: Error };
   }): Promise<T> {
+    assertOfficialPlatformBlocked(params.url);
     const startedAt = Date.now();
     const safeUrl = sanitizeLogUrl(params.url);
     let headers: Headers;

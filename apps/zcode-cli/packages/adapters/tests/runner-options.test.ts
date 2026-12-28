@@ -540,7 +540,7 @@ describe("createStreamTextOptions", () => {
   });
 
   it.each([createGenerateTextOptions, createStreamTextOptions])(
-    "does not add an OpenCode Go session header to %s requests",
+    "adds the OpenCode Go session header to %s requests",
     (createOptions) => {
       const options = createOptions({
         includeModelIO: false,
@@ -566,7 +566,7 @@ describe("createStreamTextOptions", () => {
         } as never,
       });
 
-      expect(options.headers).toEqual({});
+      expect(options.headers).toEqual({ "x-opencode-session": "conversation_stable" });
     },
   );
 });

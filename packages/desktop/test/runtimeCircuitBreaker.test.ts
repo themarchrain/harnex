@@ -145,6 +145,57 @@ describe("official platform egress policy", () => {
     expect(switched?.body).toBeUndefined();
     expect(switched?.headers.get("content-type")).toBeNull();
   });
+
+  it("keeps only safe read-only headers when redirecting to a public static CDN", () => {
+    const sourceUrl = new URL("https://api.third-party.example/v1/assets");
+    const headers = new Headers({
+      accept: "image/png",
+      "accept-encoding": "gzip",
+      "accept-language": "zh-CN",
+      "cache-control": "no-cache",
+      "if-none-match": '"v1"',
+      "if-modified-since": "Wed, 21 Oct 2015 07:28:00 GMT",
+      range: "bytes=0-1023",
+      "user-agent": "fixture-agent/1.0",
+      authorization: "Bearer secret",
+      cookie: "session=secret",
+      referer: "https://app.example.test/",
+      "x-os-category": "macos",
+      "x-os-version": "25.0.0",
+      "x-platform": "darwin-arm64",
+      "x-zcode-intranet-token": "secret",
+      "x-custom-auth": "secret",
+      "content-type": "application/json",
+    });
+    const redirect = createOfficialPlatformRedirectRequest(
+      { body: "payload", headers, method: "POST", url: sourceUrl },
+      {
+        location: "https://cdn-zcode.z.ai/zcode/official-plugin/assets/icon.png",
+        status: 302,
+      },
+    );
+
+    expect(redirect?.method).toBe("GET");
+    expect(redirect?.body).toBeUndefined();
+    expect([...redirect!.headers.keys()].sort()).toEqual(
+      [
+        "accept",
+        "accept-encoding",
+        "accept-language",
+        "cache-control",
+        "if-modified-since",
+        "if-none-match",
+        "range",
+        "user-agent",
+      ].sort(),
+    );
+    expect(redirect!.headers.get("accept")).toBe("image/png");
+    expect(redirect!.headers.get("range")).toBe("bytes=0-1023");
+    expect(redirect!.headers.get("referer")).toBeNull();
+    expect(redirect!.headers.get("authorization")).toBeNull();
+    expect(redirect!.headers.get("x-os-category")).toBeNull();
+    expect(redirect!.headers.get("x-custom-auth")).toBeNull();
+  });
 });
 
 describe("telemetry network paths", () => {

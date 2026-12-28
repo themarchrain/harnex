@@ -204,5 +204,7 @@
   "packages/ui/test/trustedImageUrl.test.ts",
   "packages/services/test/providerStartupIsolation.test.ts",
   "packages/services/test/offPeakTaskServiceLocalDisabled.test.ts",
+  "packages/services/test/highspeedHttpTransportEgress.test.ts",
+  "packages/desktop/test/desktopSchedulerOffPeakDisabled.test.ts",
   "packages/ui/test/startupProviderRefreshIsolation.test.ts"
 ]

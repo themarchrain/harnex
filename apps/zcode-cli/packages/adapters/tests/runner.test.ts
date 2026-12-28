@@ -2060,7 +2060,7 @@ describe("AiSdkModelAdapter", () => {
     expect(captured[1]?.headers).toEqual({});
   });
 
-  it("does not send OpenCode Go session headers across generate retries", async () => {
+  it("sends OpenCode Go session headers across generate retries", async () => {
     const captured: AiSdkGenerateTextOptions[] = [];
     let attempts = 0;
     const runtime: AiSdkModelRuntime = {
@@ -2106,7 +2106,9 @@ describe("AiSdkModelAdapter", () => {
     });
 
     expect(captured).toHaveLength(2);
-    expect(captured.every((options) => (options.headers as Record<string, string>)["x-opencode-session"] === undefined)).toBe(true);
+    expect(
+      captured.map((options) => (options.headers as Record<string, string>)["x-opencode-session"]),
+    ).toEqual(["conversation_stable", "conversation_stable"]);
   });
 
   it("retries one rejected Anthropic thinking signature and records each request-local attempt", async () => {

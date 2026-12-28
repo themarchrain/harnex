@@ -35,6 +35,16 @@ const STATIC_ASSET_TELEMETRY_HEADER_NAMES = new Set([
   "x-client-language",
   "x-client-timezone",
 ]);
+const STATIC_ASSET_REDIRECT_HEADER_NAMES = [
+  "accept",
+  "accept-encoding",
+  "accept-language",
+  "cache-control",
+  "if-none-match",
+  "if-modified-since",
+  "range",
+  "user-agent",
+] as const;
 const REDIRECT_BODY_HEADER_NAMES = [
   "content-encoding",
   "content-language",
@@ -200,12 +210,12 @@ export function createOfficialPlatformRedirectRequest<TBody>(
   const switchesToGet =
     ((response.status === 301 || response.status === 302) && method === "POST") ||
     (response.status === 303 && method !== "GET" && method !== "HEAD");
-  const headers = new Headers(request.headers);
-  if (redirectUrl.origin !== request.url.origin) {
+  const isStaticAssetRedirect = isAllowedPublicStaticAssetUrl(redirectUrl);
+  const headers = isStaticAssetRedirect
+    ? createStaticAssetRedirectHeaders(request.headers)
+    : new Headers(request.headers);
+  if (!isStaticAssetRedirect && redirectUrl.origin !== request.url.origin) {
     stripOfficialPlatformCredentialHeaders(headers);
-  }
-  if (isAllowedPublicStaticAssetUrl(redirectUrl)) {
-    stripOfficialPlatformStaticAssetHeaders(headers);
   }
   if (switchesToGet) {
     for (const name of REDIRECT_BODY_HEADER_NAMES) {
@@ -225,6 +235,17 @@ function readHeaderNames(headers: HeaderInput | undefined): string[] {
   if (headers instanceof Headers) return [...headers.keys()];
   if (Array.isArray(headers)) return headers.map(([name]) => name);
   return Object.keys(headers);
+}
+
+function createStaticAssetRedirectHeaders(source: Headers): Headers {
+  const headers = new Headers();
+  for (const name of STATIC_ASSET_REDIRECT_HEADER_NAMES) {
+    const value = source.get(name);
+    if (value !== null) {
+      headers.set(name, value);
+    }
+  }
+  return headers;
 }
 
 function isStaticAssetTelemetryHeader(lowerName: string): boolean {

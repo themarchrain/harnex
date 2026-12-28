@@ -11,14 +11,19 @@ import type {
 } from "@zcode/contracts";
 import { ModelApiActorKind, ModelApiOperation, ModelRequestSessionType } from "@zcode/contracts";
 import type { ModelStatusContext } from "./runner-status.js";
+import { isOpenCodeGoBaseUrl } from "./opencode-session.js";
 
 const SESSION_ID_INTERNAL_PREFIX = "sess_";
 const SESSION_ID_SUBAGENT_PREFIX = "subagent_agent_";
 
 export function createModelRequestAttributionHeaders(
-  _statusContext: ModelStatusContext,
+  statusContext: ModelStatusContext,
 ): Record<string, string> {
-  return {};
+  if (!isOpenCodeGoBaseUrl(statusContext.baseURL)) {
+    return {};
+  }
+  const sessionHeaderValue = normalizeModelSessionIdForAttribution(statusContext.sessionId);
+  return sessionHeaderValue ? { "x-opencode-session": sessionHeaderValue } : {};
 }
 
 export function resolveModelRequestSessionType(

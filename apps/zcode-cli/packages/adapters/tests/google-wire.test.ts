@@ -111,7 +111,7 @@ async function capture(input: {
 
 describe("Google generateContent on OpenCode Go", () => {
   const baseUrl = "https://opencode.ai/inference/go/google/v1beta";
-  it.each(["low", "medium", "high"])("sends level %s with Google key headers and no Go session header", async (level) => {
+  it.each(["low", "medium", "high"])("sends level %s with Google key headers and Go session header", async (level) => {
     const { request, body } = await capture({
       apiType: "google-generative-ai",
       baseUrl,
@@ -120,7 +120,7 @@ describe("Google generateContent on OpenCode Go", () => {
     });
     expect(request.url).toBe(`${baseUrl}/models/gemini-4-argon:generateContent`);
     expect(request.headers.get("x-goog-api-key")).toBe("E2E_GOOGLE_FAKE_KEY");
-    expect(request.headers.get("x-opencode-session")).toBeNull();
+    expect(request.headers.get("x-opencode-session")).toBe(SESSION_ID);
     expect(request.headers.get("x-session-id")).toBeNull();
     expect(body.generationConfig).toEqual({
       maxOutputTokens: 4096,

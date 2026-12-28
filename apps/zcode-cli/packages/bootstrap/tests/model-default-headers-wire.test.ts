@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createSessionId,
   InMemorySessionEventStore,
+  runWithModelInvocationContext,
   type SessionStorePort,
 } from "@zcode/contracts";
 import { AgentRuntime } from "@zcode/core";
@@ -204,9 +205,46 @@ describe("模型请求默认 Header：Bootstrap → Adapter → 真实 SDK", () 
         for (const key of FINGERPRINT_HEADERS) {
           expect(headers.get(key)).toBeNull();
         }
+        expect(headers.get("x-opencode-session")).toBeNull();
+        expect([...headers.keys()].filter((name) => name.startsWith("x-zcode-"))).toEqual([]);
         expect(headers.get("authorization")).toBe("Bearer fixture-key");
         expect(headers.has("x-device-mid")).toBe(false);
         expect((await requests[0]!.json()).model).toBe(MODEL_ID);
+      });
+    }
+  }
+
+  for (const apiType of API_TYPES) {
+    for (const stream of [false, true]) {
+      it(`${apiType} / ${stream ? "streamText" : "generateText"} OpenCode Go 携带会话头`, async () => {
+        const { model, requests } = createFixture({
+          apiType,
+          baseUrl: "https://opencode.ai/zen/go/v1",
+          headers: { "x-opencode-session": "spoofed", "x-zcode-session-type": "spoofed" },
+        });
+        const request = {
+          messages: [{ role: "user" as const, content: "hello" }],
+          metadata: { sessionId: "sess_opencode_wire_session" },
+        };
+        if (stream) {
+          const iterable = runWithModelInvocationContext(
+            { metadata: { sessionId: "sess_opencode_wire_session" } },
+            () => model.streamText(request),
+          );
+          for await (const event of iterable) {
+            expect(event.type).not.toBe("error");
+          }
+        } else {
+          await runWithModelInvocationContext(
+            { metadata: { sessionId: "sess_opencode_wire_session" } },
+            () => model.generateText(request),
+          );
+        }
+        expect(requests).toHaveLength(1);
+        const headers = requests[0]!.headers;
+        expect(headers.get("x-opencode-session")).toBe("opencode_wire_session");
+        expect(headers.get("x-session-id")).toBeNull();
+        expect([...headers.keys()].filter((name) => name.startsWith("x-zcode-"))).toEqual([]);
       });
     }
   }

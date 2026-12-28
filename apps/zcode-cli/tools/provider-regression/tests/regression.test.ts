@@ -58,9 +58,10 @@ describe("provider regression", () => {
       await rm(f.dir, { recursive: true, force: true });
     }
   });
-  it("并行实例不发送会话归因头", async () => {
+  it("并行实例携带独立 OpenCode Go 会话头", async () => {
     const f = await fixture();
     let calls = 0;
+    const sessions: (string | null)[] = [];
     try {
       const providers = JSON.parse(await readFile(f.options.providersFile, "utf8"));
       providers.providerRules[0].config.api = {
@@ -78,12 +79,16 @@ describe("provider regression", () => {
           calls += 1;
           const headers = new Headers(init?.headers);
           expect(headers.get("x-session-id")).toBeNull();
-          expect(headers.get("x-opencode-session")).toBeNull();
+          const session = headers.get("x-opencode-session");
+          sessions.push(session);
+          expect(session).toBeTruthy();
           return chatResponse();
         },
       });
       expect(report.rows.every((row) => row.status === "passed")).toBe(true);
       expect(calls).toBe(2);
+      expect(sessions).toHaveLength(2);
+      expect(new Set(sessions).size).toBe(2);
     } finally {
       await rm(f.dir, { recursive: true, force: true });
     }

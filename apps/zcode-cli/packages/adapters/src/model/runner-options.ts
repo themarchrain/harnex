@@ -10,7 +10,10 @@ import type {
   AiSdkStreamTextOptions,
   ResolvedAiSdkModel,
 } from "./runner-runtime.js";
-import type { ModelStatusContext } from "./runner-status.js";
+import {
+  createModelRequestAttributionHeaders,
+  type ModelStatusContext,
+} from "./runner-status.js";
 import { withoutContextOwnedModelHeaders } from "./model-request-headers.js";
 
 type ExperimentalIncludeWithResponseBody = {
@@ -27,8 +30,12 @@ export function shouldIncludeStreamResponseBody(resolved: ResolvedAiSdkModel): b
 
 function mergeRequestHeaders(
   providerHeaders: Record<string, string> | undefined,
+  attributionHeaders: Record<string, string>,
 ): Record<string, string> {
-  return withoutContextOwnedModelHeaders(providerHeaders);
+  return {
+    ...withoutContextOwnedModelHeaders(providerHeaders),
+    ...attributionHeaders,
+  };
 }
 
 export function createGenerateTextOptions(input: {
@@ -78,6 +85,7 @@ export function createGenerateTextOptions(input: {
     abortSignal: input.request.abortSignal,
     headers: mergeRequestHeaders(
       toolSearchHeaders(input.resolved.headers, input.request.toolSearchEnabled),
+      createModelRequestAttributionHeaders(input.statusContext),
     ),
     // ZCode owns system-message construction in core/context. Keep AI SDK from
     // printing its generic system-message warning to process stderr.
@@ -131,6 +139,7 @@ export function createStreamTextOptions(input: {
     abortSignal: input.request.abortSignal,
     headers: mergeRequestHeaders(
       toolSearchHeaders(input.resolved.headers, input.request.toolSearchEnabled),
+      createModelRequestAttributionHeaders(input.statusContext),
     ),
     // ZCode owns system-message construction in core/context. Keep AI SDK from
     // printing its generic system-message warning to process stderr.
