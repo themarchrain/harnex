@@ -582,7 +582,7 @@ export function buildHostProcessEnv(hostProcessLocalEnv: Record<string, string>)
     // 构建身份必须来自 Desktop 编译期元数据，不能让 Agent 在运行时读取工作树或根据安装路径猜测。
     [ZCODE_BUILD_COMMIT_ID_ENV]: ZCODE_COMMIT,
     ...getDataBaseDirEnv(),
-    HARNEX_DESKTOP_HOME_DIR: resolveDesktopBootstrapHomeDir(),
+    HARNEX_DESKTOP_SETTINGS_HOME_DIR: resolveDesktopBootstrapHomeDir(),
     ...(windowsAppInstallDir ? { [ZCODE_WINDOWS_APP_INSTALL_DIR_ENV]: windowsAppInstallDir } : {}),
     ...(bundledCuaHelperAppPath
       ? { [ZCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV]: bundledCuaHelperAppPath }

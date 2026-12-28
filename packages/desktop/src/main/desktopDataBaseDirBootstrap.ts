@@ -45,6 +45,7 @@ export function applyEarlyDataBaseDirBootstrap(): string | null {
   // 与 Agent 会整体改用外部指定的凭据库（例如 Server 自有库）。Desktop 不是该变量的合法来源，
   // 在任何凭据读写方创建、Host fork 之前删除一次，Main、Host 与 Agent 都只用 Desktop 数据根。
   delete process.env[ZCODE_CREDENTIALS_FILE_ENV];
+  delete process.env.HARNEX_DESKTOP_SETTINGS_HOME_DIR;
   const dataBaseDir = readBootstrapDataBaseDirFromDisk();
   if (dataBaseDir) {
     // 启动早期就把 dataBaseDir 注入进来，避免 logger / crashReporter 先按默认 HOME 建目录，

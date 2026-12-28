@@ -181,6 +181,67 @@ describe("proxy fetch official egress policy", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    {
+      name: "Go to Go",
+      from: "https://opencode.ai/zen/go/v1",
+      to: "https://opencode.ai/zen/go/v1/messages",
+      expectedSession: "session-1",
+    },
+    {
+      name: "Go to Zen",
+      from: "https://opencode.ai/zen/go/v1",
+      to: "https://opencode.ai/inference/zen/v1/messages",
+      expectedSession: null,
+    },
+    {
+      name: "Go to another provider",
+      from: "https://opencode.ai/inference/go/v1/messages",
+      to: "https://vendor.example/v1/messages",
+      expectedSession: null,
+    },
+  ])("handles OpenCode Go session headers on $name redirect", async ({ from, to, expectedSession }) => {
+    const requests: { url: string; headers: Headers }[] = [];
+    const fetch = createNetworkProxyFetch({
+      fetch: async (input, init) => {
+        const url = input instanceof URL ? input.href : String(input);
+        requests.push({ url, headers: new Headers(init?.headers) });
+        return requests.length === 1
+          ? new Response(null, { status: 307, headers: { location: to } })
+          : new Response("ok", { status: 200 });
+      },
+    });
+
+    const response = await fetch(from, { headers: { "x-opencode-session": "session-1" } });
+
+    expect(response.status).toBe(200);
+    expect(requests).toHaveLength(2);
+    expect(requests[0]?.headers.get("x-opencode-session")).toBe("session-1");
+    expect(requests[1]?.headers.get("x-opencode-session")).toBe(expectedSession);
+  });
+
+  it("preserves custom headers for non-Go direct and redirected requests", async () => {
+    const requests: { url: string; headers: Headers }[] = [];
+    const fetch = createNetworkProxyFetch({
+      fetch: async (input, init) => {
+        const url = input instanceof URL ? input.href : String(input);
+        requests.push({ url, headers: new Headers(init?.headers) });
+        return requests.length === 1
+          ? new Response(null, { status: 307, headers: { location: "https://vendor.example/final" } })
+          : new Response("ok", { status: 200 });
+      },
+    });
+
+    const response = await fetch("https://vendor.example/start", {
+      headers: { "x-custom": "custom-value" },
+    });
+
+    expect(response.status).toBe(200);
+    expect(requests.every((request) => request.headers.get("x-custom") === "custom-value")).toBe(
+      true,
+    );
+  });
+
   it("follows an allowed redirect on a local endpoint", async () => {
     const server = http.createServer((request, response) => {
       if (request.url === "/redirect") {

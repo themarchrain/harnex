@@ -14,7 +14,11 @@ import {
   type HttpClientResponse,
   type HttpClientRunOptions,
 } from "@zcode/contracts";
-import { shouldBlockOfficialPlatformUrl } from "@zcode/shared";
+import {
+  assertOfficialPlatformRequestAllowed,
+  isOfficialPlatformUrl,
+  shouldBlockOfficialPlatformUrl,
+} from "@zcode/shared";
 import {
   loadTlsCaCertificates,
   resolveProxyForRequest,
@@ -56,11 +60,22 @@ export class NodeHttpClientAdapter implements HttpClientPort {
   ): Promise<HttpClientResponse> {
     const startedAt = Date.now();
     const url = normalizeUrl(request.url);
-    if (shouldBlockOfficialPlatformUrl(url)) {
+    const isOfficialStaticAsset =
+      isOfficialPlatformUrl(url) && !shouldBlockOfficialPlatformUrl(url);
+    const headers = buildHeaders(request, !isOfficialStaticAsset);
+    try {
+      assertOfficialPlatformRequestAllowed({
+        url,
+        method: request.method,
+        headers,
+        hasBody: Boolean(request.body && request.body.byteLength > 0),
+      });
+    } catch (error) {
       throw createHttpClientError({
         code: "egress_blocked",
         url: url.toString(),
-        message: "Official platform endpoint is disabled",
+        message: error instanceof Error ? error.message : String(error),
+        cause: error,
       });
     }
     const timeoutMs = request.timeoutMs ?? this.options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -101,6 +116,7 @@ export class NodeHttpClientAdapter implements HttpClientPort {
       const response = await fetchHttpResponse(
         url,
         request,
+        headers,
         abortController.signal,
         proxy.proxyUrl,
         tlsCaCertificates,
@@ -167,6 +183,7 @@ export function createNodeWebFetchHttpClientAdapter(
 function fetchHttpResponse(
   url: URL,
   request: HttpClientRequest,
+  headers: Headers,
   signal: AbortSignal,
   proxyUrl: string | undefined,
   tlsCaCertificates: Buffer | undefined,
@@ -177,13 +194,12 @@ function fetchHttpResponse(
     return fetch(url.toString(), {
       body: request.body ? Buffer.from(request.body) : undefined,
       method: request.method ?? "GET",
-      headers: buildHeaders(request),
+      headers,
       redirect: request.redirect ?? "manual",
       signal,
     });
   }
 
-  const headers = buildHeaders(request);
   const transport = url.protocol === "https:" ? https : http;
   const agent = createRequestAgent(url, proxyUrl, tlsCaCertificates, signal);
   const lookup = publicDnsLookup
@@ -303,9 +319,9 @@ function safeProxyHost(proxyUrl: string): string | undefined {
   }
 }
 
-function buildHeaders(request: HttpClientRequest): Headers {
+function buildHeaders(request: HttpClientRequest, includeTrace = true): Headers {
   const headers = new Headers(request.headers);
-  if (request.trace?.traceId && !headers.has(TRACE_HEADER)) {
+  if (includeTrace && request.trace?.traceId && !headers.has(TRACE_HEADER)) {
     headers.set(TRACE_HEADER, request.trace.traceId);
   }
   return headers;

@@ -116,7 +116,8 @@ describe("desktop runtime Harnex environment keys", () => {
 
     const runtimeEnv = await importRuntimeEnv();
     expect(runtimeEnv.runtimeHomePath).toBeUndefined();
-    expect(runtimeEnv.buildHostProcessEnv({}).HARNEX_DESKTOP_HOME_DIR).toBe(safeHome);
+    expect(runtimeEnv.buildHostProcessEnv({}).HARNEX_DESKTOP_SETTINGS_HOME_DIR).toBe(safeHome);
+    expect(runtimeEnv.buildHostProcessEnv({}).HARNEX_DESKTOP_HOME_DIR).toBe("");
 
     const service = createSettingService();
     await service.update({ fileTreeHtmlClickOpensBrowser: true });

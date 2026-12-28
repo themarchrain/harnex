@@ -87,8 +87,13 @@ export function createHighspeedHttpTransport(options: {
           method: params.method,
           headers,
           signal: controller.signal,
+          redirect: "manual",
           ...(params.body ? { body: JSON.stringify(params.body) } : {}),
         });
+        if (response.status >= 300 && response.status < 400) {
+          await response.body?.cancel().catch(() => undefined);
+          throw new Error("Highspeed redirects are disabled");
+        }
       } catch (error) {
         // Bug 原因：Highspeed 过去只把 fetch 异常透传到 RPC，无法区分失败的接口与请求链路。
         // 这里只记录脱敏路由和 request id，不记录请求头/body，避免 JWT 与任务数据落盘。

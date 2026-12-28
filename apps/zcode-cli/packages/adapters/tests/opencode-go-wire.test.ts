@@ -12,6 +12,26 @@ import { AiSdkModelExecution } from "../src/model/model-execution.js";
 import { createGenerateTextOptions } from "../src/model/runner-options.js";
 import { createStatusContext } from "../src/model/runner-status.js";
 import type { AiSdkModelTextRequest } from "../src/model/runner-runtime.js";
+import { isOpenCodeGoBaseUrl } from "../src/model/opencode-session.js";
+
+describe("OpenCode Go URL classification", () => {
+  it.each([
+    "https://opencode.ai/zen/go/v1",
+    "https://opencode.ai/zen/go/v1/chat/completions",
+    "https://opencode.ai/inference/go",
+    "https://opencode.ai/inference/go/v1/messages",
+  ])("recognizes Go request path %s", (url) => {
+    expect(isOpenCodeGoBaseUrl(url)).toBe(true);
+  });
+
+  it.each([
+    "https://opencode.ai/inference/zen/v1/messages",
+    "https://vendor.example/inference/go/v1/messages",
+    "https://opencode.ai/zen/gopher/v1",
+  ])("rejects non-Go request path %s", (url) => {
+    expect(isOpenCodeGoBaseUrl(url)).toBe(false);
+  });
+});
 
 let rules: ModelConfigRules;
 beforeAll(async () => {

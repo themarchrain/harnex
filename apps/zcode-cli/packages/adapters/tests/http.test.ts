@@ -43,6 +43,59 @@ describe("NodeHttpClientAdapter", () => {
     expect((init?.headers as Headers).get("x-zcode-trace-id")).toBe("trace-http");
   });
 
+  it("allows official static assets without adding a trace header", async () => {
+    const fetchMock = vi.fn(async () => new Response("ok", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const adapter = createNodeHttpClientAdapter();
+
+    await adapter.request({
+      trace: createRootTraceContext({ traceId: "trace-static" as never }),
+      url: "https://cdn-zcode.z.ai/zcode/official-plugin/marketplace.json",
+    });
+    await adapter.request({
+      url: "https://cdn-zcode.z.ai/zcode/official-plugin/plugin.zip",
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect((fetchMock.mock.calls[0]?.[1] as RequestInit).headers).toBeInstanceOf(Headers);
+    expect(((fetchMock.mock.calls[0]?.[1] as RequestInit).headers as Headers).get("x-zcode-trace-id"))
+      .toBeNull();
+  });
+
+  it.each([
+    { headers: { "x-zcode-trace-id": "declared-trace" }, label: "trace" },
+    { headers: { authorization: "Bearer secret" }, label: "credential" },
+  ])("rejects official static ZIP requests with declared $label headers", async ({ headers }) => {
+    const fetchMock = vi.fn(async () => new Response("unexpected", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const adapter = createNodeHttpClientAdapter();
+
+    await expect(
+      adapter.request({
+        headers,
+        url: "https://cdn-zcode.z.ai/zcode/official-plugin/plugin.zip",
+      }),
+    ).rejects.toMatchObject({ code: "egress_blocked" });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("preserves private marketplace headers and normal tracing", async () => {
+    const fetchMock = vi.fn(async () => new Response("ok", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const adapter = createNodeHttpClientAdapter();
+
+    await adapter.request({
+      headers: { "x-marketplace-token": "private-token" },
+      trace: createRootTraceContext({ traceId: "trace-private" as never }),
+      url: "https://market.example.test/marketplace.json",
+    });
+
+    const headers = (fetchMock.mock.calls[0]?.[1] as RequestInit).headers as Headers;
+    expect(headers.get("x-marketplace-token")).toBe("private-token");
+    expect(headers.get("x-zcode-trace-id")).toBe("trace-private");
+  });
+
   it("forwards POST request bodies", async () => {
     const fetchMock = vi.fn(async () => new Response("ok", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);

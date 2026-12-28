@@ -11,6 +11,7 @@ import {
   resolveTlsCaCertFile,
 } from "./http-config.js";
 import { readIncomingResponse, toWebResponse } from "./incoming-response.js";
+import { isOpenCodeGoBaseUrl } from "../model/opencode-session.js";
 
 export type NetworkFetch = typeof globalThis.fetch;
 
@@ -90,6 +91,9 @@ export function createNetworkProxyFetch(options: NetworkProxyFetchOptions): Netw
       });
       if (!redirect) {
         return response;
+      }
+      if (isOpenCodeGoBaseUrl(request.url.href) && !isOpenCodeGoBaseUrl(redirect.url.href)) {
+        redirect.headers.delete("x-opencode-session");
       }
       if (redirectCount >= MAX_REDIRECTS) {
         await response.body?.cancel().catch(() => undefined);

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -24,7 +25,7 @@ afterEach(() => {
 });
 
 describe("resolveDesktopBootstrapHomeDir", () => {
-  it("prefers desktop home over isolated data dir and real home", () => {
+  it("prefers isolated data dir over desktop home and real home", () => {
     expect(
       resolveDesktopBootstrapHomeDir({
         HARNEX_DATA_BASE_DIR: " /isolated/data ",
@@ -32,10 +33,20 @@ describe("resolveDesktopBootstrapHomeDir", () => {
         HOME: "/real/home",
         USERPROFILE: "/profile",
       }),
+    ).toBe("/isolated/data");
+  });
+
+  it("uses desktop home when isolated data dir is not set", () => {
+    expect(
+      resolveDesktopBootstrapHomeDir({
+        HARNEX_DESKTOP_HOME_DIR: " /desktop/home ",
+        HOME: "/real/home",
+        USERPROFILE: "/profile",
+      }),
     ).toBe("/desktop/home");
   });
 
-  it("falls back through desktop home, isolated data dir, HOME, USERPROFILE, then homedir", () => {
+  it("falls back through isolated data dir, desktop home, HOME, USERPROFILE, then homedir", () => {
     expect(
       resolveDesktopBootstrapHomeDir({
         HARNEX_DESKTOP_HOME_DIR: " /desktop/home ",
@@ -126,10 +137,11 @@ describe("resolveDesktopBootstrapHomeDir", () => {
     expect(getDataBaseDir()).toBe(customDataRoot);
 
     const hostEnv = buildHostProcessEnv({});
-    expect(hostEnv.HARNEX_DESKTOP_HOME_DIR).toBe(bootstrapHome);
+    expect(hostEnv.HARNEX_DESKTOP_SETTINGS_HOME_DIR).toBe(bootstrapHome);
+    expect(hostEnv.HARNEX_DESKTOP_HOME_DIR).toBe("");
     expect(hostEnv.HARNEX_DATA_BASE_DIR).toBe(customDataRoot);
 
-    vi.stubEnv("HARNEX_DESKTOP_HOME_DIR", hostEnv.HARNEX_DESKTOP_HOME_DIR ?? "");
+    vi.stubEnv("HARNEX_DESKTOP_SETTINGS_HOME_DIR", hostEnv.HARNEX_DESKTOP_SETTINGS_HOME_DIR ?? "");
     vi.stubEnv("HARNEX_DATA_BASE_DIR", hostEnv.HARNEX_DATA_BASE_DIR ?? "");
     vi.stubEnv("HOME", decoyHome);
     vi.stubEnv("USERPROFILE", decoyHome);
@@ -149,6 +161,39 @@ describe("resolveDesktopBootstrapHomeDir", () => {
     });
     expect(existsSync(join(decoyHome, ".harnex", "v2", "setting.json"))).toBe(false);
     expect(existsSync(join(customDataRoot, ".harnex", "v2", "setting.json"))).toBe(false);
+  });
+
+  it("reads and writes the same setting file for Main and Host with only HARNEX_DESKTOP_HOME_DIR set", async () => {
+    const desktopHome = mkdtempSync(join(tmpdir(), "harnex-desktop-home-"));
+    const decoyHome = mkdtempSync(join(tmpdir(), "harnex-desktop-decoy-"));
+    tempDirs.push(desktopHome, decoyHome);
+    const settingsFile = join(desktopHome, ".harnex", "v2", "setting.json");
+    vi.stubEnv("HARNEX_DESKTOP_HOME_DIR", desktopHome);
+    vi.stubEnv("HARNEX_DATA_BASE_DIR", "");
+    vi.stubEnv("HOME", decoyHome);
+    vi.stubEnv("USERPROFILE", decoyHome);
+    setDataBaseDir(null);
+
+    expect(resolveDesktopBootstrapHomeDir()).toBe(desktopHome);
+    expect(resolveBootstrapSettingsFile()).toBe(settingsFile);
+    const mainService = createSettingService();
+    await mainService.update({ fileTreeHtmlClickOpensBrowser: true });
+
+    const hostEnv = buildHostProcessEnv({});
+    expect(hostEnv.HARNEX_DESKTOP_SETTINGS_HOME_DIR).toBe(desktopHome);
+    expect(hostEnv.HARNEX_DESKTOP_HOME_DIR).toBe(desktopHome);
+    vi.stubEnv("HARNEX_DESKTOP_SETTINGS_HOME_DIR", hostEnv.HARNEX_DESKTOP_SETTINGS_HOME_DIR ?? "");
+
+    const hostService = createSettingService();
+    await expect(hostService.get()).resolves.toMatchObject({
+      fileTreeHtmlClickOpensBrowser: true,
+    });
+    await hostService.update({ fileTreeHtmlClickOpensBrowser: false });
+
+    expect(JSON.parse(readFileSync(settingsFile, "utf8"))).toMatchObject({
+      fileTreeHtmlClickOpensBrowser: false,
+    });
+    expect(existsSync(join(decoyHome, ".harnex", "v2", "setting.json"))).toBe(false);
   });
 
   it("reads and writes the same setting file for Main and Host with only HARNEX_DATA_BASE_DIR set", async () => {
@@ -173,10 +218,11 @@ describe("resolveDesktopBootstrapHomeDir", () => {
 
     setDataBaseDir(dataRoot);
     const hostEnv = buildHostProcessEnv({});
-    expect(hostEnv.HARNEX_DESKTOP_HOME_DIR).toBe(dataRoot);
+    expect(hostEnv.HARNEX_DESKTOP_SETTINGS_HOME_DIR).toBe(dataRoot);
+    expect(hostEnv.HARNEX_DESKTOP_HOME_DIR).toBe("");
     expect(hostEnv.HARNEX_DATA_BASE_DIR).toBe(dataRoot);
 
-    vi.stubEnv("HARNEX_DESKTOP_HOME_DIR", hostEnv.HARNEX_DESKTOP_HOME_DIR ?? "");
+    vi.stubEnv("HARNEX_DESKTOP_SETTINGS_HOME_DIR", hostEnv.HARNEX_DESKTOP_SETTINGS_HOME_DIR ?? "");
     vi.stubEnv("HARNEX_DATA_BASE_DIR", hostEnv.HARNEX_DATA_BASE_DIR ?? "");
     vi.stubEnv("HOME", decoyHome);
     vi.stubEnv("USERPROFILE", decoyHome);
@@ -188,6 +234,66 @@ describe("resolveDesktopBootstrapHomeDir", () => {
     expect(JSON.parse(readFileSync(settingsFile, "utf8"))).toMatchObject({
       fileTreeHtmlClickOpensBrowser: false,
     });
+    expect(existsSync(join(decoyHome, ".harnex", "v2", "setting.json"))).toBe(false);
+  });
+
+  it("keeps Main, Host, and a child process on data when desktop settings conflict", async () => {
+    const dataRoot = mkdtempSync(join(tmpdir(), "harnex-conflict-data-"));
+    const desktopHome = mkdtempSync(join(tmpdir(), "harnex-conflict-desktop-"));
+    const configuredRoot = mkdtempSync(join(tmpdir(), "harnex-conflict-configured-"));
+    const decoyHome = mkdtempSync(join(tmpdir(), "harnex-conflict-decoy-"));
+    tempDirs.push(dataRoot, desktopHome, configuredRoot, decoyHome);
+    const desktopSettingsFile = join(desktopHome, ".harnex", "v2", "setting.json");
+    mkdirSync(dirname(desktopSettingsFile), { recursive: true });
+    const desktopSettings = JSON.stringify({ dataBaseDir: configuredRoot });
+    writeFileSync(desktopSettingsFile, desktopSettings);
+    vi.stubEnv("HARNEX_DATA_BASE_DIR", dataRoot);
+    vi.stubEnv("HARNEX_DESKTOP_HOME_DIR", desktopHome);
+    vi.stubEnv("HARNEX_DESKTOP_SETTINGS_HOME_DIR", "/stale/external/settings-home");
+    vi.stubEnv("HOME", decoyHome);
+    vi.stubEnv("USERPROFILE", decoyHome);
+    setDataBaseDir(dataRoot);
+
+    expect(resolveDesktopBootstrapHomeDir()).toBe(dataRoot);
+    expect(applyEarlyDataBaseDirBootstrap()).toBeNull();
+    expect(process.env.HARNEX_DESKTOP_SETTINGS_HOME_DIR).toBeUndefined();
+    expect(getDataBaseDir()).toBe(dataRoot);
+
+    const mainService = createSettingService();
+    await mainService.update({ fileTreeHtmlClickOpensBrowser: false });
+    const hostEnv = buildHostProcessEnv({});
+    expect(hostEnv.HARNEX_DATA_BASE_DIR).toBe(dataRoot);
+    expect(hostEnv.HARNEX_DESKTOP_HOME_DIR).toBe(desktopHome);
+    expect(hostEnv.HARNEX_DESKTOP_SETTINGS_HOME_DIR).toBe(dataRoot);
+
+    vi.stubEnv("HARNEX_DESKTOP_SETTINGS_HOME_DIR", hostEnv.HARNEX_DESKTOP_SETTINGS_HOME_DIR ?? "");
+    const hostService = createSettingService();
+    await expect(hostService.get()).resolves.toMatchObject({
+      fileTreeHtmlClickOpensBrowser: false,
+    });
+    await hostService.update({ fileTreeHtmlClickOpensBrowser: true });
+
+    const child = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        "--input-type=module",
+        "--eval",
+        'import { createSettingService } from "./packages/services/src/node.ts"; const service = createSettingService(); await service.update({ fileTreeHtmlClickOpensBrowser: false });',
+      ],
+      {
+        cwd: process.cwd(),
+        encoding: "utf8",
+        env: { ...process.env, ...hostEnv, HOME: decoyHome, USERPROFILE: decoyHome },
+      },
+    );
+    expect(child.status, child.stderr).toBe(0);
+    expect(JSON.parse(readFileSync(join(dataRoot, ".harnex", "v2", "setting.json"), "utf8"))).toMatchObject({
+      fileTreeHtmlClickOpensBrowser: false,
+    });
+    expect(readFileSync(desktopSettingsFile, "utf8")).toBe(desktopSettings);
+    expect(existsSync(join(configuredRoot, ".harnex", "v2", "setting.json"))).toBe(false);
     expect(existsSync(join(decoyHome, ".harnex", "v2", "setting.json"))).toBe(false);
   });
 });
