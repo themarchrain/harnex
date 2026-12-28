@@ -1,7 +1,7 @@
 Unicode true
-Name "ZCode installer.nsh smoke"
+Name "Harnex installer.nsh smoke"
 OutFile "${OUTPUT_FILE}"
-InstallDir "$TEMP\zcode-installer-nsh-smoke"
+InstallDir "$TEMP\harnex-installer-nsh-smoke"
 RequestExecutionLevel user
 SilentInstall silent
 
@@ -14,11 +14,11 @@ SilentInstall silent
   !include "StrContains.nsh"
 !endif
 
-!define APP_DESCRIPTION "ZCode NSIS smoke fixture"
-!define APP_FILENAME "ZCode"
-!define APP_EXECUTABLE_FILENAME "ZCode.exe"
-!define APP_ID "dev.zcode.installer-nsh-smoke"
-!define UNINSTALL_REGISTRY_KEY "Software\\ZCodeInstallerSmoke\\{7C2A992D-72BB-4F8C-8DF0-0EA8A7B1F1C3}"
+!define APP_DESCRIPTION "Harnex NSIS smoke fixture"
+!define APP_FILENAME "Harnex"
+!define APP_EXECUTABLE_FILENAME "Harnex.exe"
+!define APP_ID "dev.harnex.installer-nsh-smoke"
+!define UNINSTALL_REGISTRY_KEY "Software\\HarnexInstallerSmoke\\{7C2A992D-72BB-4F8C-8DF0-0EA8A7B1F1C3}"
 ; This fixture invokes the cleanup macro from a normal section; electron-builder's real uninstaller uses un.*.
 !ifdef BUILD_UNINSTALLER
   !define ZCODE_UNINSTALLER_FUNCTION_PREFIX ""
@@ -58,8 +58,8 @@ Var keepShortcuts
 
 Section
   SetOutPath "$INSTDIR"
-  File /oname=ZCode.exe "${FIXTURE_EXE}"
-  StrCpy $appExe "$INSTDIR\ZCode.exe"
+  File /oname=Harnex.exe "${FIXTURE_EXE}"
+  StrCpy $appExe "$INSTDIR\Harnex.exe"
   StrCpy $launchLink "$INSTDIR\stale-target.exe"
   StrCpy $newStartMenuLink "$INSTDIR\start-menu.lnk"
   StrCpy $newDesktopLink "$INSTDIR\desktop.lnk"
@@ -105,13 +105,13 @@ Section
   ; Expand cleanup diagnostics in the uninstaller smoke fixture so /WX checks the reference.
   !ifdef BUILD_UNINSTALLER
     FileOpen $0 "$INSTDIR\.zcode-install-manifest" w
-    FileWrite $0 "ZCode.exe$\r$\nlaunch-link.txt$\r$\n"
+    FileWrite $0 "Harnex.exe$\r$\nlaunch-link.txt$\r$\n"
     FileClose $0
     !insertmacro customRemoveFiles
   !endif
 
   ; customInstall 会向夹具专属注册表键写入 InstallLocation，运行后必须清理，
   ; 不能在测试机上留下残留（spec：夹具不得写入真实注册表）。
-  DeleteRegKey HKCU "Software\ZCodeInstallerSmoke"
+  DeleteRegKey HKCU "Software\HarnexInstallerSmoke"
 
 SectionEnd

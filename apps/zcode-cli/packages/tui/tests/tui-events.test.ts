@@ -4,7 +4,6 @@ import { SessionEventType, type SessionEvent } from "@zcode/contracts";
 import { applySessionEventToState } from "../src/app-events.js";
 import {
   appendAgentResult,
-  redactSensitivePromptForTranscript,
   submitDuringActiveTurn,
   submitIdleTurn,
 } from "../src/app-submit.js";
@@ -437,19 +436,38 @@ test("submitting compact slash command creates timeline row without a user row",
   assert.equal(state.messages[0]?.timeline?.command, "/compact keep failures");
 });
 
-test("redacts manual coding plan api keys from local transcript rows", () => {
-  assert.equal(
-    redactSensitivePromptForTranscript("/login zai-coding-plan-api-key zai-secret-key"),
-    "/login zai-coding-plan-api-key <redacted>",
-  );
-  assert.equal(
-    redactSensitivePromptForTranscript("/login bigmodel-coding-plan-api-key bm-secret-key"),
-    "/login bigmodel-coding-plan-api-key <redacted>",
-  );
-  assert.equal(
-    redactSensitivePromptForTranscript("/login zai-coding-plan-api-key"),
-    "/login zai-coding-plan-api-key",
-  );
+test("keeps removed login slash input as ordinary transcript text", async () => {
+  const state = createSessionEventState();
+  const options: TuiOptions = {
+    noColor: true,
+    stderr: process.stderr,
+    stdin: process.stdin,
+    stdout: process.stdout,
+    submitPrompt: async () => ({ response: "handled as a normal prompt" }),
+  };
+
+  await submitIdleTurn({
+    applyResult: (result: TuiSubmitPromptResult) => {
+      state.setMessages((current) => appendAgentResult(current, result));
+    },
+    applySessionEvent: state.apply,
+    draftAttachments: [],
+    options,
+    setBusy: () => {},
+    setDraftAttachments: () => {},
+    setDraftValue: () => {},
+    setLastError: () => {},
+    setLiveModelText: () => {},
+    setMessages: state.setMessages,
+    setSelection: () => {},
+    setSlashSelection: () => {},
+    setStatus: () => {},
+    setStatusDetails: () => {},
+    text: "/login zai-coding-plan-api-key secret-token",
+    turnRef: { current: undefined },
+  });
+
+  assert.equal(state.messages[0]?.content, "/login zai-coding-plan-api-key secret-token");
 });
 
 test("updates the model projection from model selected events", () => {

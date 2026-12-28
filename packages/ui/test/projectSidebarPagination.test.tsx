@@ -21,6 +21,7 @@ import type {
 } from "@/project-sidebar/contract.js";
 import { SIDEBAR_PURPOSE_SECTION_PREFERENCES_STORAGE_KEY } from "@/lib/sidebarPurposeSectionPreferences.js";
 import { useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
+import { pruneForegroundCompletionsOnNavigation } from "@/project-sidebar/useProjectUnreadSignals.js";
 
 function makeProject(index: number, overrides: Partial<VirtualProject> = {}): VirtualProject {
   return {
@@ -193,5 +194,17 @@ describe("ProjectSections pagination interaction", () => {
     );
     expect(renderedIds).toContain("rendered-project-8");
     expect(renderedIds.length).toBe(6);
+  });
+
+  it("drops unfinished foreground completions for tasks left during navigation", () => {
+    const completions = new Map([
+      ["workspace-a/task-a", { target: {} as never, written: false }],
+      ["workspace-b/task-b", { target: {} as never, written: false }],
+      ["workspace-c/task-c", { target: {} as never, written: true }],
+    ]);
+
+    pruneForegroundCompletionsOnNavigation(completions, "workspace-b/task-b");
+
+    expect([...completions.keys()]).toEqual(["workspace-b/task-b", "workspace-c/task-c"]);
   });
 });

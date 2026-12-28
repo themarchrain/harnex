@@ -19,6 +19,15 @@ interface ForegroundCompletionEntry {
 }
 type ForegroundCompletionMap = Map<string, ForegroundCompletionEntry>;
 
+export function pruneForegroundCompletionsOnNavigation(
+  foregroundCompletions: ForegroundCompletionMap,
+  currentTaskKey: string,
+): void {
+  for (const [key, entry] of foregroundCompletions) {
+    if (!entry.written && key !== currentTaskKey) foregroundCompletions.delete(key);
+  }
+}
+
 /** 目录 Provider 是唯一消费者；只保存接收水位与在途命令，不另存一份未读状态。 */
 export function useProjectUnreadSignals(
   scopes: Array<{ workspacePath: string; workspaceIdentity?: string }>,
@@ -196,6 +205,7 @@ export function useProjectUnreadSignals(
     window.addEventListener("focus", flushThenClear);
     document.addEventListener("visibilitychange", onVisibilityChange);
     const navigation = onTaskNavigationCommitted((target) => {
+      pruneForegroundCompletionsOnNavigation(foregroundCompletions, taskKey(target));
       for (const operation of pending) {
         if (
           operation.target.taskId === target.taskId &&

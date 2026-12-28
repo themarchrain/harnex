@@ -253,8 +253,7 @@ const SessionSourceHint = memo(function SessionSourceHint({ source }: { source: 
  * 为什么必须画出来而不是返回 null：静默跳过会让用户以为消息丢了，那比显示一条说明更失真。
  * rowId 与 turnId 都保留，所以它就停在原来那条消息的位置上，前后文不会错位。
  *
- * 用中性信息语义而不是 warning 色：会话本身没出错，只是这个 build 认不出其中一行——与
- * 与已删除的分享只读时间线的「部分内容需要更新 ZCode 查看」是同一视觉语言。
+ * 用中性信息语义而不是 warning 色：会话本身没出错，只是这个 build 认不出其中一行。
  */
 const UnreadableRowView = memo(function UnreadableRowView({
   row,
@@ -1797,9 +1796,8 @@ function MarkerDividerRow({
  * model-only 续跑轮）；goalSet/forkCreated 已在投影层停产（隐形行清零），
  * retryNotice·checkpointRestored 无 UI，default 分支兜底不渲染。
  *
- * 从 ConversationRowView 移入本安全边界文件：分享只读页原先自绘一套无图标、无 from→to 的
- * 简化分隔线，与 App 对话页长期不一致；两端改为共用本组件，Office 模式、模型目录、fork 跳转
- * 等宿主能力由调用方注入，本组件不读 store。
+ * 分隔线保持统一的图标与 from→to 信息；Office 模式、模型目录、fork 跳转等宿主能力由调用方注入，
+ * 本组件不读 store。
  */
 export const ConversationTimelineMarkerDivider = memo(function ConversationTimelineMarkerDivider({
   row,
@@ -1950,7 +1948,7 @@ export const ConversationTimelineMarkerDivider = memo(function ConversationTimel
 });
 
 
-/** timelineMarker 分隔线与分享只读页共用；这里只注入 App 宿主能力。 */
+/** timelineMarker 分隔线只注入 App 宿主能力。 */
 const TimelineMarkerRowView = memo(function TimelineMarkerRowView({
   row,
   context,
@@ -1960,7 +1958,7 @@ const TimelineMarkerRowView = memo(function TimelineMarkerRowView({
 }) {
   const isOfficeMode = useIsOfficeMode();
   // "已创建 worktree"是可展开的输出块，不是分隔线（docs/git/worktree.md §3.3）。
-  // 它依赖 App 侧 managed-worktrees 能力，留在宿主这里，不进分享只读页共用的分隔线组件。
+  // 它依赖 App 侧 managed-worktrees 能力，因此留在宿主渲染层。
   if (row.marker.type === "worktreeCreated") {
     return <WorktreeCreatedMarker rowId={row.rowId} output={row.marker.output} />;
   }

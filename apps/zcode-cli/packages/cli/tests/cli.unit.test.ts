@@ -791,13 +791,12 @@ test("honors configured locale before app creation when login is required", asyn
         assert.equal(startup.loginRequired, true);
         assert.equal(startup.locale, "zh-CN");
 
-        const pickerResult = await options.submitPrompt("/login", {
+        const removedCommandResult = await options.submitPrompt("/login", {
           abortSignal: new AbortController().signal,
         });
 
-        assert.equal(pickerResult.response, "选择 Coding Plan 提供商的配置方式。");
-        assert.equal(pickerResult.selection?.title, "配置 Coding Plan");
-        assert.equal(pickerResult.selection?.prompt, "选择登录或 API key 配置方式。");
+        assert.match(removedCommandResult.response ?? "", /Unknown command: \/login/);
+        assert.equal(removedCommandResult.selection, undefined);
         return 0;
       },
       userConfigPath: configPath,
@@ -1037,148 +1036,33 @@ test("rejects removed login and logout commands", async () => {
   }
 });
 
-test("parses login and logout slash commands", () => {
-  assert.deepEqual(parseSlashCommand("/login"), {
-    args: "",
-    name: "login",
-    rawName: "login",
-    type: "known",
-  });
-  assert.deepEqual(parseSlashCommand("/login zai-coding-plan"), {
-    args: "zai-coding-plan",
-    name: "login",
-    rawName: "login",
-    type: "known",
-  });
-  assert.deepEqual(parseSlashCommand("/logout"), {
-    args: "",
-    name: "logout",
-    rawName: "logout",
-    type: "known",
-  });
+test("treats removed login and logout slash commands as unknown", () => {
+  for (const command of ["/login", "/login zai-coding-plan", "/logout"]) {
+    assert.deepEqual(parseSlashCommand(command), {
+      args: command.includes(" ") ? command.slice(command.indexOf(" ") + 1) : "",
+      rawName: command.slice(1).split(/\s+/u, 1)[0],
+      type: "unknown",
+    });
+  }
 });
 
-test("command center handles login and logout locally", async () => {
-  let loginCalled = false;
-  let loginAbortSignal: AbortSignal | undefined;
-  let apiKeyCalled = false;
-  let logoutCalled = false;
-  const emittedEvents: Array<{
-    payload?: unknown;
-    sessionId?: unknown;
-    traceId?: unknown;
-    type?: string;
-  }> = [];
-  const commandCenter = createCommandCenter({
-    // 授权链接消息归属当前活动会话（TUI 首帧后已创建 App），但登录流程本身不向模型提交 prompt。
-    getApp: async () =>
-      ({
-        sessionId: "session-login",
-        traceId: "trace-login",
-        submitPrompt: async () => {
-          throw new Error("login must not submit a model prompt");
-        },
-      }) as never,
-    login: async (options) => {
-      loginCalled = true;
-      loginAbortSignal = options?.abortSignal;
-      await options?.onAuthorizeUrl?.({
-        authorize_url: "https://chat.z.ai/oauth/authorize?state=state",
-        expires_at: 1735000000,
-        flow_id: "flow-1",
-        poll_interval_sec: 2,
-      });
-      return {
-        configPath: "/home/test/.zcode/v2/model-selection.json",
-        credentialsPath: "/home/test/.zcode/v2/credentials.json",
-        model: "zai/glm-5.1",
-        providerId: "zai",
-        user: {
-          user_id: "u_1",
-          email: "alice@example.com",
-          name: "Alice",
-        },
-      };
-    },
-    configureApiKey: async (options) => {
-      apiKeyCalled = options.providerId === "bigmodel" && options.apiKey === "manual-key";
-      return {
-        configPath: "/home/test/.zcode/v2/model-selection.json",
-        model: "bigmodel/glm-5.1",
-        providerId: "bigmodel",
-      };
-    },
-    logout: async () => {
-      logoutCalled = true;
-      return {
-        credentialsPath: "/home/test/.zcode/v2/credentials.json",
-      };
-    },
-    resumeApp: async () => {
-      throw new Error("resume should not be called");
-    },
-  });
-
-  const pickerResult = await commandCenter("/login", {});
-  const loginAbort = new AbortController();
-  const loginResult = await commandCenter("/login zai-coding-plan", {
-    abortSignal: loginAbort.signal,
-    onEvent: async (event) => {
-      emittedEvents.push(event);
-    },
-  } as never);
-  const apiKeyResult = await commandCenter("/login bigmodel-coding-plan-api-key manual-key", {});
-  const logoutResult = await commandCenter("/logout", {});
-
-  assert.equal(pickerResult.selection?.items.length, 4);
-  assert.equal(pickerResult.selection?.filterable, false);
-  assert.equal(
-    pickerResult.selection?.items[0]?.pending?.primary,
-    "Waiting for Z.AI authorization",
-  );
-  assert.equal(pickerResult.selection?.items[2]?.input?.primary, "Enter Z.AI Coding Plan API Key");
-  assert.equal(pickerResult.selection?.items[2]?.input?.mask, true);
-  assert.equal(loginAbortSignal, loginAbort.signal);
-  assert.equal(loginCalled, true);
-  assert.equal(apiKeyCalled, true);
-  assert.equal(logoutCalled, true);
-  assert.equal(emittedEvents[0]?.type, "assistant_message");
-  assert.equal(emittedEvents[0]?.sessionId, "session-login");
-  assert.equal(emittedEvents[0]?.traceId, "trace-login");
-  assert.match(
-    String((emittedEvents[0]?.payload as { content?: string } | undefined)?.content),
-    /https:\/\/chat\.z\.ai\/oauth\/authorize/,
-  );
-  assert.match(loginResult.response, /Configured Z\.AI Coding Plan as Alice/);
-  assert.match(
-    loginResult.response,
-    /Model selection: \/home\/test\/\.zcode\/v2\/model-selection\.json/,
-  );
-  assert.match(apiKeyResult.response, /Configured BigModel Coding Plan/);
-  assert.match(logoutResult.response, /Logged out from Coding Plan accounts/);
-});
-
-test("command center localizes the Coding Plan setup picker", async () => {
+test("command center rejects removed login and logout slash commands", async () => {
   const commandCenter = createCommandCenter({
     getApp: async () => {
-      throw new Error("app should not be created");
+      throw new Error("removed slash commands must not create an app");
     },
-    getLocale: () => "zh-CN",
     resumeApp: async () => {
-      throw new Error("resume should not be called");
+      throw new Error("removed slash commands must not resume an app");
     },
   });
 
-  const result = await commandCenter("/login", {});
-
-  assert.equal(result.response, "选择 Coding Plan 提供商的配置方式。");
-  assert.equal(result.selection?.title, "配置 Coding Plan");
-  assert.equal(result.selection?.prompt, "选择登录或 API key 配置方式。");
-  assert.equal(result.selection?.filterable, false);
-  assert.match(result.selection?.items[0]?.secondary ?? "", /打开浏览器登录/);
-  assert.equal(result.selection?.items[2]?.input?.primary, "输入 Z.AI Coding Plan API Key");
-  assert.equal(result.selection?.items[2]?.input?.placeholder, "粘贴 API key");
+  for (const command of ["/login", "/logout"]) {
+    const result = await commandCenter(command, {});
+    assert.match(result.response ?? "", new RegExp(`Unknown command: \\/${command.slice(1)}`));
+    assert.equal(result.selection, undefined);
+  }
 });
+
 
 test("command center keeps local commands usable before login", async () => {
   let appCreated = false;
@@ -2790,10 +2674,11 @@ test("command center records accepted slash commands through the history port", 
   await submitPrompt("/help /model", {
     abortSignal: new AbortController().signal,
   });
-  await submitPrompt("/login zai-coding-plan-api-key secret-token", {
+  const removedCommandResult = await submitPrompt("/login zai-coding-plan-api-key secret-token", {
     abortSignal: new AbortController().signal,
   });
 
+  assert.match(removedCommandResult.response ?? "", /Unknown command: \/login/);
   assert.deepEqual(recorded, [{ input: "/help /model", kind: "slash_command" }]);
 });
 
