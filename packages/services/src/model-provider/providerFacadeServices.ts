@@ -31,6 +31,7 @@ export interface IProviderSettingsService {
   readonly onDidChange: Event<ProviderSettingsView>;
   getView(): Promise<ProviderSettingsView>;
   refresh(reason: string): Promise<ProviderSettingsView>;
+  refreshLocal(reason: string): Promise<ProviderSettingsView>;
   createPersonalProvider(
     input?: Parameters<ProviderSettingsFacade["createPersonalProvider"]>[0],
   ): Promise<ProviderSettingsCreationResult>;
@@ -120,6 +121,10 @@ export function createProviderSettingsService(
     refresh: async (reason) => {
       await ensureReady();
       return facade.refresh(reason);
+    },
+    refreshLocal: async (reason) => {
+      await ensureReady();
+      return facade.refreshLocal(reason);
     },
     createPersonalProvider: async (input) => {
       await ensureReady();

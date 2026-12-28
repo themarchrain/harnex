@@ -3,7 +3,11 @@
    （由 idle plan per-turn provider 在 agent 进程内直连，D33）。
    无内建重试：排队/退避语义在调用方（offPeakTaskService 轮询 / 适配层 D24）。 */
 import { z } from "zod";
-import { assertOfficialPlatformBlocked, type OffPeakTakeNumberAvailability } from "@zcode/shared";
+import {
+  assertOfficialPlatformRequestAllowed,
+  createOfficialPlatformRedirectRequest,
+  type OffPeakTakeNumberAvailability,
+} from "@zcode/shared";
 import type { ServiceLogger } from "../logger/serviceLogger.js";
 import {
   withRequestIdHeader,
@@ -137,6 +141,7 @@ export interface OffPeakServerClientDeps {
 }
 
 const REQUEST_TIMEOUT_MS = 10_000;
+const MAX_OFF_PEAK_REDIRECTS = 20;
 
 export interface OffPeakServerClient {
   getTakeNumberAvailability(): Promise<OffPeakTakeNumberAvailability>;
@@ -165,14 +170,61 @@ export function createOffPeakServerClient(deps: OffPeakServerClientDeps): OffPea
         "x-coding-plan-api-key": credentials.codingPlanApiKey,
         ...buildOffPeakPlanIdentityHeaders(credentials),
       });
-      const requestUrl = `${origin}/api/v1/off-peak${path}`;
-      assertOfficialPlatformBlocked(requestUrl);
-      const response = await fetchImpl(requestUrl, {
-        method,
-        headers,
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        signal: controller.signal,
-      });
+      const requestUrl = new URL(`${origin}/api/v1/off-peak${path}`);
+      let currentUrl = requestUrl;
+      let currentMethod: "GET" | "POST" = method;
+      let currentHeaders = headers;
+      let currentBody = body === undefined ? undefined : JSON.stringify(body);
+      let response: Response | undefined;
+      for (let redirectCount = 0; ; redirectCount += 1) {
+        assertOfficialPlatformRequestAllowed({
+          headers: currentHeaders,
+          hasBody: currentBody !== undefined,
+          method: currentMethod,
+          url: currentUrl,
+        });
+        response = await fetchImpl(currentUrl.href, {
+          method: currentMethod,
+          headers: currentHeaders,
+          ...(currentBody === undefined ? {} : { body: currentBody }),
+          signal: controller.signal,
+          redirect: "manual",
+        });
+        const redirect = createOfficialPlatformRedirectRequest(
+          {
+            body: currentBody,
+            headers: currentHeaders,
+            method: currentMethod,
+            url: currentUrl,
+          },
+          {
+            location: response.headers.get("location"),
+            status: response.status,
+          },
+        );
+        if (!redirect) break;
+        if (redirectCount >= MAX_OFF_PEAK_REDIRECTS) {
+          await response.body?.cancel().catch(() => undefined);
+          throw new Error(`Too many redirects while requesting ${requestUrl.href}`);
+        }
+        try {
+          assertOfficialPlatformRequestAllowed({
+            headers: redirect.headers,
+            hasBody: redirect.body !== undefined,
+            method: redirect.method,
+            url: redirect.url,
+          });
+        } catch (error) {
+          await response.body?.cancel().catch(() => undefined);
+          throw error;
+        }
+        currentUrl = redirect.url;
+        currentMethod = redirect.method as "GET" | "POST";
+        currentHeaders = redirect.headers;
+        currentBody = redirect.body;
+        await response.body?.cancel().catch(() => undefined);
+      }
+      if (!response) throw new Error("off-peak request did not produce a response");
       const text = await response.text();
       const json: unknown = text ? safeJsonParse(text) : {};
       if (!response.ok) {

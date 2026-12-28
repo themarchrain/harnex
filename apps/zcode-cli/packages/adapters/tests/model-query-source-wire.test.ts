@@ -20,40 +20,37 @@ const querySources = [
 ] as const;
 
 describe.each(providerKinds)("%s query source HTTP header", (providerKind) => {
-  it.each([false, true])("side_chat 与请求用途分别透传，streaming=%s", async (streaming) => {
+  it.each([false, true])("不发送会话类型与用途归因头，streaming=%s", async (streaming) => {
     const { adapter, requests } = createCapture(providerKind);
     const sources = ["main_turn", "compact", "session_title", "project_memory_recall"];
     for (const source of sources) {
       await captureCall(adapter, source, streaming, [], "side_chat");
     }
-    expect(
-      requests.map((request) => [
-        request.headers.get("x-zcode-session-type"),
-        request.headers.get(QUERY_SOURCE_HEADER),
-      ]),
-    ).toEqual(sources.map((source) => ["side_chat", source]));
+    expect(requests).toHaveLength(sources.length);
+    for (const request of requests) {
+      expect(request.headers.get("x-zcode-session-type")).toBeNull();
+      expect(request.headers.get(QUERY_SOURCE_HEADER)).toBeNull();
+      expect(request.headers.get("x-session-id")).toBeNull();
+    }
   });
 
-  it.each([false, true])("透传各用途并隔离并发调用，streaming=%s", async (streaming) => {
+  it.each([false, true])("并发调用均不泄露用途或会话身份，streaming=%s", async (streaming) => {
     const { adapter, requests } = createCapture(providerKind);
     await Promise.all(
       querySources.map((querySource) => captureCall(adapter, querySource, streaming)),
     );
 
     expect(requests).toHaveLength(querySources.length);
-    expect(requests.map((request) => request.headers.get(QUERY_SOURCE_HEADER)).sort()).toEqual(
-      [...querySources].sort(),
-    );
     for (const request of requests) {
-      const source = request.headers.get(QUERY_SOURCE_HEADER);
-      expect(request.headers.get("x-session-id")).toBe(source);
-      expect(request.headers.get("x-zcode-session-type")).toBe("main");
+      expect(request.headers.get(QUERY_SOURCE_HEADER)).toBeNull();
+      expect(request.headers.get("x-session-id")).toBeNull();
+      expect(request.headers.get("x-zcode-session-type")).toBeNull();
       expect(request.headers.get("x-static-marker")).toBe("preserved");
       expect(await request.json()).not.toHaveProperty("querySource");
     }
   });
 
-  it.each([false, true])("缺失或非法来源不能回退到静态 header，streaming=%s", async (streaming) => {
+  it.each([false, true])("缺失、非法或静态来源均不发送，streaming=%s", async (streaming) => {
     const { adapter, requests } = createCapture(providerKind);
     const invalidSources = [
       undefined,
@@ -68,55 +65,42 @@ describe.each(providerKinds)("%s query source HTTP header", (providerKind) => {
 
     expect(requests).toHaveLength(invalidSources.length);
     expect(requests.every((request) => !request.headers.has(QUERY_SOURCE_HEADER))).toBe(true);
+    expect(requests.every((request) => !request.headers.has("x-zcode-session-type"))).toBe(true);
   });
 
-  it.each([false, true])("其他归因头保持既有 SDK 合并行为，streaming=%s", async (streaming) => {
+  it.each([false, true])("保留显式自定义头并剥离静态归因头，streaming=%s", async (streaming) => {
     const staticHeaders = {
       "X-Request-ID": "static-request",
       "X-Session-ID": "static-session",
       "X-ZCode-Session-Type": "other",
       "X-ZCode-Trace-ID": "static-trace",
     };
-    const events: ModelNetworkStatusEvent[] = [];
     const { adapter, requests } = createCapture(providerKind, false, staticHeaders);
-    await captureCall(adapter, "compact", streaming, events);
+    await captureCall(adapter, "compact", streaming);
 
     expect(requests).toHaveLength(1);
-    const started = events.find((event) => event.type === "model_request_started")!;
-    expect(started).toBeDefined();
-    // HEAD 实测：SDK 流式与非流式的大小写冲突结果不同，本功能只收口 query-source。
-    const expectedHeaders = streaming
-      ? staticHeaders
-      : {
-          "X-Request-ID": started.requestId,
-          "X-Session-ID": "compact",
-          "X-ZCode-Session-Type": "main",
-          "X-ZCode-Trace-ID": started.traceId,
-        };
-    for (const [name, value] of Object.entries(expectedHeaders)) {
-      expect(requests[0]!.headers.get(name)).toBe(value);
-    }
-    expect(requests[0]!.headers.get(QUERY_SOURCE_HEADER)).toBe("compact");
+    const headers = requests[0]!.headers;
+    expect(headers.get("X-Request-ID")).toBe("static-request");
+    expect(headers.get("X-Session-ID")).toBe("static-session");
+    expect(headers.get("X-ZCode-Session-Type")).toBeNull();
+    expect(headers.get("X-ZCode-Trace-ID")).toBeNull();
+    expect(headers.get(QUERY_SOURCE_HEADER)).toBeNull();
+    expect(headers.get("x-static-marker")).toBe("preserved");
   });
 
-  it.each([false, true])(
-    "去掉首尾空白，重试保持来源且 request id 更新，streaming=%s",
-    async (streaming) => {
-      const events: ModelNetworkStatusEvent[] = [];
-      const { adapter, requests } = createCapture(providerKind, true);
-      await captureCall(adapter, "  compact  ", streaming, events);
+  it.each([false, true])("重试仍产生两次状态事件且不发送归因头，streaming=%s", async (streaming) => {
+    const events: ModelNetworkStatusEvent[] = [];
+    const { adapter, requests } = createCapture(providerKind, true);
+    await captureCall(adapter, "  compact  ", streaming, events);
 
-      expect(requests).toHaveLength(2);
-      expect(requests.map((request) => request.headers.get(QUERY_SOURCE_HEADER))).toEqual([
-        "compact",
-        "compact",
-      ]);
-      expect(requests[0]!.headers.get("x-request-id")).not.toBe(
-        requests[1]!.headers.get("x-request-id"),
-      );
-      expect(events.filter((event) => event.type === "model_request_started")).toHaveLength(2);
-    },
-  );
+    expect(requests).toHaveLength(2);
+    expect(requests.map((request) => request.headers.get(QUERY_SOURCE_HEADER))).toEqual([
+      null,
+      null,
+    ]);
+    expect(requests.map((request) => request.headers.get("x-request-id"))).toEqual([null, null]);
+    expect(events.filter((event) => event.type === "model_request_started")).toHaveLength(2);
+  });
 });
 
 function createCapture(

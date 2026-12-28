@@ -4,6 +4,50 @@ const PUBLIC_STATIC_ASSET_PATH_PREFIXES = [
   "/zcode/preinstalled-tools/",
   "/zcode/official-plugin/",
 ] as const;
+const OFFICIAL_PLATFORM_BLOCKED_MESSAGE = "Official platform endpoint is disabled";
+const STATIC_ASSET_ALLOWED_METHODS = new Set(["GET", "HEAD"]);
+const CREDENTIAL_HEADER_NAMES = new Set([
+  "authorization",
+  "proxy-authorization",
+  "cookie",
+  "x-api-key",
+  "x-goog-api-key",
+  "x-coding-plan-api-key",
+  "api-key",
+  "x-api-token",
+  "x-zhipuai-api-key",
+  "x-bigmodel-api-key",
+  "x-bigmodel-authorization",
+  "x-marketplace-token",
+  "x-provider-token",
+  "x-zcode-authorization",
+  "x-zcode-intranet-token",
+]);
+const STATIC_ASSET_TELEMETRY_HEADER_NAMES = new Set([
+  "x-request-id",
+  "x-session-id",
+  "x-query-id",
+  "x-trace-id",
+  "traceparent",
+  "tracestate",
+  "x-title",
+  "x-platform",
+  "x-client-language",
+  "x-client-timezone",
+]);
+const REDIRECT_BODY_HEADER_NAMES = [
+  "content-encoding",
+  "content-language",
+  "content-location",
+  "content-length",
+  "content-type",
+];
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+type HeaderInput =
+  | Headers
+  | Readonly<Record<string, string>>
+  | readonly (readonly [string, string])[];
 
 function parseUrlInput(input: string | URL): URL | null {
   if (input instanceof URL) {
@@ -78,9 +122,116 @@ export function shouldBlockOfficialPlatformUrl(input: string | URL): boolean {
 }
 
 export function assertOfficialPlatformBlocked(input: string | URL): void {
-  if (!shouldBlockOfficialPlatformUrl(input)) {
+  const url = parseUrlInput(input);
+  if (url === null || !shouldBlockOfficialPlatformUrl(url)) {
     return;
   }
-  const url = parseUrlInput(input);
-  throw new Error(`Official platform endpoint is disabled: ${url?.origin ?? "official"}`);
+  throw new Error(`${OFFICIAL_PLATFORM_BLOCKED_MESSAGE}: ${url.origin}`);
+}
+
+export interface OfficialPlatformRequestPolicyInput {
+  readonly url: string | URL;
+  readonly method?: string;
+  readonly headers?: HeaderInput;
+  readonly hasBody?: boolean;
+}
+
+/** Static asset whitelist is read-only: GET/HEAD, no body, and no credential or telemetry headers. */
+export function assertOfficialPlatformRequestAllowed(
+  input: OfficialPlatformRequestPolicyInput,
+): void {
+  const url = parseUrlInput(input.url);
+  if (url === null) {
+    return;
+  }
+  if (isOfficialPlatformHost(url.hostname) && !isAllowedPublicStaticAssetUrl(url)) {
+    throw new Error(`${OFFICIAL_PLATFORM_BLOCKED_MESSAGE}: ${url.origin}`);
+  }
+  if (!isAllowedPublicStaticAssetUrl(url)) {
+    return;
+  }
+  const method = (input.method ?? "GET").toUpperCase();
+  if (!STATIC_ASSET_ALLOWED_METHODS.has(method)) {
+    throw new Error(`Official static asset endpoint only allows GET and HEAD: ${method}`);
+  }
+  if (input.hasBody) {
+    throw new Error("Official static asset endpoint does not allow request bodies");
+  }
+  for (const name of readHeaderNames(input.headers)) {
+    if (isStaticAssetForbiddenHeader(name)) {
+      throw new Error(`Official static asset endpoint rejects request header: ${name}`);
+    }
+  }
+}
+
+export function stripOfficialPlatformCredentialHeaders(headers: Headers): void {
+  for (const name of [...headers.keys()]) {
+    if (CREDENTIAL_HEADER_NAMES.has(name.toLowerCase())) {
+      headers.delete(name);
+    }
+  }
+}
+
+export function stripOfficialPlatformStaticAssetHeaders(headers: Headers): void {
+  for (const name of [...headers.keys()]) {
+    const lower = name.toLowerCase();
+    if (CREDENTIAL_HEADER_NAMES.has(lower) || isStaticAssetTelemetryHeader(lower)) {
+      headers.delete(name);
+    }
+  }
+}
+
+export interface OfficialPlatformRedirectRequest<TBody = unknown> {
+  readonly body?: TBody;
+  readonly headers: Headers;
+  readonly method: string;
+  readonly url: URL;
+}
+
+export function createOfficialPlatformRedirectRequest<TBody>(
+  request: OfficialPlatformRedirectRequest<TBody>,
+  response: { readonly status: number; readonly location: string | null },
+): OfficialPlatformRedirectRequest<TBody> | null {
+  if (!REDIRECT_STATUSES.has(response.status) || !response.location) {
+    return null;
+  }
+  const redirectUrl = new URL(response.location, request.url);
+  const method = request.method.toUpperCase();
+  const switchesToGet =
+    ((response.status === 301 || response.status === 302) && method === "POST") ||
+    (response.status === 303 && method !== "GET" && method !== "HEAD");
+  const headers = new Headers(request.headers);
+  if (redirectUrl.origin !== request.url.origin) {
+    stripOfficialPlatformCredentialHeaders(headers);
+  }
+  if (isAllowedPublicStaticAssetUrl(redirectUrl)) {
+    stripOfficialPlatformStaticAssetHeaders(headers);
+  }
+  if (switchesToGet) {
+    for (const name of REDIRECT_BODY_HEADER_NAMES) {
+      headers.delete(name);
+    }
+  }
+  return {
+    ...(!switchesToGet && request.body !== undefined ? { body: request.body } : {}),
+    headers,
+    method: switchesToGet ? "GET" : method,
+    url: redirectUrl,
+  };
+}
+
+function readHeaderNames(headers: HeaderInput | undefined): string[] {
+  if (!headers) return [];
+  if (headers instanceof Headers) return [...headers.keys()];
+  if (Array.isArray(headers)) return headers.map(([name]) => name);
+  return Object.keys(headers);
+}
+
+function isStaticAssetTelemetryHeader(lowerName: string): boolean {
+  return lowerName.startsWith("x-zcode-") || STATIC_ASSET_TELEMETRY_HEADER_NAMES.has(lowerName);
+}
+
+function isStaticAssetForbiddenHeader(name: string): boolean {
+  const lower = name.toLowerCase();
+  return CREDENTIAL_HEADER_NAMES.has(lower) || isStaticAssetTelemetryHeader(lower);
 }

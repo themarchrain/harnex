@@ -227,21 +227,25 @@ describe(`${MARKER}: 远端 daemon 正在 starting 时连接，以及远端 agen
     const capturePath = process.env.E2E_PROVIDER_CAPTURE_PATH?.trim();
     if (!capturePath) throw new Error(`${MARKER}: E2E_PROVIDER_CAPTURE_PATH 未配置`);
     const capture = JSON.parse(await readFile(capturePath, "utf8")) as E2ENetworkCaptureArtifact;
-    // 远端 agent 运行在 Linux 容器内，X-Platform 区分远端与本机发出的模型请求。
     const remoteRequests = capture.records
       .filter((record) => record.path.includes("/chat/completions"))
-      .filter((record) => record.requestHeaders["x-platform"]?.startsWith("linux-"))
       .map((record) => ({
         platform: record.requestHeaders["x-platform"],
         userAgent: record.requestHeaders["user-agent"],
         appVersion: record.requestHeaders["x-zcode-app-version"],
+        sessionType: record.requestHeaders["x-zcode-session-type"],
+        sessionId: record.requestHeaders["x-session-id"],
+        querySource: record.requestHeaders["x-zcode-query-source"],
       }));
     facts.remoteRequests = remoteRequests;
     expect(remoteRequests.length).toBeGreaterThan(0);
     for (const request of remoteRequests) {
-      // AI SDK 会在产品标识后追加 ai-sdk/runtime 片段；断言首个产品标识是 App 版本。
-      expect(request.userAgent?.split(" ")[0]).toBe(`ZCode/${appVersion}`);
-      expect(request.appVersion).toBe(appVersion);
+      expect(request.userAgent ?? "").not.toContain("ZCode/");
+      expect(request.appVersion).toBeUndefined();
+      expect(request.platform).toBeUndefined();
+      expect(request.sessionType).toBeUndefined();
+      expect(request.sessionId).toBeUndefined();
+      expect(request.querySource).toBeUndefined();
     }
   });
 });

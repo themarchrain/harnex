@@ -20,9 +20,28 @@ export async function refreshRootProviderState(
   }
 }
 
+export async function refreshRootProviderStateLocal(
+  services: RootProviderStateServices,
+): Promise<void> {
+  try {
+    await services.providerSettingsService.refreshLocal(
+      "root-provider-state-local-refresh",
+    );
+  } catch (error) {
+    logger.error("[Root] 刷新本地 Provider Runtime 失败:", error);
+  }
+}
+
 export function useRootProviderStateRefresh(services: IServiceAccessor) {
   return useCallback(
     () => refreshRootProviderState(services),
+    [services.providerSettingsService],
+  );
+}
+
+export function useRootProviderStateLocalRefresh(services: IServiceAccessor) {
+  return useCallback(
+    () => refreshRootProviderStateLocal(services),
     [services.providerSettingsService],
   );
 }

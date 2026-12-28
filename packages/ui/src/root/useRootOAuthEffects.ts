@@ -54,6 +54,7 @@ export function useRootOAuthEffects({
   platform,
   services,
   refreshProviderState,
+  refreshProviderStateLocal,
   refreshAppSettings,
   setUser,
   setIsRestoringOAuthSession,
@@ -67,6 +68,7 @@ export function useRootOAuthEffects({
   platform: IPlatformService;
   services: IServiceAccessor;
   refreshProviderState: () => Promise<void>;
+  refreshProviderStateLocal: () => Promise<void>;
   refreshAppSettings?: () => Promise<void>;
   setUser: (user: UserInfo | null) => void;
   setIsRestoringOAuthSession: (restoring: boolean) => void;
@@ -123,8 +125,8 @@ export function useRootOAuthEffects({
       setIsRestoringOAuthSession(false);
 
       try {
-        // OAuth 会话恢复与 Provider Runtime 刷新保持后台执行，避免首屏等待网络链路。
-        await refreshProviderState();
+        // 启动只重读本地 Provider Runtime，不发起账号或订阅网络刷新。
+        await refreshProviderStateLocal();
       } catch (error) {
         // 启动刷新失败不能跳过后续订阅，否则网络恢复后账号失效协调也永久停止。
         // 保留当前事实，继续由 Provider View 的正常更新驱动，不另起重试循环。
@@ -141,7 +143,7 @@ export function useRootOAuthEffects({
     intl,
     onReauthenticationRequired,
     refreshAppSettings,
-    refreshProviderState,
+    refreshProviderStateLocal,
     requestAlert,
     services,
     setIsRestoringOAuthSession,

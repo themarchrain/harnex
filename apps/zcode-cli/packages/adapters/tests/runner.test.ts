@@ -912,13 +912,7 @@ describe("AiSdkModelAdapter", () => {
       messages: [{ role: "user", content: "Ping" }],
     });
 
-    expect(captured?.headers).toEqual({
-      "x-query-id": "generate",
-      "x-request-id": "model_req_generate",
-      "x-session-id": "generate",
-      "x-zcode-session-type": "main",
-      "x-zcode-trace-id": "trace_generate",
-    });
+    expect(captured?.headers).toEqual({});
   });
 
   it("writes raw AI SDK request and response bodies in development mode", async () => {
@@ -2062,18 +2056,11 @@ describe("AiSdkModelAdapter", () => {
       requestId: events[3].requestId,
       type: "model_request_completed",
     });
-    expect(captured[0]?.headers).toMatchObject({
-      "x-request-id": "model_req_1",
-      "x-zcode-session-type": "main",
-    });
-    expect(captured[1]?.headers).toMatchObject({
-      "x-request-id": events[3].requestId,
-      "x-zcode-session-type": "main",
-      "x-zcode-trace-id": "trace_retry",
-    });
+    expect(captured[0]?.headers).toEqual({});
+    expect(captured[1]?.headers).toEqual({});
   });
 
-  it("keeps OpenCode Go session header stable across generate retries", async () => {
+  it("does not send OpenCode Go session headers across generate retries", async () => {
     const captured: AiSdkGenerateTextOptions[] = [];
     let attempts = 0;
     const runtime: AiSdkModelRuntime = {
@@ -2119,9 +2106,7 @@ describe("AiSdkModelAdapter", () => {
     });
 
     expect(captured).toHaveLength(2);
-    expect(
-      captured.map((options) => (options.headers as Record<string, string>)["x-opencode-session"]),
-    ).toEqual(["conversation_stable", "conversation_stable"]);
+    expect(captured.every((options) => (options.headers as Record<string, string>)["x-opencode-session"] === undefined)).toBe(true);
   });
 
   it("retries one rejected Anthropic thinking signature and records each request-local attempt", async () => {
@@ -3469,13 +3454,7 @@ describe("AiSdkModelAdapter", () => {
       events.push(event);
     }
 
-    expect(captured?.headers).toEqual({
-      "x-query-id": "stream",
-      "x-request-id": "model_req_stream",
-      "x-session-id": "stream",
-      "x-zcode-session-type": "subagent",
-      "x-zcode-trace-id": "trace_stream",
-    });
+    expect(captured?.headers).toEqual({});
     expect(captured?.allowSystemInMessages).toBe(true);
     expect(events).toEqual([
       { type: "text_delta", id: "1", text: "he" },
@@ -3647,15 +3626,8 @@ describe("AiSdkModelAdapter", () => {
       requestId: statusEvents[3].requestId,
       type: "model_request_completed",
     });
-    expect(captured[0]?.headers).toMatchObject({
-      "x-request-id": "model_req_stream_retry",
-      "x-zcode-session-type": "subagent",
-    });
-    expect(captured[1]?.headers).toMatchObject({
-      "x-request-id": statusEvents[3].requestId,
-      "x-zcode-session-type": "subagent",
-      "x-zcode-trace-id": "trace_stream_retry",
-    });
+    expect(captured[0]?.headers).toEqual({});
+    expect(captured[1]?.headers).toEqual({});
     expect(streamEvents).toEqual([
       { type: "start" },
       { type: "text_delta", id: "retry-text", text: "ok" },

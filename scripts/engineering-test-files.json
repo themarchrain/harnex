@@ -199,5 +199,9 @@
   "packages/services/test/workspaceFileIgnore.test.ts",
   "packages/services/test/projectConfigPaths.test.ts",
   "packages/ui/test/skillsSection.test.tsx",
-  "packages/ui/test/toast.test.ts"
+  "packages/ui/test/toast.test.ts",
+  "packages/ui/test/trustedImageUrl.test.ts",
+  "packages/services/test/providerStartupIsolation.test.ts",
+  "packages/services/test/offPeakTaskServiceLocalDisabled.test.ts",
+  "packages/ui/test/startupProviderRefreshIsolation.test.ts"
 ]

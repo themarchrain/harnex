@@ -10,7 +10,7 @@ import type {
   AiSdkStreamTextOptions,
   ResolvedAiSdkModel,
 } from "./runner-runtime.js";
-import { createModelRequestAttributionHeaders, type ModelStatusContext } from "./runner-status.js";
+import type { ModelStatusContext } from "./runner-status.js";
 import { withoutContextOwnedModelHeaders } from "./model-request-headers.js";
 
 type ExperimentalIncludeWithResponseBody = {
@@ -27,14 +27,8 @@ export function shouldIncludeStreamResponseBody(resolved: ResolvedAiSdkModel): b
 
 function mergeRequestHeaders(
   providerHeaders: Record<string, string> | undefined,
-  attributionHeaders: Record<string, string>,
 ): Record<string, string> {
-  // 通用大小写去重会改变旧归因头的 SDK 合并结果；只剔除调用上下文独占的 query-source 与
-  // session-features 静态值。
-  return {
-    ...withoutContextOwnedModelHeaders(providerHeaders),
-    ...attributionHeaders,
-  };
+  return withoutContextOwnedModelHeaders(providerHeaders);
 }
 
 export function createGenerateTextOptions(input: {
@@ -84,7 +78,6 @@ export function createGenerateTextOptions(input: {
     abortSignal: input.request.abortSignal,
     headers: mergeRequestHeaders(
       toolSearchHeaders(input.resolved.headers, input.request.toolSearchEnabled),
-      createModelRequestAttributionHeaders(input.statusContext),
     ),
     // ZCode owns system-message construction in core/context. Keep AI SDK from
     // printing its generic system-message warning to process stderr.
@@ -138,7 +131,6 @@ export function createStreamTextOptions(input: {
     abortSignal: input.request.abortSignal,
     headers: mergeRequestHeaders(
       toolSearchHeaders(input.resolved.headers, input.request.toolSearchEnabled),
-      createModelRequestAttributionHeaders(input.statusContext),
     ),
     // ZCode owns system-message construction in core/context. Keep AI SDK from
     // printing its generic system-message warning to process stderr.

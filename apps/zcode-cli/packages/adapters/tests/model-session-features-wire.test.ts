@@ -3,14 +3,13 @@ import type { ModelRequestSessionFeature } from "@zcode/contracts";
 import { TestAiSdkModelAdapter, TestProviderConfigFixture } from "./test-provider-config.js";
 import { executeAdapterGenerateText, executeAdapterStreamText } from "./test-adapter-model.js";
 
-// 规格：docs/design/v2/model/session-features-header.md。经正式 SDK 发出的 HTTP 请求验证。
 const SESSION_FEATURES_HEADER = "x-zcode-session-features";
 const CAPTURE_ERROR = "session features captured";
 afterEach(() => vi.unstubAllGlobals());
 const providerKinds = ["anthropic", "openai", "openai-compatible"] as const;
 
 describe.each(providerKinds)("%s session features HTTP header", (providerKind) => {
-  it.each([false, true])("写出排序后的标签，并隔离并发调用，streaming=%s", async (streaming) => {
+  it.each([false, true])("不发送标签，并剥离静态配置值，streaming=%s", async (streaming) => {
     const { adapter, requests } = createCapture(providerKind);
     await Promise.all([
       captureCall(adapter, streaming, "sess_both", ["workflow_cmd", "workflow_auto"]),
@@ -19,35 +18,25 @@ describe.each(providerKinds)("%s session features HTTP header", (providerKind) =
     ]);
 
     expect(requests).toHaveLength(3);
-    const bySession = new Map(
-      requests.map((request) => [
-        request.headers.get("x-session-id"),
-        request.headers.get(SESSION_FEATURES_HEADER),
-      ]),
-    );
-    expect(bySession).toEqual(
-      new Map([
-        ["both", "workflow_auto,workflow_cmd"],
-        ["auto", "workflow_auto"],
-        ["none", null],
-      ]),
-    );
     for (const request of requests) {
+      expect(request.headers.get(SESSION_FEATURES_HEADER)).toBeNull();
+      expect(request.headers.get("x-session-id")).toBeNull();
       expect(request.headers.get("x-static-marker")).toBe("preserved");
       expect(await request.text()).not.toContain("workflow_auto");
     }
   });
 
   it.each([false, true])(
-    "重试保持标签，静态同名 header 不回退，streaming=%s",
+    "重试仍不发送标签，静态同名 header 不回退，streaming=%s",
     async (streaming) => {
       const { adapter, requests } = createCapture(providerKind, true);
       await captureCall(adapter, streaming, "sess_retry", ["workflow_cmd"]);
       await captureCall(adapter, streaming, "sess_retry_empty", []);
 
+      expect(requests).toHaveLength(4);
       expect(requests.map((request) => request.headers.get(SESSION_FEATURES_HEADER))).toEqual([
-        "workflow_cmd",
-        "workflow_cmd",
+        null,
+        null,
         null,
         null,
       ]);

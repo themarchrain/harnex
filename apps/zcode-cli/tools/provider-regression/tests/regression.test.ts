@@ -58,9 +58,9 @@ describe("provider regression", () => {
       await rm(f.dir, { recursive: true, force: true });
     }
   });
-  it("并行实例有独立会话，入口所需会话头沿现有 Adapter 生成", async () => {
+  it("并行实例不发送会话归因头", async () => {
     const f = await fixture();
-    const sessions: (string | null)[] = [];
+    let calls = 0;
     try {
       const providers = JSON.parse(await readFile(f.options.providersFile, "utf8"));
       providers.providerRules[0].config.api = {
@@ -75,17 +75,15 @@ describe("provider regression", () => {
       const report = await runRegression({
         ...f.options,
         transport: async (_url, init) => {
+          calls += 1;
           const headers = new Headers(init?.headers);
-          const session = headers.get("x-session-id");
-          sessions.push(session);
-          expect(session).toBeTruthy();
-          expect(headers.get("x-opencode-session")).toBe(session);
+          expect(headers.get("x-session-id")).toBeNull();
+          expect(headers.get("x-opencode-session")).toBeNull();
           return chatResponse();
         },
       });
       expect(report.rows.every((row) => row.status === "passed")).toBe(true);
-      expect(sessions).toHaveLength(2);
-      expect(new Set(sessions).size).toBe(2);
+      expect(calls).toBe(2);
     } finally {
       await rm(f.dir, { recursive: true, force: true });
     }
@@ -331,7 +329,6 @@ describe("provider regression", () => {
     async (answer) => {
       const f = await fixture();
       const bodies: any[] = [];
-      const sessions: (string | null)[] = [];
       try {
         await writeFile(f.options.listFile, JSON.stringify({ ...f.list, caseIds: ["TOOL-001"] }));
         const r = await runRegression({
@@ -339,7 +336,7 @@ describe("provider regression", () => {
           transport: async (_url, init) => {
             const body = JSON.parse(String(init?.body));
             bodies.push(body);
-            sessions.push(new Headers(init?.headers).get("x-session-id"));
+            expect(new Headers(init?.headers).get("x-session-id")).toBeNull();
             const count = bodies.length;
             const message =
               count < 3
@@ -389,8 +386,6 @@ describe("provider regression", () => {
         expect(r.rows[0].status, r.rows[0].detail).toBe(answer ? "passed" : "failed");
         if (answer) expect(bodies).toHaveLength(3);
         else expect(bodies.length).toBeGreaterThanOrEqual(3);
-        expect(sessions.every(Boolean)).toBe(true);
-        expect(new Set(sessions).size).toBe(1);
         expect(
           bodies[2].messages.filter((m: any) => m.role === "tool").map((m: any) => m.tool_call_id),
         ).toEqual(["call-1", "call-2"]);

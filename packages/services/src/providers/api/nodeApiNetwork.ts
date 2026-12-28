@@ -1,7 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { rootCertificates } from "node:tls";
 import { Agent, ProxyAgent, WebSocket, fetch as undiciFetch, type Dispatcher } from "undici";
-import { shouldBlockOfficialPlatformUrl } from "@zcode/shared";
+import {
+  assertOfficialPlatformRequestAllowed,
+  createOfficialPlatformRedirectRequest,
+  isOfficialPlatformUrl,
+} from "@zcode/shared";
 
 export interface HostApiNetworkOptions {
   httpProxy?: string;
@@ -204,21 +208,56 @@ export function createHostApiNetworkTransport(
   };
 
   const fetch: typeof globalThis.fetch = async (input, init) => {
-    const requestUrl = input instanceof Request ? input.url : String(input);
-    if (shouldBlockOfficialPlatformUrl(requestUrl)) {
-      throw new Error("Official platform endpoint is disabled");
+    let request = await normalizeHostFetchRequest(input, init);
+    for (let redirectCount = 0; ; redirectCount += 1) {
+      assertOfficialPlatformRequestAllowed({
+        headers: request.headers,
+        hasBody: request.body !== undefined && request.body.byteLength > 0,
+        method: request.method,
+        url: request.url,
+      });
+      const { dispatcher } = await resolveDispatcher(request.url.href);
+      const requestInit: RequestInit = {
+        ...(request.body ? { body: new Uint8Array(request.body) } : {}),
+        headers: request.headers,
+        method: request.method,
+        redirect: "manual",
+        ...(request.signal !== undefined ? { signal: request.signal } : {}),
+      };
+      const response = dispatcher
+        ? await fetchWithDispatcher(
+            request.url.href,
+            {
+              ...requestInit,
+              dispatcher,
+            } as Omit<RequestInit, "dispatcher"> & { dispatcher: Dispatcher },
+          )
+        : await globalThis.fetch(request.url.href, requestInit);
+      const redirect = createOfficialPlatformRedirectRequest(request, {
+        location: response.headers.get("location"),
+        status: response.status,
+      });
+      if (!redirect) {
+        return response;
+      }
+      if (redirectCount >= MAX_HOST_REDIRECTS) {
+        await response.body?.cancel().catch(() => {});
+        throw new Error(`Too many redirects while requesting ${request.url.href}`);
+      }
+      try {
+        assertOfficialPlatformRequestAllowed({
+          headers: redirect.headers,
+          hasBody: redirect.body !== undefined,
+          method: redirect.method,
+          url: redirect.url,
+        });
+      } catch (error) {
+        await response.body?.cancel().catch(() => {});
+        throw error;
+      }
+      request = { ...redirect, signal: request.signal };
+      await response.body?.cancel().catch(() => {});
     }
-    const { dispatcher } = await resolveDispatcher(requestUrl);
-    if (!dispatcher) {
-      return globalThis.fetch(input as Parameters<typeof fetch>[0], init);
-    }
-    return fetchWithDispatcher(
-      input as unknown as string,
-      {
-        ...init,
-        dispatcher,
-      } as Omit<RequestInit, "dispatcher"> & { dispatcher: Dispatcher },
-    );
   };
 
   const startDispose = (mode: "close" | "destroy"): Promise<void> => {
@@ -256,7 +295,7 @@ export function createHostApiNetworkTransport(
   // 修复原因：语音输入的 WebSocket 曾用 Node 全局 WebSocket 直连，绕过用户配置的代理和 CA，
   // 在只能经代理出网的环境里 ticket 能申请成功、音频连接却失败。改为与 fetch 共用选路和 dispatcher。
   const createWebSocket = async (url: string): Promise<HostWebSocketConnection> => {
-    if (shouldBlockOfficialPlatformUrl(url)) {
+    if (isOfficialPlatformUrl(url)) {
       throw new Error("Official platform endpoint is disabled");
     }
     const routeUrl = new URL(url);
@@ -277,6 +316,38 @@ export function createHostApiNetworkTransport(
     disposeAndWait() {
       return startDispose("close");
     },
+  };
+}
+
+const MAX_HOST_REDIRECTS = 20;
+
+interface NormalizedHostFetchRequest {
+  readonly body?: Uint8Array;
+  readonly headers: Headers;
+  readonly method: string;
+  readonly signal?: AbortSignal | null;
+  readonly url: URL;
+}
+
+async function normalizeHostFetchRequest(
+  input: Parameters<typeof globalThis.fetch>[0],
+  init: Parameters<typeof globalThis.fetch>[1],
+): Promise<NormalizedHostFetchRequest> {
+  const request = new Request(input, init);
+  const method = request.method.toUpperCase();
+  const arrayBuffer =
+    method === "GET" || method === "HEAD" ? undefined : await request.arrayBuffer();
+  return {
+    body: arrayBuffer && arrayBuffer.byteLength > 0 ? new Uint8Array(arrayBuffer) : undefined,
+    headers: new Headers(request.headers),
+    method,
+    signal:
+      init?.signal !== undefined
+        ? init.signal
+        : input instanceof Request
+          ? input.signal
+          : undefined,
+    url: new URL(request.url),
   };
 }
 

@@ -43,6 +43,7 @@ export interface ProviderRuntimeDependencies {
 }
 
 interface RefreshableProviderSource<TSnapshot> extends ProviderSource<TSnapshot> {
+  readLocal?(): Promise<TSnapshot>;
   refresh?(reason: string): Promise<TSnapshot>;
 }
 
@@ -70,7 +71,6 @@ export class ProviderRuntime {
   readonly modelSelection: IModelSelectionService;
   readonly #configRuntime: ProviderConfigRuntime;
   readonly #disposeAccountSource?: () => void;
-  readonly #disposeBuiltinRecovery: () => void;
   readonly #modelSelectionRuntime: IModelSelectionService & { dispose(): void };
   readonly #disposeModelSelectionConfiguredDefaultSource?: () => void;
   #startPromise: ReturnType<ProviderRegistryService["start"]> | null = null;
@@ -84,18 +84,14 @@ export class ProviderRuntime {
     this.configService = this.#configRuntime.configService;
     const accountSource: RefreshableProviderSource<AccountProviderConfigSnapshot> =
       dependencies.accountSource ?? new EmptyAccountProviderConfigSource(this.configService);
-    this.#disposeBuiltinRecovery = this.#configRuntime.onDidCheckZCodeBuiltin(async () => {
-      const [config, account] = await Promise.all([
-        this.configService.read(),
-        accountSource.read(),
-      ]);
-      if (!this.#disposed && config.zcodeBuiltinRevision !== account.basedOnZCodeBuiltinRevision) {
-        await accountSource.refresh?.("builtin-account-recovery");
-      }
-    });
+    const localAccountSource: ProviderSource<AccountProviderConfigSnapshot> = {
+      read: () =>
+        accountSource.readLocal ? accountSource.readLocal() : accountSource.read(),
+      onDidChange: (listener) => accountSource.onDidChange(listener),
+    };
     this.registryService = new ProviderRegistryService({
       configSource: this.configService,
-      accountSource,
+      accountSource: localAccountSource,
     });
     const mutations = createSettingsMutationTarget(
       this.#configRuntime,
@@ -131,7 +127,6 @@ export class ProviderRuntime {
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
-    this.#disposeBuiltinRecovery();
     this.#modelSelectionRuntime.dispose();
     this.registryService.dispose();
     this.#disposeAccountSource?.();

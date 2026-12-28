@@ -236,6 +236,15 @@ export class ProviderSettingsFacade {
     return this.getView();
   }
 
+  async refreshLocal(reason: string): Promise<ProviderSettingsView> {
+    if (this.#mutations) {
+      await this.#mutations.refresh(reason);
+    } else {
+      await this.#source.refresh(reason);
+    }
+    return this.getView();
+  }
+
   resolveModelConfig(input: ResolveModelConfigInput): ModelConfigResolution {
     const snapshot = requireSnapshot(this.#source);
     const provider = requireEffectiveProvider(snapshot, input.providerId);

@@ -8,7 +8,10 @@ import type {
   PreinstalledToolError,
   PreinstalledToolManifest,
 } from "@zcode/shared/preinstalled-tools";
-import { shouldBlockOfficialPlatformUrl } from "@zcode/shared";
+import {
+  assertOfficialPlatformRequestAllowed,
+  shouldBlockOfficialPlatformUrl,
+} from "@zcode/shared";
 
 export class PreinstalledToolFailure extends Error {
   constructor(
@@ -81,10 +84,20 @@ export async function downloadPreinstalledTool(options: {
       options.progress(0);
       let errorKind: PreinstalledToolError = "network";
       try {
-        const response = await network.fetch(url, {
-          signal,
+        const requestInit = {
           headers: { "accept-encoding": "identity" },
+          method: "GET" as const,
+          signal,
+        };
+        assertOfficialPlatformRequestAllowed({
+          headers: requestInit.headers,
+          method: requestInit.method,
+          url,
         });
+        const response = await network.fetch(url, requestInit);
+        if (response.url) {
+          assertOfficialPlatformRequestAllowed({ method: "GET", url: response.url });
+        }
         if (!response.ok || !response.body) {
           await response.body?.cancel();
           throw new Error(`下载响应不可用: ${response.status}`);

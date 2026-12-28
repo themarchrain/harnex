@@ -31,7 +31,6 @@ import { isCurrentOAuthCredentialRequest } from "#src/oauth/oauthUnauthorizedReq
 import { hasOAuthAuthorizationCode, parseOAuthLoginAttribution } from "./callbackAttribution.js";
 import {
   mergeOAuthDisplayProfile,
-  refreshLegacyBigModelCachedProfile,
   withProviderProfileSchema,
 } from "./oauthProfileSchema.js";
 import {
@@ -343,41 +342,6 @@ export class OAuthService implements IOAuthService {
       return { status: "reauthentication-required", reason: "jwt-expired" };
     }
 
-    if (activeProvider === BIGMODEL_PROVIDER_ID) {
-      const migrationGeneration = this.oauthSessionGeneration;
-      void refreshLegacyBigModelCachedProfile({
-        adapter,
-        cachedProfile: profile,
-        loadTokenSet: () =>
-          this.loadBigModelCachedProfileMigrationTokenSet(migrationGeneration, profile),
-        now: this.now,
-        runWithAdapterError: (run) => this.runWithAdapterError(adapter, run),
-        saveProfile: (nextProfile) =>
-          this.saveBigModelCachedProfileMigration(
-            migrationGeneration,
-            profile,
-            nextProfile,
-            snapshot,
-          ),
-      })
-        .then((migratedProfile) => {
-          if (migratedProfile !== profile) {
-            log(
-              "restoreCachedSession migrated cached profile:",
-              activeProvider,
-              migratedProfile.id,
-            );
-          }
-        })
-        .catch((error: unknown) => {
-          log(
-            "restoreCachedSession background profile migration failed:",
-            activeProvider,
-            error instanceof Error ? error.message : String(error),
-          );
-        });
-    }
-
     if (isZaiOAuthProvider(activeProvider)) {
       if (!zcodeJwtToken) {
         // sidebar 登录入口之前只看缓存 user_info，会把“缺少 zcodejwttoken”的状态误判成已登录。
@@ -437,64 +401,6 @@ export class OAuthService implements IOAuthService {
       });
     }
     return true;
-  }
-
-  private async loadBigModelCachedProfileMigrationTokenSet(
-    expectedGeneration: number,
-    expectedCachedProfile: OAuthUserProfile,
-  ): Promise<OAuthTokenSet | null> {
-    return this.runSessionMutation(async () => {
-      if (this.oauthSessionGeneration !== expectedGeneration) {
-        log("restoreCachedSession skipped stale BigModel token migration");
-        return null;
-      }
-
-      const activeProvider = await this.repo.getActiveProvider();
-      const currentProfile = await this.repo.loadUserProfile(BIGMODEL_PROVIDER_ID);
-      if (
-        activeProvider !== BIGMODEL_PROVIDER_ID ||
-        !currentProfile ||
-        !isSameOAuthProfile(currentProfile, expectedCachedProfile)
-      ) {
-        // 迁移请求目标固定是 BigModel，token 也必须固定读取 BigModel 命名空间；
-        // 发请求前先复核持久化快照，避免切换到 ZAI 后把其他 provider token 发给 BigModel。
-        log("restoreCachedSession skipped stale BigModel token migration:", activeProvider);
-        return null;
-      }
-
-      return this.repo.loadTokenSet(BIGMODEL_PROVIDER_ID);
-    });
-  }
-
-  private async saveBigModelCachedProfileMigration(
-    expectedGeneration: number,
-    expectedCachedProfile: OAuthUserProfile,
-    nextProfile: OAuthUserProfile,
-    expectedSnapshot: Readonly<Record<string, string | null>>,
-  ): Promise<void> {
-    await this.runSessionMutation(async () => {
-      if (this.oauthSessionGeneration !== expectedGeneration) {
-        log("restoreCachedSession skipped stale BigModel profile migration");
-        return;
-      }
-
-      const activeProvider = await this.repo.getActiveProvider();
-      if (activeProvider !== BIGMODEL_PROVIDER_ID) {
-        log("restoreCachedSession skipped stale BigModel profile migration:", activeProvider);
-        return;
-      }
-
-      const currentProfile = await this.repo.loadUserProfile(BIGMODEL_PROVIDER_ID);
-      if (!currentProfile || !isSameOAuthProfile(currentProfile, expectedCachedProfile)) {
-        // BigModel 旧缓存迁移在后台完成，期间用户可能 logout、切到 ZAI，
-        // 或重新登录 BigModel。只有当前缓存仍是启动时那份旧缓存时，旧迁移结果才允许落盘。
-        log("restoreCachedSession skipped outdated BigModel profile migration");
-        return;
-      }
-
-      if (!(await this.repo.saveUserProfile(BIGMODEL_PROVIDER_ID, nextProfile, expectedSnapshot)))
-        throw new Error("OAuth session changed during cached profile migration");
-    });
   }
 
   private runSessionMutation<T>(run: () => Promise<T>): Promise<T> {

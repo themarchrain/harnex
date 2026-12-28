@@ -1,7 +1,10 @@
 import http from "node:http";
 import https from "node:https";
 import { ProxyAgent } from "proxy-agent";
-import { assertOfficialPlatformBlocked } from "@zcode/shared";
+import {
+  assertOfficialPlatformRequestAllowed,
+  createOfficialPlatformRedirectRequest,
+} from "@zcode/shared";
 import {
   loadTlsCaCertificates,
   resolveProxyUrlForRequest,
@@ -21,6 +24,7 @@ interface NetworkProxyFetchOptions {
 
 interface NormalizedFetchRequest {
   body?: Buffer;
+  bodyText?: string;
   headers: Headers;
   method: string;
   signal?: AbortSignal | null;
@@ -43,7 +47,14 @@ export function createNetworkProxyFetch(options: NetworkProxyFetchOptions): Netw
 
   const sendDirect = (request: NormalizedFetchRequest): Promise<Response> =>
     directFetch(request.url, {
-      ...(request.body ? { body: new Uint8Array(request.body) } : {}),
+      ...(request.body
+        ? {
+            body:
+              request.bodyText !== undefined
+                ? request.bodyText
+                : new Uint8Array(request.body),
+          }
+        : {}),
       headers: request.headers,
       method: request.method,
       redirect: "manual",
@@ -56,10 +67,14 @@ export function createNetworkProxyFetch(options: NetworkProxyFetchOptions): Netw
       return directFetch(input, init);
     }
 
-    assertOfficialPlatformBlocked(requestUrl);
     let request = await normalizeFetchRequest(input, init);
     for (let redirectCount = 0; ; redirectCount += 1) {
-      assertOfficialPlatformBlocked(request.url);
+      assertOfficialPlatformRequestAllowed({
+        headers: request.headers,
+        hasBody: request.body !== undefined && request.body.byteLength > 0,
+        method: request.method,
+        url: request.url,
+      });
       const proxyUrl = resolveProxyUrlForRequest(request.url, options);
       const caCertFile = resolveTlsCaCertFile(options);
       const response =
@@ -69,72 +84,41 @@ export function createNetworkProxyFetch(options: NetworkProxyFetchOptions): Netw
               proxyUrl,
             })
           : await sendDirect(request);
-      if (!isRedirectResponse(response)) {
+      const redirect = createOfficialPlatformRedirectRequest(request, {
+        location: response.headers.get("location"),
+        status: response.status,
+      });
+      if (!redirect) {
         return response;
-      }
-      const location = response.headers.get("location");
-      if (!location) {
-        return response;
-      }
-      const redirectUrl = new URL(location, request.url);
-      try {
-        assertOfficialPlatformBlocked(redirectUrl);
-      } catch (error) {
-        await response.body?.cancel().catch(() => undefined);
-        throw error;
       }
       if (redirectCount >= MAX_REDIRECTS) {
         await response.body?.cancel().catch(() => undefined);
         throw new Error(`Too many redirects while requesting ${requestUrl.href}`);
       }
-      request = createRedirectRequest(request, redirectUrl, response.status);
+      try {
+        assertOfficialPlatformRequestAllowed({
+          headers: redirect.headers,
+          hasBody: redirect.body !== undefined,
+          method: redirect.method,
+          url: redirect.url,
+        });
+      } catch (error) {
+        await response.body?.cancel().catch(() => undefined);
+        throw error;
+      }
+      request = {
+        ...redirect,
+        ...(redirect.body !== undefined && request.bodyText !== undefined
+          ? { bodyText: request.bodyText }
+          : {}),
+        signal: request.signal,
+      };
       await response.body?.cancel().catch(() => undefined);
     }
   };
 }
 
 const MAX_REDIRECTS = 20;
-const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
-const REDIRECT_SENSITIVE_HEADERS = ["authorization", "cookie", "proxy-authorization"];
-const REDIRECT_BODY_HEADERS = [
-  "content-encoding",
-  "content-language",
-  "content-location",
-  "content-length",
-  "content-type",
-];
-
-function isRedirectResponse(response: Response): boolean {
-  return REDIRECT_STATUSES.has(response.status);
-}
-
-function createRedirectRequest(
-  request: NormalizedFetchRequest,
-  redirectUrl: URL,
-  status: number,
-): NormalizedFetchRequest {
-  const switchesToGet =
-    ((status === 301 || status === 302) && request.method === "POST") ||
-    (status === 303 && request.method !== "GET" && request.method !== "HEAD");
-  const headers = new Headers(request.headers);
-  if (redirectUrl.origin !== request.url.origin) {
-    for (const name of REDIRECT_SENSITIVE_HEADERS) {
-      headers.delete(name);
-    }
-  }
-  if (switchesToGet) {
-    for (const name of REDIRECT_BODY_HEADERS) {
-      headers.delete(name);
-    }
-  }
-  return {
-    ...(!switchesToGet && request.body ? { body: request.body } : {}),
-    headers,
-    method: switchesToGet ? "GET" : request.method,
-    signal: request.signal,
-    url: redirectUrl,
-  };
-}
 
 function readFetchInputUrl(input: Parameters<NetworkFetch>[0]): URL | undefined {
   try {
@@ -162,6 +146,7 @@ async function normalizeFetchRequest(
 
   return {
     body,
+    ...(body !== undefined && typeof init?.body === "string" ? { bodyText: init.body } : {}),
     headers: request.headers,
     method,
     // 临时 Request 的 controller 可被 GC，不能把其从属 signal 留作取消来源。

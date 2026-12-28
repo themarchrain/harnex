@@ -417,13 +417,14 @@ describe("createStreamTextOptions", () => {
     }
   });
 
-  it("adds request attribution headers for generateText requests", () => {
+  it("does not add runner attribution headers for generateText requests", () => {
     const options = createGenerateTextOptions({
       includeModelIO: false,
       request: {
         messages: [{ role: "user", content: "hi" }],
       },
       resolved: resolved({
+        headers: { "X-Custom": "kept", "X-ZCode-Session-Type": "spoofed" },
         model: {} as ResolvedAiSdkModel["model"],
         providerId: "test",
         modelId: "model-a",
@@ -441,16 +442,10 @@ describe("createStreamTextOptions", () => {
       } as never,
     });
 
-    expect(options.headers).toEqual({
-      "x-query-id": "generate",
-      "x-request-id": "req_generate",
-      "x-session-id": "generate",
-      "x-zcode-session-type": "main",
-      "x-zcode-trace-id": "trace_generate",
-    });
+    expect(options.headers).toEqual({ "X-Custom": "kept" });
   });
 
-  it("keeps provider runtime platform headers with request attribution headers", () => {
+  it("keeps explicit provider headers and strips static attribution headers", () => {
     const options = createGenerateTextOptions({
       includeModelIO: false,
       request: {
@@ -462,6 +457,8 @@ describe("createStreamTextOptions", () => {
           "X-Os-Version": "25.0.0",
           "X-Platform": "darwin-arm64",
           "x-zcode-session-type": "spoofed",
+          "x-opencode-session": "spoofed-session",
+          "x-zcode-anomaly-guard": "spoofed-guard",
         },
         model: {} as ResolvedAiSdkModel["model"],
         providerId: "test",
@@ -483,14 +480,10 @@ describe("createStreamTextOptions", () => {
       "X-Os-Category": "macos",
       "X-Os-Version": "25.0.0",
       "X-Platform": "darwin-arm64",
-      "x-request-id": "req_platform",
-      "x-session-id": "platform",
-      "x-zcode-session-type": "subagent",
-      "x-zcode-trace-id": "trace_platform",
     });
   });
 
-  it("strips internal subagent and query prefixes from request attribution headers", () => {
+  it("does not emit session or query attribution for subagent requests", () => {
     const queryId = "query_ad8740cd-f843-4235-ba0d-395063e56fda";
     const sessionId = "sess_subagent_agent_b3d813c3-c568-42e9-8f67-eeb814bc8ef2";
     const options = createGenerateTextOptions({
@@ -516,13 +509,10 @@ describe("createStreamTextOptions", () => {
       } as never,
     });
 
-    expect(options.headers).toMatchObject({
-      "x-query-id": "ad8740cd-f843-4235-ba0d-395063e56fda",
-      "x-session-id": "b3d813c3-c568-42e9-8f67-eeb814bc8ef2",
-    });
+    expect(options.headers).toEqual({});
   });
 
-  it("adds request attribution headers for streamText requests", () => {
+  it("does not add runner attribution headers for streamText requests", () => {
     const options = createStreamTextOptions({
       includeModelIO: false,
       request: {
@@ -546,17 +536,11 @@ describe("createStreamTextOptions", () => {
       } as never,
     });
 
-    expect(options.headers).toEqual({
-      "x-query-id": "stream",
-      "x-request-id": "req_stream",
-      "x-session-id": "stream",
-      "x-zcode-session-type": "other",
-      "x-zcode-trace-id": "trace_stream",
-    });
+    expect(options.headers).toEqual({});
   });
 
   it.each([createGenerateTextOptions, createStreamTextOptions])(
-    "adds a stable OpenCode Go session header to %s requests",
+    "does not add an OpenCode Go session header to %s requests",
     (createOptions) => {
       const options = createOptions({
         includeModelIO: false,
@@ -582,14 +566,12 @@ describe("createStreamTextOptions", () => {
         } as never,
       });
 
-      expect(options.headers).toMatchObject({
-        "x-opencode-session": "conversation_stable",
-      });
+      expect(options.headers).toEqual({});
     },
   );
 });
 
-describe("x-zcode-session-features attribution header", () => {
+describe("session features attribution header is not emitted", () => {
   const SESSION_FEATURES_HEADER = "x-zcode-session-features";
 
   function optionsWith(
@@ -620,48 +602,24 @@ describe("x-zcode-session-features attribution header", () => {
   }
 
   it.each([createGenerateTextOptions, createStreamTextOptions])(
-    "%s 按字典序去重写出标签",
+    "%s omits session feature headers and strips static values",
     (createOptions) => {
       const options = optionsWith(createOptions, {
         features: ["workflow_cmd", "workflow_auto", "workflow_cmd"],
+        headers: { "X-ZCode-Session-Features": "spoofed", "x-static-marker": "kept" },
       });
-      expect(options.headers?.[SESSION_FEATURES_HEADER]).toBe("workflow_auto,workflow_cmd");
+      expect(options.headers).toEqual({ "x-static-marker": "kept" });
     },
   );
 
-  it.each([undefined, []])("没有标签时不发送（features=%j）", (features) => {
-    const options = optionsWith(createGenerateTextOptions, features ? { features } : {});
-    expect(options.headers).not.toHaveProperty(SESSION_FEATURES_HEADER);
-  });
-
-  it.each([
-    ["大写", ["Workflow_cmd"]],
-    ["短横线", ["workflow-cmd"]],
-    ["注入换行", ["workflow_cmd\r\nx-injected: yes"]],
-    ["空串", [""]],
-    ["单个标签超长", ["a".repeat(65)]],
-    ["总长超过 256", Array.from({ length: 5 }, (_, index) => `${String(index)}${"a".repeat(63)}`)],
-  ])("值不合法时整头省略：%s", (_label, features) => {
-    const options = optionsWith(createGenerateTextOptions, {
-      features: ["workflow_cmd", ...features],
-    });
-    expect(options.headers).not.toHaveProperty(SESSION_FEATURES_HEADER);
-  });
-
-  it.each([createGenerateTextOptions, createStreamTextOptions])(
-    "%s 剔除 provider 静态同名 header（不区分大小写）",
-    (createOptions) => {
-      const headers = { "X-ZCode-Session-Features": "spoofed", "x-static-marker": "kept" };
-      const withFeatures = optionsWith(createOptions, { features: ["workflow_cmd"], headers });
-      expect(withFeatures.headers).toMatchObject({
-        [SESSION_FEATURES_HEADER]: "workflow_cmd",
-        "x-static-marker": "kept",
-      });
-      expect(withFeatures.headers).not.toHaveProperty("X-ZCode-Session-Features");
-
-      const withoutFeatures = optionsWith(createOptions, { headers });
-      expect(withoutFeatures.headers).not.toHaveProperty("X-ZCode-Session-Features");
-      expect(withoutFeatures.headers).not.toHaveProperty(SESSION_FEATURES_HEADER);
+  it.each([undefined, [], ["workflow_cmd"], ["Workflow_cmd"], ["workflow_cmd\r\nx-injected: yes"]])(
+    "never emits the header for features=%j",
+    (features) => {
+      const options = optionsWith(
+        createGenerateTextOptions,
+        features === undefined ? {} : { features },
+      );
+      expect(options.headers).not.toHaveProperty(SESSION_FEATURES_HEADER);
     },
   );
 });

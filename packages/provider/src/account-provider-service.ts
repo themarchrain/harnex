@@ -70,6 +70,18 @@ export class AccountProviderService implements ProviderSource<AccountProviderCon
     return this.#requestRefresh("start");
   }
 
+  /** 只读取本地配置与已有快照；没有快照时返回 fail-closed Overlay，不触发账号网络解析。 */
+  async readLocal(): Promise<AccountProviderConfigSnapshot> {
+    this.#assertNotDisposed();
+    if (this.#snapshot) return this.#snapshot;
+    const config = await this.#configSource.read();
+    this.#assertNotDisposed();
+    if (this.#snapshot) return this.#snapshot;
+    const snapshot = createFailClosedAccountProviderConfigSnapshot(config);
+    this.#snapshot = snapshot;
+    return snapshot;
+  }
+
   refresh(reason = "explicit"): Promise<AccountProviderConfigSnapshot> {
     this.#assertNotDisposed();
     this.#ensureStarted();

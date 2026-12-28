@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   assertOfficialPlatformBlocked,
+  assertOfficialPlatformRequestAllowed,
+  createOfficialPlatformRedirectRequest,
   isOfficialPlatformUrl,
   shouldBlockOfficialPlatformUrl,
 } from "@zcode/shared";
@@ -81,6 +83,67 @@ describe("official platform egress policy", () => {
         "fonts.bunny.net",
       ]),
     );
+  });
+
+  it("enforces readonly static requests for official CDN prefixes", () => {
+    const staticUrl =
+      "https://cdn-zcode.z.ai/zcode/official-plugin/assets/skill-creator/icon.png";
+    expect(() => assertOfficialPlatformRequestAllowed({ url: staticUrl })).not.toThrow();
+    expect(() =>
+      assertOfficialPlatformRequestAllowed({ url: staticUrl, method: "HEAD" }),
+    ).not.toThrow();
+    expect(() =>
+      assertOfficialPlatformRequestAllowed({ url: staticUrl, method: "POST" }),
+    ).toThrow("Official static asset endpoint only allows GET and HEAD");
+    expect(() =>
+      assertOfficialPlatformRequestAllowed({ url: staticUrl, hasBody: true }),
+    ).toThrow("Official static asset endpoint does not allow request bodies");
+    for (const header of [
+      "authorization",
+      "cookie",
+      "x-api-key",
+      "x-goog-api-key",
+      "x-coding-plan-api-key",
+      "x-zcode-trace-id",
+      "x-zcode-query-source",
+    ]) {
+      expect(() =>
+        assertOfficialPlatformRequestAllowed({
+          headers: { [header]: "sensitive" },
+          url: staticUrl,
+        }),
+      ).toThrow(`Official static asset endpoint rejects request header: ${header}`);
+    }
+  });
+
+  it("strips provider credentials on cross-origin redirects and restores GET semantics for 302", () => {
+    const sourceUrl = new URL("https://gateway.example.test/v1/start");
+    const headers = new Headers({
+      authorization: "Bearer secret",
+      "content-type": "application/json",
+      "x-api-key": "provider-key",
+      "x-coding-plan-api-key": "plan-key",
+      "x-goog-api-key": "google-key",
+    });
+    for (const status of [307, 308]) {
+      const redirect = createOfficialPlatformRedirectRequest(
+        { body: "payload", headers, method: "POST", url: sourceUrl },
+        { location: "https://api.other.example/v1/next", status },
+      );
+      expect(redirect?.method).toBe("POST");
+      expect(redirect?.body).toBe("payload");
+      expect(redirect?.headers.get("authorization")).toBeNull();
+      expect(redirect?.headers.get("x-api-key")).toBeNull();
+      expect(redirect?.headers.get("x-coding-plan-api-key")).toBeNull();
+      expect(redirect?.headers.get("x-goog-api-key")).toBeNull();
+    }
+    const switched = createOfficialPlatformRedirectRequest(
+      { body: "payload", headers, method: "POST", url: sourceUrl },
+      { location: "https://api.other.example/v1/next", status: 302 },
+    );
+    expect(switched?.method).toBe("GET");
+    expect(switched?.body).toBeUndefined();
+    expect(switched?.headers.get("content-type")).toBeNull();
   });
 });
 

@@ -308,13 +308,21 @@ describe("模型请求默认 Header：Bootstrap → Adapter → 真实 SDK", () 
       ),
     );
     expect(requests).toHaveLength(1);
-    expect(requests[0]!.headers.get("x-zcode-app-version")).toBeNull();
-    // 标题用途不改变宿主会话分类；两个 Header 分别表达归属和用途。
-    expect(requests[0]!.headers.get("x-zcode-session-type")).toBe("main");
-    expect(requests[0]!.headers.get("x-zcode-query-source")).toBe("session_title");
-    // 既有请求归因会去掉内部 sess_ 前缀；本次不改变服务端看到的会话身份格式。
-    expect(requests[0]!.headers.get("x-session-id")).toBe("header-title-session");
-    expect(requests[0]!.headers.get("x-zcode-trace-id")).toBeTruthy();
+    const headers = requests[0]!.headers;
+    for (const name of [
+      "x-zcode-app-version",
+      "x-title",
+      "x-zcode-session-type",
+      "x-zcode-query-source",
+      "x-zcode-trace-id",
+      "x-zcode-session-features",
+      "x-zcode-anomaly-guard",
+      "x-request-id",
+      "x-query-id",
+      "x-session-id",
+    ]) {
+      expect(headers.get(name), name).toBeNull();
+    }
     expect(JSON.stringify(await requests[0]!.json())).toContain(
       "This is a title-generation task, not a conversation.",
     );

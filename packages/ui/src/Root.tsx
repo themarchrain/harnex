@@ -74,7 +74,10 @@ import { OnboardingDialog } from "@/onboarding/OnboardingDialog.js";
 import { useRemoteWorkspaceHistory } from "@/root/useRemoteWorkspaceHistory.js";
 import { useRemoteWorkspaceTabLifecycle } from "@/root/useRemoteWorkspaceTabLifecycle.js";
 import { RemoteWorkspaceControllerProvider } from "@/remote/useRemoteWorkspaceController.js";
-import { useRootProviderStateRefresh } from "@/root/useRootProviderStateRefresh.js";
+import {
+  useRootProviderStateLocalRefresh,
+  useRootProviderStateRefresh,
+} from "@/root/useRootProviderStateRefresh.js";
 import { useModelSelectionServiceView } from "@/hooks/useModelSelectionView.js";
 import { useRootProviderSettingsSnapshot } from "@/root/useRootProviderSettingsSnapshot.js";
 import { useRootOAuthEffects } from "@/root/useRootOAuthEffects.js";
@@ -494,6 +497,7 @@ function RootInner({
   );
   const webRemoteControlSessionActive = false;
   const refreshProviderState = useRootProviderStateRefresh(services);
+  const refreshProviderStateLocal = useRootProviderStateLocalRefresh(services);
   useRootProviderSettingsSnapshot(services);
   useEffect(() => {
     let disposed = false;
@@ -510,7 +514,7 @@ function RootInner({
           setProviderFamilyDomainMigrationComplete(true);
           try {
             await refreshAppSettings();
-            await refreshProviderState();
+            await refreshProviderStateLocal();
           } catch (refreshError) {
             logger.warn("[Root] provider family domain 迁移后刷新状态失败", {
               error: refreshError,
@@ -523,7 +527,7 @@ function RootInner({
     return () => {
       disposed = true;
     };
-  }, [refreshAppSettings, refreshProviderState, services]);
+  }, [refreshAppSettings, refreshProviderStateLocal, services]);
 
   const shouldPreferDirectoryBrowser = Boolean(preferDirectoryBrowser);
   const supportsEmbeddedBrowser = explicitSupportsEmbeddedBrowser ?? Boolean(isDesktop);
@@ -940,6 +944,7 @@ function RootInner({
     platform,
     services,
     refreshProviderState,
+    refreshProviderStateLocal,
     refreshAppSettings,
     setUser,
     setIsRestoringOAuthSession,
