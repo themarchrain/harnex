@@ -11,7 +11,11 @@ import {
   type PreinstalledToolEntry,
 } from "@zcode/shared/preinstalled-tools";
 import type { resolvePreinstalledToolPaths } from "@zcode/shared/preinstalled-tools/node";
-import type { createServiceLogger, HostApiNetworkTransport } from "@zcode/services/node";
+import {
+  getDataBaseDirEnv,
+  type createServiceLogger,
+  type HostApiNetworkTransport,
+} from "@zcode/services/node";
 import {
   extractPreinstalledArchive,
   validatePreinstalledFiles,
@@ -55,6 +59,7 @@ function runPreinstalledRuntimeCheck(
   return new Promise((resolve, reject) => {
     const child = spawn(file, args, {
       cwd: options.cwd,
+      env: { ...process.env, ...getDataBaseDirEnv() },
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
       detached: process.platform !== "win32",

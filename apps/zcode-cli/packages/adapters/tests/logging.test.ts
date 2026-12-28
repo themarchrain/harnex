@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { LogLevel } from "@zcode/contracts";
 import {
   LOG_CLEANUP_STARTUP_DELAY_MS,
@@ -9,6 +9,7 @@ import {
   createNodeLoggerFactory,
   formatLocalLogDate,
   flushLocalTtftLogs,
+  getDefaultLogDir,
 } from "../src/logging/index.js";
 import {
   createStorageFsFaultInjector,
@@ -39,6 +40,44 @@ describe("Node logging adapter", () => {
   });
   afterEach(() => {
     resetStorageFsFaultInjectorForTests();
+  });
+
+  it("reads HARNEX_LOG_DIR and HARNEX_LOG_CONSOLE while ignoring legacy ZCODE_* names", async () => {
+    const logDir = await mkdtemp(join(tmpdir(), "harnex-log-env-"));
+    const stderrWrite = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      const legacyDir = join(logDir, "legacy");
+      const configuredDir = join(logDir, "configured");
+      expect(
+        createNodeLoggerFactory({
+          env: { ZCODE_LOG_DIR: legacyDir, ZCODE_LOG_CONSOLE: "1" },
+        }).getLogDir(),
+      ).toBe(getDefaultLogDir());
+      expect(
+        createNodeLoggerFactory({
+          env: { HARNEX_LOG_DIR: configuredDir, ZCODE_LOG_DIR: legacyDir },
+        }).getLogDir(),
+      ).toBe(configuredDir);
+
+      const legacyConsoleLogger = createNodeLoggerFactory({
+        env: { ZCODE_LOG_CONSOLE: "1" },
+        logDir,
+        minLevel: LogLevel.Info,
+      }).createLogger("test");
+      legacyConsoleLogger.info("legacy console ignored");
+      expect(stderrWrite).not.toHaveBeenCalled();
+
+      const consoleLogger = createNodeLoggerFactory({
+        env: { HARNEX_LOG_CONSOLE: "1" },
+        logDir,
+        minLevel: LogLevel.Info,
+      }).createLogger("test");
+      consoleLogger.info("configured console enabled");
+      expect(stderrWrite).toHaveBeenCalledTimes(1);
+    } finally {
+      stderrWrite.mockRestore();
+      await rm(logDir, { recursive: true, force: true });
+    }
   });
 
   it("formats log file dates from the local calendar day", () => {

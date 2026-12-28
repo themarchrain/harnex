@@ -1663,7 +1663,7 @@ describe("session persistence", () => {
       await runZCodeProtocolAgent({
         env: {
           ...providerEnv,
-          ZCODE_LOG_DIR: join(tempRoot, "log"),
+          HARNEX_LOG_DIR: join(tempRoot, "log"),
           HARNEX_SESSION_DB_PATH: dbPath,
           HARNEX_STORAGE_DIR: tempRoot,
         },
@@ -1699,7 +1699,7 @@ describe("session persistence", () => {
       await runZCodeProtocolAgent({
         env: {
           ...providerEnv,
-          ZCODE_LOG_DIR: logDir,
+          HARNEX_LOG_DIR: logDir,
           HARNEX_SESSION_DB_PATH: dbPath,
           HARNEX_STORAGE_DIR: tempRoot,
         },

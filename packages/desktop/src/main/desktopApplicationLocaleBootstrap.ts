@@ -1,23 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { isLocale, resolvePersistedUiLocale } from "@zcode/shared";
 import type { Locale } from "@zcode/shared";
-
-/**
- * 与 settingService 的 resolveUserHomeDir 保持同一优先级：独立 Dev 实例用 ZCODE_DESKTOP_HOME_DIR，
- * 否则用 HOME / USERPROFILE。不能直接用 os.homedir()，否则隔离实例会读到真实用户的设置。
- */
-function resolveBootstrapHomeDir(): string {
-  const envHome =
-    process.env.ZCODE_DESKTOP_HOME_DIR?.trim() ||
-    process.env.HOME?.trim() ||
-    process.env.USERPROFILE?.trim();
-  return envHome && envHome.length > 0 ? envHome : homedir();
-}
+import { resolveDesktopBootstrapHomeDir } from "./desktopBootstrapHome.js";
 
 export function resolveApplicationLocaleBootstrapSettingsFile(
-  homePath: string = resolveBootstrapHomeDir(),
+  homePath: string = resolveDesktopBootstrapHomeDir(),
 ): string {
   return join(homePath, ".harnex", "v2", "setting.json");
 }

@@ -195,6 +195,25 @@ describe("writeChildEntryFile", () => {
     await expect(stat(join(cwd, ".harnex"))).rejects.toThrow();
   });
 
+  it("keys the project directory by workspace identity when provided", async () => {
+    const cwd = await tempRoot("dwf-entry-identity-");
+    const cliStorageRoot = await tempRoot("dwf-entry-identity-cli-");
+    const first = workflowRunsDir(cwd, cliStorageRoot, "remote:workspace-a");
+    const second = workflowRunsDir(cwd, cliStorageRoot, "remote:workspace-b");
+
+    expect(first).not.toBe(second);
+    expect(first).not.toBe(workflowRunsDir(cwd, cliStorageRoot));
+    expect(first).toMatch(/\/projects\/project-[0-9a-f]{16}\/workflow-runs$/);
+    const written = writeChildEntryFile({
+      cliStorageRoot,
+      cwd,
+      runId: "r1",
+      source: "",
+      workspaceIdentity: "remote:workspace-a",
+    });
+    expect(written.path).toBe(join(first, "r1.mjs"));
+  });
+
   it("leaves an existing .gitignore alone", async () => {
     const cwd = await tempRoot("dwf-entry-gitignore-");
     const cliStorageRoot = await tempRoot("dwf-entry-gitignore-cli-");

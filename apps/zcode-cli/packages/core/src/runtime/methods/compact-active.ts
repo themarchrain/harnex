@@ -518,6 +518,8 @@ async function compactActiveConversationImpl(
               fileSystemPort: this.fileSystemPort,
               sessionId: this.sessionId,
               traceContext: modelTraceContext,
+              workspaceIdentity:
+                this.config.workspaceIdentity?.toString() ?? this.config.memory?.workspaceIdentity,
               workspaceRoot: this.workspaceRoot,
             })
           : undefined,

@@ -86,6 +86,12 @@ export function getDataBaseDir(): string {
   return defaultDataBaseDir;
 }
 
+/** 子进程显式携带的数据根环境；仅在当前数据根不是默认 home 时注入。 */
+export function getDataBaseDirEnv(): Record<string, string> {
+  const dataBaseDir = getDataBaseDir();
+  return dataBaseDir === defaultDataBaseDir ? {} : { HARNEX_DATA_BASE_DIR: dataBaseDir };
+}
+
 /** {dataBaseDir}/.harnex */
 export function getZCodeDataRootDir(): string {
   return join(getDataBaseDir(), ".harnex");

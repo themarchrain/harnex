@@ -62,7 +62,6 @@ import { randomUUID } from "node:crypto";
 import type { UtilityProcess as ElectronUtilityProcess } from "electron";
 import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
-import { homedir } from "node:os";
 import {
   createCredentialService,
   createSettingService,
@@ -131,6 +130,7 @@ import {
   resolveExplicitStartupWorkspaceBootstrap,
 } from "./startupWorkspaceDeepLinkGate.js";
 import { readBootstrapApplicationLocale } from "./desktopApplicationLocaleBootstrap.js";
+import { resolveDesktopBootstrapHomeDir } from "./desktopBootstrapHome.js";
 import {
   executeDesktopCommand,
   showRendererCrashDialog,
@@ -638,7 +638,7 @@ async function runBrowserCommandOnView(params: {
 let currentDesktopZoomLevel = 0;
 let currentDesktopWindowSize: DesktopWindowSize | undefined;
 const preloadPath = join(import.meta.dirname, "../preload/index.cjs");
-const settingsFile = join(homedir(), ".harnex", "v2", "setting.json");
+const settingsFile = join(resolveDesktopBootstrapHomeDir(), ".harnex", "v2", "setting.json");
 let activeAppShutdownPolicy = resolveAppShutdownPolicy("normal", process.platform);
 let activeAppShutdownKind: AppShutdownKind | null = null;
 const WINDOWS_AGENT_FORCE_KILL_TIMEOUT_MS = 2_000;

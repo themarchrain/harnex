@@ -152,6 +152,7 @@ export {
 export {
   setDataBaseDir,
   getDataBaseDir,
+  getDataBaseDirEnv,
   getZCodeDataRootDir,
   getConversationWorkspaceDir,
   getAppConfigDir,

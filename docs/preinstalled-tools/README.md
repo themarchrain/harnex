@@ -130,12 +130,12 @@ catalog 不写完整地址。下载地址由 Main 把 `archive.path` 拼到有�
 候选地址 = <基址>/<archive.path>（path 按段做 URL 编码）
 
 基址列表：
-  ZCODE_PREINSTALLED_TOOLS_CDN_BASE_URL 已设置 ──► 只用它（逗号分隔，按书写顺序）
+  HARNEX_PREINSTALLED_TOOLS_CDN_BASE_URL 已设置 ──► 只用它（逗号分隔，按书写顺序）
   未设置 ──► https://cdn-zcode.z.ai/zcode/preinstalled-tools
 ```
 
 - 2026-11-06 用户确认默认只使用 `cdn-zcode.z.ai`，不再按语言或时区选择 CDN。覆盖变量中的候选仍按配置顺序尝试，重复基址只保留第一次出现的位置。
-- 规则不区分 `ZCODE_ENV` 和发布身份。需要从内网或其他服务器下载时，启动 App 前设置 `ZCODE_PREINSTALLED_TOOLS_CDN_BASE_URL`。它与 `HARNEX_REMOTE_ASSET_CDN_BASE_URL` 相互独立：远程资源按 App 版本分目录，预装资源按 `resourceId` 分目录。
+- 规则不区分 `ZCODE_ENV` 和发布身份。需要从内网或其他服务器下载时，启动 App 前设置 `HARNEX_PREINSTALLED_TOOLS_CDN_BASE_URL`。它与 `HARNEX_REMOTE_ASSET_CDN_BASE_URL` 相互独立：远程资源按 App 版本分目录，预装资源按 `resourceId` 分目录。
 - 变量中有不合法的地址（不是 http 或 https，例如漏写协议）时，工具描述照常取自 catalog，所有工具的目标为 `null`，Main 写错误日志；不回退到官方基址，避免设置写错时静默改用公网。这不表示工具已移出 catalog：已安装的版本、入口和 Python 附加区保持不变，状态按“没有目标但有已安装版本”显示为 `ready`。
 - 服务器目录结构由发布命令决定，见“资源制作与发布”。官方 CDN 与内网服务器使用相同的结构，所以同一个 catalog 换基址即可下载。
 
@@ -584,7 +584,7 @@ recipe ──► 转换器（任意 Windows 制作机）
 | PT-24 | catalog 为空，或当前平台没有资源                                             | 卡片显示“当前版本暂未提供此工具。”；没有下载请求                                       |
 | PT-25 | 初始化时目录或设置读取失败                                                   | 显示可重试的失败状态；聊天不受影响；进程不反复重启                                     |
 | PT-26 | Windows 上各类调用方经 shim 调用入口；撤下运行中的入口                       | 人工验证，见 [Windows 入口 shim](windows-entry-shim.md#验收)                           |
-| PT-27 | 已安装工具后，把 `ZCODE_PREINSTALLED_TOOLS_CDN_BASE_URL` 写错再启动          | 五张卡片都没有目标；已安装版本、入口与 Python 附加区保留；错误日志；没有下载请求       |
+| PT-27 | 已安装工具后，把 `HARNEX_PREINSTALLED_TOOLS_CDN_BASE_URL` 写错再启动          | 五张卡片都没有目标；已安装版本、入口与 Python 附加区保留；错误日志；没有下载请求       |
 | PT-28 | 已安装工具后，catalog 无法读取或校验失败再启动                               | 错误日志；入口与工具目录保留；下次清单可用的启动恢复正常对齐                           |
 | PT-29 | 运行检查的目标派生后代，检查超时或被取消                                     | 检查返回时目标及其后代都已结束；检查目录已清理；报告 `runtime` 或取消                  |
 | PT-30 | 预装进程在报告初始化完成前退出（如进程文件损坏）                             | Main 只拉起一次，不循环重启；状态查询以错误结束，不挂起；聊天不受影响                  |
@@ -596,7 +596,7 @@ recipe ──► 转换器（任意 Windows 制作机）
 
 下列待审核的桌面 E2E 候选按新合同改写，再改实现：`conversation-session-preinstalled-tools-{env,tracer,controls,faults,delete,release-isolation,clear-data,empty-catalog,startup,real-loopback,remote-context}`。`env` 改为断言入口目录与 PATH 顺序；`delete` 不再依赖调用标记；所有候选的状态断言改为按 `toolId` 读取。[用例目录](../conversation-session-case-catalog.md) 和覆盖矩阵同步更新。候选仍按 [E2E 用例生命周期](../../.agents/skills/e2e-case-lifecycle/SKILL.md) 推进，未经人工审核不转正。
 
-所有候选的夹具都通过 `ZCODE_PREINSTALLED_TOOLS_CDN_BASE_URL` 把基址指向本地服务，catalog 只写 `archive.path`。这个变量在 App 启动时读取，同一个用例内不变。所以主／备候选用两个本地基址表示；代理与私有 CA 场景需要一个只能经代理访问的域名作为基址，单独放在 `conversation-session-preinstalled-tools-proxy` 候选中，不和 `faults` 共用一次启动。
+所有候选的夹具都通过 `HARNEX_PREINSTALLED_TOOLS_CDN_BASE_URL` 把基址指向本地服务，catalog 只写 `archive.path`。这个变量在 App 启动时读取，同一个用例内不变。所以主／备候选用两个本地基址表示；代理与私有 CA 场景需要一个只能经代理访问的域名作为基址，单独放在 `conversation-session-preinstalled-tools-proxy` 候选中，不和 `faults` 共用一次启动。
 
 ### 工程测试
 

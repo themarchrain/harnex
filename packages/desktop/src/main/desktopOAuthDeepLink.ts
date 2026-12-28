@@ -15,6 +15,7 @@ import {
   isOAuthCallbackUrl,
   isPaymentCallbackUrl,
   isWorkspaceOpenUrl,
+  resolveDeepLinkScheme,
 } from "./desktopDeepLinkUrl.js";
 import { registerLinuxDeepLinkProtocol } from "./desktopLinuxDeepLinkRegistration.js";
 
@@ -412,7 +413,7 @@ export function registerDeepLinkProtocol(
   },
   options: { iconPath?: string } = {},
 ) {
-  const scheme = "harnex";
+  const scheme = resolveDeepLinkScheme();
 
   // 外部 URL 必须位于 -- 后；否则 Windows 引号拆分可把 URL 内容变成 Electron 启动参数。
   // Inspector 早于应用 JS 和单实例锁启动，不能依赖后续 handleDeepLink 校验拦截。
@@ -451,6 +452,7 @@ export function registerDeepLinkProtocol(
       executablePath: process.execPath,
       homeDir: app.getPath("home"),
       productName: app.name,
+      scheme,
       iconSourcePath: options.iconPath,
       env: process.env,
       argv: process.argv,

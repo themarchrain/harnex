@@ -1718,7 +1718,7 @@ describe("config adapters", () => {
 
       const result = loadFileConfig(path);
       const merged = createConfig({
-        env: { ZCODE_LOG_DIR: logDir },
+        env: { HARNEX_LOG_DIR: logDir },
         userConfigPath: path,
       });
 
@@ -1778,7 +1778,7 @@ describe("config adapters", () => {
       );
 
       const result = createConfig({
-        env: { ZCODE_LOG_DIR: logDir },
+        env: { HARNEX_LOG_DIR: logDir },
         skipUserConfig: true,
         workingDirectory: root,
       });

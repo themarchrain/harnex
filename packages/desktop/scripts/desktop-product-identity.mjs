@@ -11,6 +11,7 @@ const PRODUCTION_IDENTITY = Object.freeze({
   productName: "Harnex",
   linuxExecutableName: "harnex",
   linuxPackageName: "harnex",
+  deepLinkScheme: "harnex",
   cuaHelperInstallVariant: null,
 });
 
@@ -20,6 +21,7 @@ const PREVIEW_IDENTITY = Object.freeze({
   productName: "Harnex Preview",
   linuxExecutableName: "harnex-preview",
   linuxPackageName: "harnex-preview",
+  deepLinkScheme: "harnex-preview",
   cuaHelperInstallVariant: "preview",
 });
 

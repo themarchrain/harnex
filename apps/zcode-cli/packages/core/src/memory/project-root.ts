@@ -9,17 +9,22 @@ interface ProjectMemoryRootInput {
 
 interface ProjectStorageRootInput {
   cliStorageRoot: string;
+  workspaceIdentity?: string;
   workspacePath: string;
 }
 
 export function resolveProjectStorageRoot(input: ProjectStorageRootInput): string {
+  const workspaceIdentity = input.workspaceIdentity?.trim();
   const normalizedWorkspacePath = resolve(input.workspacePath);
   const keySource =
-    process.platform === "win32"
+    workspaceIdentity ||
+    (process.platform === "win32"
       ? normalizedWorkspacePath.toLowerCase()
-      : normalizedWorkspacePath;
+      : normalizedWorkspacePath);
   const hash = createHash("sha256").update(keySource).digest("hex").slice(0, 16);
-  const slug = sanitizeProjectSlug(basename(normalizedWorkspacePath) || "project");
+  const slug = workspaceIdentity
+    ? "project"
+    : sanitizeProjectSlug(basename(normalizedWorkspacePath) || "project");
   return join(input.cliStorageRoot, "projects", `${slug}-${hash}`);
 }
 

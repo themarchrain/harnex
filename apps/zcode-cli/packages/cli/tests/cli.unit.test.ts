@@ -233,6 +233,17 @@ test("preserves explicit storage root when beta mode is enabled", () => {
   assert.equal(env.HARNEX_STORAGE_DIR, "/tmp/custom-zcode-home");
 });
 
+test("does not treat ZCODE_ENV=beta as a user beta switch", () => {
+  const env = prepareCliRuntimeEnv(
+    {
+      ZCODE_ENV: "beta",
+    },
+    ["/usr/bin/node", "/workspace/bin/zcode.js"],
+  );
+
+  assert.equal(env.HARNEX_STORAGE_DIR, undefined);
+});
+
 test("recognizes only harnex-beta entrypoints as beta", () => {
   const beta = prepareCliRuntimeEnv({}, ["/usr/bin/node", "/workspace/bin/harnex-beta"]);
   assert.equal(beta.HARNEX_STORAGE_DIR, join(homedir(), ".harnex-beta"));

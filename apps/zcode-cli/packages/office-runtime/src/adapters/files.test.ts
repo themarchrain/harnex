@@ -106,3 +106,25 @@ it("startup does not create an import directory in a preview-only workspace", as
   expect(await readdir(root)).toEqual([]);
   await importer.close();
 });
+
+it("keys project storage by workspace identity when provided", async () => {
+  const { root, cliStorageRoot } = await fixture();
+  const first = resolveOfficeProjectStorageRoot(root, cliStorageRoot, "remote:workspace-a");
+  const second = resolveOfficeProjectStorageRoot(root, cliStorageRoot, "remote:workspace-b");
+  expect(first).not.toBe(second);
+  expect(first).not.toBe(resolveOfficeProjectStorageRoot(root, cliStorageRoot));
+  expect(first).toMatch(/\/projects\/project-[0-9a-f]{16}$/);
+
+  const importer = createDocumentImporter(root, {
+    cliStorageRoot,
+    workspaceIdentity: "remote:workspace-a",
+  });
+  try {
+    const id = await importer.begin("sample.pdf", 1);
+    await importer.chunk(id, 0, new Uint8Array([1]));
+    const path = await importer.finish(id);
+    expect(resolve(root, path).startsWith(join(first, "document-imports"))).toBe(true);
+  } finally {
+    await importer.close();
+  }
+});

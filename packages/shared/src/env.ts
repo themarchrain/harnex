@@ -35,6 +35,12 @@ export const ZCODE_PRODUCT_FLAVOR = normalizeZCodeProductFlavor(
   typeof __ZCODE_PRODUCT_FLAVOR__ !== "undefined" ? __ZCODE_PRODUCT_FLAVOR__ : undefined,
   ZCODE_ENV,
 );
+
+export function resolveDesktopDeepLinkScheme(
+  flavor: ZCodeProductFlavor = ZCODE_PRODUCT_FLAVOR,
+): string {
+  return flavor === "preview" ? "harnex-preview" : "harnex";
+}
 export const ZCODE_APP_VERSION_ENV = "ZCODE_APP_VERSION" as const;
 export const ZCODE_BUILD_COMMIT_ID_ENV = "ZCODE_BUILD_COMMIT_ID" as const;
 /**

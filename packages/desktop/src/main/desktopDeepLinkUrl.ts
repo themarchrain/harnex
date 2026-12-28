@@ -1,8 +1,18 @@
 import { posix, win32 } from "node:path";
+import { resolveDesktopDeepLinkScheme, type ZCodeProductFlavor } from "@zcode/shared";
 import { hasAttachmentFileAssociationExtension } from "../../scripts/attachment-file-associations.mjs";
 
-const DEEP_LINK_SCHEME = "harnex";
-const DEEP_LINK_RE = /\bharnex:(?:\/\/|\/)?[^\s"'<>]+/i;
+export function resolveDeepLinkScheme(flavor?: ZCodeProductFlavor): string {
+  return resolveDesktopDeepLinkScheme(flavor);
+}
+
+const DEEP_LINK_SCHEME = resolveDeepLinkScheme();
+const DEEP_LINK_RE = createDeepLinkRegex(DEEP_LINK_SCHEME);
+
+function createDeepLinkRegex(scheme: string): RegExp {
+  const escaped = scheme.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`\\b${escaped}:(?:\\/\\/|\\/)?[^\\s"'<>]+`, "i");
+}
 const OAUTH_CALLBACK_HOSTS = new Set(["oauth"]);
 const PAYMENT_CALLBACK_HOST = "payment";
 const WORKSPACE_OPEN_HOST = "workspace";
@@ -17,8 +27,8 @@ function normalizeOAuthCallbackPath(pathname: string): string {
   return `/${normalized.replace(/^\/+/, "")}`;
 }
 
-export function isOAuthCallbackUrl(parsedUrl: URL): boolean {
-  if (parsedUrl.protocol !== `${DEEP_LINK_SCHEME}:`) {
+export function isOAuthCallbackUrl(parsedUrl: URL, scheme: string = DEEP_LINK_SCHEME): boolean {
+  if (parsedUrl.protocol !== `${scheme}:`) {
     return false;
   }
 
@@ -37,8 +47,8 @@ export function isOAuthCallbackUrl(parsedUrl: URL): boolean {
   );
 }
 
-export function isPaymentCallbackUrl(parsedUrl: URL): boolean {
-  if (parsedUrl.protocol !== `${DEEP_LINK_SCHEME}:`) {
+export function isPaymentCallbackUrl(parsedUrl: URL, scheme: string = DEEP_LINK_SCHEME): boolean {
+  if (parsedUrl.protocol !== `${scheme}:`) {
     return false;
   }
 
@@ -55,8 +65,8 @@ export function isPaymentCallbackUrl(parsedUrl: URL): boolean {
   return Boolean(host === PAYMENT_CALLBACK_HOST && `/${pathParts.join("/")}` === "/callback");
 }
 
-export function isWorkspaceOpenUrl(parsedUrl: URL): boolean {
-  if (parsedUrl.protocol !== `${DEEP_LINK_SCHEME}:`) {
+export function isWorkspaceOpenUrl(parsedUrl: URL, scheme: string = DEEP_LINK_SCHEME): boolean {
+  if (parsedUrl.protocol !== `${scheme}:`) {
     return false;
   }
 
@@ -73,8 +83,11 @@ export function isWorkspaceOpenUrl(parsedUrl: URL): boolean {
   return Boolean(host === WORKSPACE_OPEN_HOST && `/${pathParts.join("/")}` === "/open");
 }
 
-export function extractWorkspaceOpenPath(parsedUrl: URL): string | null {
-  if (!isWorkspaceOpenUrl(parsedUrl)) {
+export function extractWorkspaceOpenPath(
+  parsedUrl: URL,
+  scheme: string = DEEP_LINK_SCHEME,
+): string | null {
+  if (!isWorkspaceOpenUrl(parsedUrl, scheme)) {
     return null;
   }
 
@@ -135,13 +148,13 @@ function buildArgCandidates(args: readonly string[]): string[] {
   return candidates;
 }
 
-function extractFromCandidate(value: string): string | null {
+function extractFromCandidate(value: string, scheme: string = DEEP_LINK_SCHEME): string | null {
   const trimmed = value.trim().replace(/^["']|["']$/g, "");
-  const match = trimmed.match(DEEP_LINK_RE);
+  const match = trimmed.match(scheme === DEEP_LINK_SCHEME ? DEEP_LINK_RE : createDeepLinkRegex(scheme));
   return match?.[0].replace(/&amp;/gi, "&").replace(/\\([&=?:/])/g, "$1") ?? null;
 }
 
-function isCompleteDeepLinkUrl(value: string): boolean {
+function isCompleteDeepLinkUrl(value: string, scheme: string = DEEP_LINK_SCHEME): boolean {
   let parsedUrl: URL;
   try {
     parsedUrl = new URL(value);
@@ -149,11 +162,11 @@ function isCompleteDeepLinkUrl(value: string): boolean {
     return false;
   }
 
-  if (isOAuthCallbackUrl(parsedUrl)) {
+  if (isOAuthCallbackUrl(parsedUrl, scheme)) {
     return parsedUrl.searchParams.has("state");
   }
 
-  if (isPaymentCallbackUrl(parsedUrl)) {
+  if (isPaymentCallbackUrl(parsedUrl, scheme)) {
     return (
       parsedUrl.searchParams.has("provider") &&
       parsedUrl.searchParams.has("channel") &&
@@ -161,24 +174,27 @@ function isCompleteDeepLinkUrl(value: string): boolean {
     );
   }
 
-  if (isWorkspaceOpenUrl(parsedUrl)) {
+  if (isWorkspaceOpenUrl(parsedUrl, scheme)) {
     return parsedUrl.searchParams.has("path");
   }
 
   return true;
 }
 
-export function extractDeepLinkUrlFromArgs(args: readonly string[]): string | null {
+export function extractDeepLinkUrlFromArgs(
+  args: readonly string[],
+  scheme: string = DEEP_LINK_SCHEME,
+): string | null {
   let fallbackMatch: string | null = null;
 
   for (const arg of buildArgCandidates(args)) {
     for (const candidate of expandDecodedDeepLinkCandidates(arg)) {
-      const match = extractFromCandidate(candidate);
+      const match = extractFromCandidate(candidate, scheme);
       if (match) {
         // Debian/xdg 的协议回调可能被浏览器或桌面门户多次编码，
         // 也可能把 query 片段拆成相邻 argv。这里先生成有限候选再多轮解码，
         // 避免浏览器确认“打开 ZCode”后主进程拿不到完整回调 URL。
-        if (isCompleteDeepLinkUrl(match)) {
+        if (isCompleteDeepLinkUrl(match, scheme)) {
           return match;
         }
         fallbackMatch ??= match;
@@ -238,11 +254,15 @@ export function extractOpenWorkspacePathFromArgs(args: readonly string[]): strin
  * 只认登记过的附件扩展名的绝对路径；跳过 argv[0]（可执行文件）、开关参数和 deep link，
  * 开发态 `electron .` 的入口参数和 --open-workspace 的目录都不会被当成附件。
  */
-export function extractOpenAttachmentPathsFromArgs(args: readonly string[]): string[] {
+export function extractOpenAttachmentPathsFromArgs(
+  args: readonly string[],
+  scheme: string = DEEP_LINK_SCHEME,
+): string[] {
   const paths: string[] = [];
+  const deepLinkRe = scheme === DEEP_LINK_SCHEME ? DEEP_LINK_RE : createDeepLinkRegex(scheme);
   for (let index = 1; index < args.length; index++) {
     const arg = args[index];
-    if (!arg || arg.startsWith("-") || DEEP_LINK_RE.test(arg)) {
+    if (!arg || arg.startsWith("-") || deepLinkRe.test(arg)) {
       continue;
     }
     const path = trimArgValue(arg);
@@ -259,10 +279,11 @@ export function extractOpenAttachmentPathsFromArgs(args: readonly string[]): str
 
 export function createDeepLinkSingleInstanceData(
   args: readonly string[],
+  scheme: string = DEEP_LINK_SCHEME,
 ): Record<string, string | string[]> {
-  const url = extractDeepLinkUrlFromArgs(args);
+  const url = extractDeepLinkUrlFromArgs(args, scheme);
   const openWorkspacePath = extractOpenWorkspacePathFromArgs(args);
-  const openAttachmentPaths = extractOpenAttachmentPathsFromArgs(args);
+  const openAttachmentPaths = extractOpenAttachmentPathsFromArgs(args, scheme);
   return {
     ...(url ? { [DEEP_LINK_ADDITIONAL_DATA_KEY]: url } : {}),
     ...(openWorkspacePath ? { [OPEN_WORKSPACE_ADDITIONAL_DATA_KEY]: openWorkspacePath } : {}),
@@ -292,7 +313,10 @@ export function extractOpenAttachmentPathsFromSingleInstanceData(
   ]);
 }
 
-export function extractDeepLinkUrlFromSingleInstanceData(additionalData: unknown): string | null {
+export function extractDeepLinkUrlFromSingleInstanceData(
+  additionalData: unknown,
+  scheme: string = DEEP_LINK_SCHEME,
+): string | null {
   if (!additionalData || typeof additionalData !== "object") {
     return null;
   }
@@ -302,7 +326,7 @@ export function extractDeepLinkUrlFromSingleInstanceData(additionalData: unknown
     return null;
   }
 
-  return extractDeepLinkUrlFromArgs([value]);
+  return extractDeepLinkUrlFromArgs([value], scheme);
 }
 
 export function extractOpenWorkspacePathFromSingleInstanceData(

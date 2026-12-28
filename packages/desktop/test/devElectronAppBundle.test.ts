@@ -20,7 +20,7 @@ afterEach(async () => {
 });
 
 describe("dev Electron app bundle", () => {
-  it("adds a product identity and harnex URL scheme to the raw Electron plist", () => {
+  it("adds a product identity and flavor URL scheme to the raw Electron plist", () => {
     const source = `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
 <dict>
@@ -82,7 +82,7 @@ describe("dev Electron app bundle", () => {
     );
     const plist = await readFile(join(result.appPath, "Contents", "Info.plist"), "utf8");
     expect(plist).toContain("dev.harnex.app.development");
-    expect(plist).toContain("<string>harnex</string>");
+    expect(plist).toContain(`<string>${DEV_ELECTRON_PROTOCOL_SCHEME}</string>`);
   });
 
   // Windows 普通用户无符号链接权限（需开发者模式），fs.symlink EPERM；覆盖由 CI Linux 承担。

@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { resolveDeepLinkScheme } from "./desktopDeepLinkUrl.js";
 import { installLinuxAppImageDesktopIconBestEffort } from "./desktopLinuxAppImageIcon.js";
 import {
   runXdgCommand,
@@ -8,10 +9,17 @@ import {
   type LinuxDeepLinkRegistrationLogger,
 } from "./desktopLinuxXdg.js";
 
-const LINUX_DEEP_LINK_DESKTOP_FILE = "harnex.desktop";
-const LINUX_DEEP_LINK_MIME_TYPE = "x-scheme-handler/harnex";
-// 归属标记：用于识别用户级 harnex.desktop 是否由本应用写入。
-const LINUX_DESKTOP_ENTRY_OWNERSHIP_MARKER = "Comment=Harnex Desktop App";
+function linuxDeepLinkDesktopFile(scheme: string): string {
+  return `${scheme}.desktop`;
+}
+
+function linuxDeepLinkMimeType(scheme: string): string {
+  return `x-scheme-handler/${scheme}`;
+}
+
+function linuxDesktopEntryOwnershipMarker(productName: string): string {
+  return `Comment=${productName} Desktop App`;
+}
 
 type LinuxDesktopEnv = {
   APPIMAGE?: string;
@@ -23,6 +31,7 @@ interface RegisterLinuxDeepLinkProtocolOptions {
   executablePath: string;
   homeDir: string;
   productName?: string;
+  scheme?: string;
   iconSourcePath?: string;
   env?: LinuxDesktopEnv;
   argv?: string[];
@@ -108,9 +117,12 @@ export function createLinuxDeepLinkDesktopEntry(params: {
   args?: string[];
   productName?: string;
   iconName?: string;
+  scheme?: string;
 }): string {
-  const productName = params.productName ?? "Harnex";
-  const iconName = params.iconName ?? "harnex";
+  const scheme = params.scheme ?? resolveDeepLinkScheme();
+  const productName =
+    params.productName ?? (scheme === "harnex-preview" ? "Harnex Preview" : "Harnex");
+  const iconName = params.iconName ?? scheme;
   const command = {
     executablePath: params.executablePath,
     args: params.args ?? [],
@@ -118,13 +130,13 @@ export function createLinuxDeepLinkDesktopEntry(params: {
   return [
     "[Desktop Entry]",
     `Name=${productName}`,
-    LINUX_DESKTOP_ENTRY_OWNERSHIP_MARKER,
+    linuxDesktopEntryOwnershipMarker(productName),
     `Exec=${formatDesktopExec(command)}`,
     "Terminal=false",
     "Type=Application",
     `Icon=${iconName}`,
     "Categories=Development;",
-    `MimeType=${LINUX_DEEP_LINK_MIME_TYPE};`,
+    `MimeType=${linuxDeepLinkMimeType(scheme)};`,
     `StartupWMClass=${productName}`,
     "",
   ].join("\n");
@@ -151,9 +163,12 @@ export function resolveLinuxSystemApplicationDirs(env?: { XDG_DATA_DIRS?: string
   return dataDirs.map((dir) => join(dir, "applications"));
 }
 
-function findSystemLevelDesktopEntryPath(systemApplicationDirs: string[]): string | undefined {
+function findSystemLevelDesktopEntryPath(
+  systemApplicationDirs: string[],
+  desktopFileName: string,
+): string | undefined {
   for (const dir of systemApplicationDirs) {
-    const candidate = join(dir, LINUX_DEEP_LINK_DESKTOP_FILE);
+    const candidate = join(dir, desktopFileName);
     // 边界：目录或损坏的路径不应被当成有效系统级条目，否则纯 AppImage 用户
     // 的用户级注册会被病态路径误抑制。只有普通文件才参与遮蔽判断。
     try {
@@ -167,14 +182,14 @@ function findSystemLevelDesktopEntryPath(systemApplicationDirs: string[]): strin
   return undefined;
 }
 
-function isOwnedDesktopEntry(path: string): boolean {
+function isOwnedDesktopEntry(path: string, ownershipMarker: string): boolean {
   try {
     const content = readFileSync(path, "utf8");
     // 去掉 \r 与行首尾空白，兼容 CRLF 行尾或手工编辑器引入的额外空白，
     // 避免可清理的遗留条目被误判为用户自定义条目而永久残留。
     return content
       .split("\n")
-      .some((line) => line.replaceAll("\r", "").trim() === LINUX_DESKTOP_ENTRY_OWNERSHIP_MARKER);
+      .some((line) => line.replaceAll("\r", "").trim() === ownershipMarker);
   } catch {
     return false;
   }
@@ -183,19 +198,20 @@ function isOwnedDesktopEntry(path: string): boolean {
 function removeOwnedUserDesktopEntry(
   desktopFilePath: string,
   logger: LinuxDeepLinkRegistrationLogger,
+  ownershipMarker: string,
 ): void {
   if (!existsSync(desktopFilePath)) {
     return;
   }
-  if (!isOwnedDesktopEntry(desktopFilePath)) {
-    logger.warn("[deep-link] Linux 用户级 harnex.desktop 非本应用写入，保留不清理", {
+  if (!isOwnedDesktopEntry(desktopFilePath, ownershipMarker)) {
+    logger.warn("[deep-link] Linux 用户级 desktop entry 非本应用写入，保留不清理", {
       desktopFilePath,
     });
     return;
   }
   try {
     rmSync(desktopFilePath);
-    logger.info("[deep-link] 已清理遗留的用户级 harnex.desktop，恢复系统级条目", {
+    logger.info("[deep-link] 已清理遗留的用户级 desktop entry，恢复系统级条目", {
       desktopFilePath,
     });
   } catch (error) {
@@ -203,8 +219,8 @@ function removeOwnedUserDesktopEntry(
   }
 }
 
-function resolveLinuxDeepLinkDesktopFilePath(dataDir: string): string {
-  return join(dataDir, "applications", LINUX_DEEP_LINK_DESKTOP_FILE);
+function resolveLinuxDeepLinkDesktopFilePath(dataDir: string, scheme: string): string {
+  return join(dataDir, "applications", linuxDeepLinkDesktopFile(scheme));
 }
 
 function writeFileIfChanged(path: string, content: string): boolean {
@@ -218,17 +234,24 @@ function writeFileIfChanged(path: string, content: string): boolean {
 }
 
 export function registerLinuxDeepLinkProtocol(options: RegisterLinuxDeepLinkProtocolOptions): void {
+  const scheme = options.scheme ?? resolveDeepLinkScheme();
+  const productName =
+    options.productName ?? (scheme === "harnex-preview" ? "Harnex Preview" : "Harnex");
+  const desktopFileName = linuxDeepLinkDesktopFile(scheme);
+  const mimeType = linuxDeepLinkMimeType(scheme);
+  const ownershipMarker = linuxDesktopEntryOwnershipMarker(productName);
   const command = resolveLinuxDeepLinkCommand({
     env: options.env,
     executablePath: options.executablePath,
     argv: options.argv,
   });
   const dataDir = resolveLinuxUserDataDir({ env: options.env, homeDir: options.homeDir });
-  const desktopFilePath = resolveLinuxDeepLinkDesktopFilePath(dataDir);
+  const desktopFilePath = resolveLinuxDeepLinkDesktopFilePath(dataDir, scheme);
   const applicationsDir = dirname(desktopFilePath);
   const desktopEntry = createLinuxDeepLinkDesktopEntry({
     ...command,
-    productName: options.productName,
+    productName,
+    scheme,
   });
   let protocolRegistered = false;
   const runCommand = options.runCommand ?? runXdgCommand;
@@ -243,6 +266,7 @@ export function registerLinuxDeepLinkProtocol(options: RegisterLinuxDeepLinkProt
   // 用户手写的自定义 harnex.desktop（无归属标记）不受影响，保留不清理。
   const systemDesktopEntryPath = findSystemLevelDesktopEntryPath(
     options.systemApplicationDirs ?? resolveLinuxSystemApplicationDirs(options.env),
+    desktopFileName,
   );
 
   try {
@@ -252,7 +276,7 @@ export function registerLinuxDeepLinkProtocol(options: RegisterLinuxDeepLinkProt
         systemDesktopEntryPath,
         desktopFilePath,
       });
-      removeOwnedUserDesktopEntry(desktopFilePath, options.logger);
+      removeOwnedUserDesktopEntry(desktopFilePath, options.logger, ownershipMarker);
     } else {
       changed = writeFileIfChanged(desktopFilePath, desktopEntry);
     }
@@ -262,8 +286,8 @@ export function registerLinuxDeepLinkProtocol(options: RegisterLinuxDeepLinkProt
     const updateResult = runCommand("update-desktop-database", [applicationsDir]);
     const defaultResult = runCommand("xdg-mime", [
       "default",
-      LINUX_DEEP_LINK_DESKTOP_FILE,
-      LINUX_DEEP_LINK_MIME_TYPE,
+      desktopFileName,
+      mimeType,
     ]);
 
     if (defaultResult.status === 0) {

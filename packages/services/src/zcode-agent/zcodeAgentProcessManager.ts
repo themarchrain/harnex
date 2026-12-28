@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { Emitter } from "@zcode/rpc";
 import { GEN_UI_OUTPUT_DIRECTORY, GEN_UI_OUTPUT_ROOT_ENV } from "@zcode/shared/node";
-import { getAppConfigDir, getZCodeDataRootDir } from "#src/paths.js";
+import { getAppConfigDir, getDataBaseDirEnv, getZCodeDataRootDir } from "#src/paths.js";
 import {
   parseZCodeProcessDiagnostic,
   ZCODE_AGENT_LIFECYCLE_LOG_MARKER,
@@ -1238,6 +1238,7 @@ export class ZCodeAgentProcessManager {
       [ZCODE_RUNTIME_ENV_KEY]: runtimeEnv,
       ...spawnEnv,
       ...effectiveCommand.env,
+      ...getDataBaseDirEnv(),
       // 管理入口由执行端 Host 决定，不能继承 shell 或部署命令中的桌面提示到远端。
       [ZCODE_PREINSTALLED_TOOLS_AVAILABLE_ENV]: spawnEnv[ZCODE_PREINSTALLED_TOOLS_AVAILABLE_ENV],
       ...(spawnEnv[ZCODE_PREINSTALLED_TOOLS_AVAILABLE_ENV] ? { PATH: spawnEnv.PATH } : {}),

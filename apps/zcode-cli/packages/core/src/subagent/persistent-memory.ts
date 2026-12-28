@@ -21,6 +21,7 @@ export function resolvePersistentAgentMemoryRoot(input: {
   cliStorageRoot?: string;
   scope: AgentMemoryScope;
   storageRoot: string;
+  workspaceIdentity?: string;
   workspaceRoot: string;
 }): string {
   const agentKey = sanitizePersistentAgentMemoryKey(input.agentName);
@@ -33,7 +34,13 @@ export function resolvePersistentAgentMemoryRoot(input: {
     return join(workspace, ".agents", "agent-memory", agentKey);
   }
   return join(
-    resolveProjectStorageRoot({ cliStorageRoot, workspacePath: workspace }),
+    resolveProjectStorageRoot({
+      cliStorageRoot,
+      ...(input.workspaceIdentity?.trim()
+        ? { workspaceIdentity: input.workspaceIdentity.trim() }
+        : {}),
+      workspacePath: workspace,
+    }),
     "agent-memory",
     agentKey,
   );
@@ -81,6 +88,7 @@ export async function loadPersistentAgentMemory(input: {
   logger?: Logger;
   profile: AgentProfile;
   traceContext?: TraceContext;
+  workspaceIdentity?: string;
   workspaceRoot: string;
 }): Promise<PersistentAgentMemory | undefined> {
   if (!input.profile.memory || !input.fileSystemPort) return undefined;
@@ -91,6 +99,9 @@ export async function loadPersistentAgentMemory(input: {
     cliStorageRoot: input.memory.cliStorageRoot,
     scope: input.profile.memory,
     storageRoot: input.memory.storageRoot,
+    ...(input.workspaceIdentity?.trim()
+      ? { workspaceIdentity: input.workspaceIdentity.trim() }
+      : {}),
     workspaceRoot: input.workspaceRoot,
   });
   await ensureMemoryDirectoryExists(

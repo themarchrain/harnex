@@ -146,7 +146,7 @@ function resolveCliRuntimeEnv(env: CliEnv, argv: readonly string[]): ZCodeRuntim
 
 function applyBetaStorageDefault(env: CliEnv, argv: readonly string[]): void {
   if (env.HARNEX_STORAGE_DIR?.trim()) return;
-  const explicitBeta = env.HARNEX_BETA === "1" || env.ZCODE_ENV === "beta";
+  const explicitBeta = env.HARNEX_BETA === "1";
   const invokedAsBeta = argv.some((arg) => /(^|[/\\])harnex-beta(?:$|\.)/u.test(arg));
   if (!explicitBeta && !invokedAsBeta) return;
   env.HARNEX_STORAGE_DIR = join(homedir(), ".harnex-beta");

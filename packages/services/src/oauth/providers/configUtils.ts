@@ -1,10 +1,17 @@
 import {
+  ZCODE_PRODUCT_FLAVOR,
   ZCODE_VERSION,
   buildRuntimeZCodeApiUrl,
   buildRuntimeZCodeEndpointUrls,
+  resolveDesktopDeepLinkScheme,
+  type ZCodeProductFlavor,
 } from "@zcode/shared";
 
-const DESKTOP_OAUTH_CALLBACK_URI = "harnex://oauth/callback";
+export function resolveDesktopOAuthCallbackUri(
+  flavor: ZCodeProductFlavor = ZCODE_PRODUCT_FLAVOR,
+): string {
+  return `${resolveDesktopDeepLinkScheme(flavor)}://oauth/callback`;
+}
 
 export function readEnv(env: NodeJS.ProcessEnv, key: string): string | undefined {
   const value = env[key];
@@ -31,9 +38,12 @@ export function buildZCodeApiUrlFromEnv(env: NodeJS.ProcessEnv, path: string): s
   return buildRuntimeZCodeApiUrl(env, path);
 }
 
-export function buildDesktopOAuthRedirectUriFromEnv(env: NodeJS.ProcessEnv): string {
+export function buildDesktopOAuthRedirectUriFromEnv(
+  env: NodeJS.ProcessEnv,
+  flavor: ZCodeProductFlavor = ZCODE_PRODUCT_FLAVOR,
+): string {
   const url = new URL("/app/oauth/login", buildRuntimeZCodeEndpointUrls(env).origin);
-  url.searchParams.set("redirect", DESKTOP_OAUTH_CALLBACK_URI);
+  url.searchParams.set("redirect", resolveDesktopOAuthCallbackUri(flavor));
   // Website 需要按 App 版本决定是否关闭自动 deep link；缺少版本时必须兼容旧客户端行为。
   url.searchParams.set("app_version", ZCODE_VERSION);
   return url.toString();

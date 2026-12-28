@@ -21,9 +21,10 @@ export async function main(): Promise<void> {
   };
   const workspace = process.env.ZCODE_WORKSPACE_ROOT || process.cwd();
   const cliStorageRoot = resolveOfficeCliStorageRoot();
+  const workspaceIdentity = process.env.ZCODE_WORKSPACE_IDENTITY?.trim() || undefined;
 
   const owner = createDocumentOwner({
-    files: createWorkspaceFiles(workspace, { cliStorageRoot }),
+    files: createWorkspaceFiles(workspace, { cliStorageRoot, workspaceIdentity }),
     async parse(file) {
       const parse = PARSERS[file.kind];
       if (!parse) throw new OfficeError("unsupported_type", `Unsupported file: ${file.path}`);
@@ -36,6 +37,7 @@ export async function main(): Promise<void> {
   const importer = createDocumentImporter(workspace, {
     cliStorageRoot,
     onCleanupError: reportCleanupError,
+    workspaceIdentity,
   });
   await importer.initialize();
   const server = createOfficeServer({ owner, assetRoot, importer });

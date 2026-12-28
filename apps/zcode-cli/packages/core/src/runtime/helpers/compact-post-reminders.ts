@@ -117,6 +117,9 @@ export function restorePostCompactFiles(
             resolveApprovedPlanFilePath({
               cliStorageRoot,
               sessionId: runtime.sessionId,
+              workspaceIdentity:
+                runtime.config.workspaceIdentity?.toString() ??
+                runtime.config.memory?.workspaceIdentity,
               workspaceRoot: runtime.workspaceRoot,
             }),
           ]

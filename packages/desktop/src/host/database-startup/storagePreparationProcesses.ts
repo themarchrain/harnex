@@ -8,6 +8,7 @@ import {
   type DatabaseStartupState,
 } from "@zcode/shared";
 import { resolveDefaultZCodeAgentCommand } from "@zcode/services/storage-startup";
+import { getDataBaseDirEnv } from "@zcode/services/node";
 
 type Phase = NonNullable<DatabaseStartupState["databasePhase"]>;
 import { workerMessageSchema } from "./contract.js";
@@ -38,6 +39,7 @@ export function prepareHostStorage(
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL("./tasksStorageWorker.js", import.meta.url), {
       workerData: { path },
+      env: { ...process.env, ...getDataBaseDirEnv() },
     });
     let done = false;
     let failure: unknown;
@@ -101,7 +103,7 @@ export async function prepareSessionStorage(options: {
   await new Promise<void>((resolve, reject) => {
     const child = new Worker(entry, {
       argv: ["app-server", "--stdio", "--prepare-storage", "--cwd", command.cwd ?? options.cwd],
-      env: { ...process.env, ...options.env, ...command.env },
+      env: { ...process.env, ...options.env, ...command.env, ...getDataBaseDirEnv() },
       stdin: true,
       stdout: true,
       stderr: true,

@@ -29,6 +29,7 @@ describe("desktop product identity", () => {
       productName: "Harnex Preview",
       linuxExecutableName: "harnex-preview",
       linuxPackageName: "harnex-preview",
+      deepLinkScheme: "harnex-preview",
       cuaHelperInstallVariant: "preview",
     });
   });
@@ -84,6 +85,7 @@ describe("desktop product identity", () => {
       productName: "Harnex",
       linuxExecutableName: "harnex",
       linuxPackageName: "harnex",
+      deepLinkScheme: "harnex",
       cuaHelperInstallVariant: null,
     });
   });

@@ -12,7 +12,7 @@ import {
 } from "../src/subagent/persistent-memory.js";
 import { formatAgentProfilesForPrompt, type AgentProfile } from "../src/subagent/profile.js";
 import { MemoryFileSystem } from "./memory-test-utils.js";
-import { resolveProjectStorageRoot } from "../src/memory/project-root.js";
+import { resolveProjectMemoryRoot, resolveProjectStorageRoot } from "../src/memory/project-root.js";
 
 const fixture = readFileSync(
   new URL("./fixtures/memory/custom-agent-memory.md", import.meta.url),
@@ -162,6 +162,32 @@ describe("persistent custom-agent memory", () => {
       }),
     ).toBeUndefined();
     expect(disabledFileSystem.createdDirectories.size).toBe(0);
+  });
+
+  it("keys project storage by workspace identity before the workspace path", () => {
+    const cliStorageRoot = "/storage/cli";
+    const workspacePath = "/workspace/app";
+    const first = resolveProjectStorageRoot({
+      cliStorageRoot,
+      workspaceIdentity: "remote:workspace-a",
+      workspacePath,
+    });
+    const second = resolveProjectStorageRoot({
+      cliStorageRoot,
+      workspaceIdentity: "remote:workspace-b",
+      workspacePath,
+    });
+    const pathOnly = resolveProjectStorageRoot({ cliStorageRoot, workspacePath });
+
+    expect(first).not.toBe(second);
+    expect(first).not.toBe(pathOnly);
+    expect(first).toMatch(/\/projects\/project-[0-9a-f]{16}$/);
+    const memoryRoot = resolveProjectMemoryRoot({
+      cliStorageRoot,
+      workspaceIdentity: "remote:workspace-a",
+      workspacePath,
+    });
+    expect(first.split("/").at(-1)).toBe(memoryRoot.split("/").at(-2));
   });
 
   it("still returns the custom Memory prompt when directory creation fails", async () => {

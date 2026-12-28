@@ -1,10 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { setDataBaseDir } from "@zcode/services/node";
 import { ZCODE_CREDENTIALS_FILE_ENV } from "@zcode/shared/credential-security";
+import { resolveDesktopBootstrapHomeDir } from "./desktopBootstrapHome.js";
 
-export function resolveBootstrapSettingsFile(homePath: string = homedir()): string {
+export function resolveBootstrapSettingsFile(
+  homePath: string = resolveDesktopBootstrapHomeDir(),
+): string {
   return join(homePath, ".harnex", "v2", "setting.json");
 }
 

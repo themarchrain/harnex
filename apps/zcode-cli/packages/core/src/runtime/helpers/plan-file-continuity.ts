@@ -19,11 +19,15 @@ const PLAN_FILE_REFERENCE_MAX_BYTES = PLAN_MODE_MAX_PLAN_CHARS * 4 + 1024;
 export function resolveApprovedPlanFilePath(input: {
   cliStorageRoot: string;
   sessionId: SessionId | string;
+  workspaceIdentity?: string;
   workspaceRoot: string;
 }): string {
   return join(
     resolveProjectStorageRoot({
       cliStorageRoot: input.cliStorageRoot,
+      ...(input.workspaceIdentity?.trim()
+        ? { workspaceIdentity: input.workspaceIdentity.trim() }
+        : {}),
       workspacePath: input.workspaceRoot,
     }),
     "plans",
@@ -38,6 +42,7 @@ export async function writeApprovedPlanFile(input: {
   plan: string;
   sessionId: SessionId | string;
   traceContext?: TraceContext;
+  workspaceIdentity?: string;
   workspaceRoot: string;
 }): Promise<{ path: string }> {
   if (!input.plan.trim()) {
@@ -67,6 +72,7 @@ export async function readApprovedPlanFileReferenceEntry(input: {
   fileSystemPort: FileSystemPort;
   sessionId: SessionId | string;
   traceContext?: TraceContext;
+  workspaceIdentity?: string;
   workspaceRoot: string;
 }): Promise<RuntimeMessageEntry | undefined> {
   const path = resolveApprovedPlanFilePath(input);

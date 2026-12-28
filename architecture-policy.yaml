@@ -525,6 +525,7 @@ modules:
       - project-storage
       - shared
       - desktop
+      - services
     publicEntrypoints:
       - packages/desktop/src/host/database-startup/contract.ts
       - packages/desktop/src/host/database-startup/tasksStorageWorker.ts
@@ -2514,3 +2515,7 @@ exceptions:
       - packages/services/src/file/workspaceFileIgnore.ts
       - packages/ui/src/settings/WorkspaceFileSearchSection.tsx
     reason: 项目声明配置统一收敛到 .agents/ 时需要修改这五个已纳入上游快照的既有文件：保存工作流运行加载、工作流草稿路径与工具草稿处理只切换路径常量，工作区文件忽略规则只切换 .agentsignore 文件名与模板提示，设置页文件搜索日志与注释同步 .agentsignore 文案。不新增文件、owner、协议或模块边界，接管整个 zcode-cli、services 或 ui 未受管模块不在本次范围内。
+  - id: desktop-bootstrap-home-resolution
+    rule: unmanaged-new-file
+    paths: [packages/desktop/src/main/desktopBootstrapHome.ts]
+    reason: 桌面早期启动读取 setting.json 前需要同一套数据根解析顺序（HARNEX_DATA_BASE_DIR、ZCODE_DESKTOP_HOME_DIR、HOME、USERPROFILE、homedir），新增一个无状态纯函数文件供 dataBaseDir、语言与 Chromium 硬件加速三个 bootstrap 及主进程入口调用。不新增 owner、协议或模块边界，接管整个 desktop 主进程目录不在本次范围内。

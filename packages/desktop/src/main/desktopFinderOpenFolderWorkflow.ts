@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
-import { toZhOrEnLocale, type Locale } from "@zcode/shared";
+import { resolveDesktopDeepLinkScheme, toZhOrEnLocale, type Locale } from "@zcode/shared";
 
 const WORKFLOW_NAME = "Open in Harnex.workflow";
 const WORKFLOW_BUNDLE_ID = "dev.harnex.app.finder-open-workflow";
@@ -13,7 +13,8 @@ const SERVICES_MENU_LABELS: Record<"zh-CN" | "en-US", string> = {
   "en-US": "Open in Harnex",
 };
 
-const workflowScript = `first=""
+function buildWorkflowScript(scheme: string): string {
+  return `first=""
 for item in "$@"; do
   if [ -d "$item" ]; then
     first="$item"
@@ -23,9 +24,10 @@ done
 
 if [ -n "$first" ]; then
   encoded=$(/usr/bin/osascript -l JavaScript -e 'function run(argv) { return encodeURIComponent(argv[0]); }' "$first")
-  /usr/bin/open "harnex://workspace/open?path=\${encoded}"
+  /usr/bin/open "${scheme}://workspace/open?path=\${encoded}"
 fi
 `;
+}
 
 function escapeXml(value: string): string {
   return value
@@ -91,7 +93,7 @@ function buildInfoPlist(locale: Locale): string {
 }
 
 function buildDocumentWorkflow(): string {
-  const escapedScript = escapeXml(workflowScript);
+  const escapedScript = escapeXml(buildWorkflowScript(resolveDesktopDeepLinkScheme()));
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

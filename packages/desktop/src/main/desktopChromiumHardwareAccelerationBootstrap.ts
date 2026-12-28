@@ -1,13 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { resolveDesktopBootstrapHomeDir } from "./desktopBootstrapHome.js";
 
 interface ChromiumHardwareAccelerationApp {
   disableHardwareAcceleration(): void;
 }
 
 export function resolveChromiumHardwareAccelerationSettingsFile(
-  homePath: string = homedir(),
+  homePath: string = resolveDesktopBootstrapHomeDir(),
 ): string {
   return join(homePath, ".harnex", "v2", "setting.json");
 }

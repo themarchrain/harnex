@@ -149,8 +149,8 @@ ZCode app-server `session/new` 至少记录：
 
 所有自有环境变量使用 `ZCODE_` 前缀：
 
-- `ZCODE_LOG_DIR`：覆盖默认日志目录。
-- `ZCODE_LOG_CONSOLE`：为 `1` 时同时向 stderr 写诊断日志。
+- `HARNEX_LOG_DIR`：覆盖默认日志目录。
+- `HARNEX_LOG_CONSOLE`：为 `1` 时同时向 stderr 写诊断日志。
 
 日志级别不通过环境变量配置。调用方可以显式传入 logger `minLevel` 或通过 logger factory 的运行时接口调整级别；未显式传入时，开发环境默认 `debug`，以便本地 debug app 能看到 `context.built` 和 `context_usage_snapshot`；普通运行默认 `info`。开发环境由 `ZCODE_RUNTIME_ENV=development` 或本地源码/tsx CLI 入口识别；`ZCODE_RUNTIME_ENV=production` 和 `ZCODE_RUNTIME_ENV=test` 明确使用普通默认值。`NODE_ENV` 不参与 ZCode 运行时判定，避免用户 shell 或包管理器变量影响 agent 行为。`ZCODE_LOG_LEVEL` 不属于受支持的环境变量 surface，设置后必须被忽略。
 

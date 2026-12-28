@@ -314,7 +314,7 @@ async function runProtocolAgent(
     else input.end();
     await runZCodeProtocolAgent({
       env: {
-        ZCODE_LOG_DIR: join(root, "log"),
+        HARNEX_LOG_DIR: join(root, "log"),
         HARNEX_SESSION_DB_PATH: join(root, "session.sqlite"),
         HARNEX_STORAGE_DIR: root,
         ...providerEnv,

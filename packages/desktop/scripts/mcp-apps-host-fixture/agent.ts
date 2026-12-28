@@ -71,7 +71,7 @@ export async function startAgent(
       // 正式回归隔离用户配置，不能读取本机 MCP、认证或把日志写入真实用户目录。
       HOME: data,
       USERPROFILE: data,
-      ZCODE_LOG_DIR: join(data, "logs"),
+      HARNEX_LOG_DIR: join(data, "logs"),
       HARNEX_DATA_BASE_DIR: data,
       HARNEX_SESSION_DB: join(data, "session.sqlite"),
       HARNEX_STORAGE_DIR: data,

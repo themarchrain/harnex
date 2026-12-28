@@ -174,7 +174,7 @@ async function expectTaskProcessResources(pid: number, running: boolean) {
 }
 
 async function readAgentLogs() {
-  const logDir = process.env.ZCODE_LOG_DIR!;
+  const logDir = process.env.HARNEX_LOG_DIR!;
   const files = (await readdir(logDir)).filter((file) => file.endsWith(".jsonl"));
   return (await Promise.all(files.map((file) => readFile(join(logDir, file), "utf8")))).join("\n");
 }

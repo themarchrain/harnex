@@ -5724,7 +5724,7 @@ export const config: WebdriverIO.Config = {
         });
         // 内置清单已有真实资源；普通用例显式使用空资源，避免无关测试启动时下载大包。
         delete process.env.ZCODE_E2E_PREINSTALLED_TOOLS_CATALOG;
-        delete process.env.ZCODE_PREINSTALLED_TOOLS_CDN_BASE_URL;
+        delete process.env.HARNEX_PREINSTALLED_TOOLS_CDN_BASE_URL;
         delete process.env.ZCODE_E2E_PREINSTALLED_TOOLS_EXIT_BEFORE_INIT;
         // PT-30/31：仅该用例让预装进程在初始化前退出，其余用例的进程正常启动。
         if (specs.some((spec) => spec.endsWith("preinstalled-tools-worker-start-failure.test.ts")))
@@ -5785,7 +5785,7 @@ export const config: WebdriverIO.Config = {
           process.env.ZCODE_E2E_PREINSTALLED_TOOLS_CATALOG = preinstalledToolsFixture.catalogPath;
           process.env.ZCODE_E2E_PREINSTALL_FIXTURE_URL = preinstalledToolsFixture.url;
           // 与 catalog 变量同一时机写入；App 启动时读取基址，同一用例内不变。
-          process.env.ZCODE_PREINSTALLED_TOOLS_CDN_BASE_URL = preinstalledToolsFixture.cdnBaseUrl;
+          process.env.HARNEX_PREINSTALLED_TOOLS_CDN_BASE_URL = preinstalledToolsFixture.cdnBaseUrl;
         }
         if (process.platform === "darwin" && specs.some(isNativeKeychainCredentialSpec)) {
           // Main 首次访问发生在界面就绪前；原生专项必须先准备隔离 HOME 的系统库入口。
@@ -5937,7 +5937,7 @@ export const config: WebdriverIO.Config = {
     await preinstalledToolsFixture?.stop();
     preinstalledToolsFixture = undefined;
     delete process.env.ZCODE_E2E_PREINSTALLED_TOOLS_CATALOG;
-    delete process.env.ZCODE_PREINSTALLED_TOOLS_CDN_BASE_URL;
+    delete process.env.HARNEX_PREINSTALLED_TOOLS_CDN_BASE_URL;
     delete process.env.ZCODE_E2E_PREINSTALL_FIXTURE_URL;
     delete process.env.ZCODE_E2E_PREINSTALLED_TOOLS_EXIT_BEFORE_INIT;
     await measureE2ELifecyclePhase(

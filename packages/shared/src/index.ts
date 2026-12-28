@@ -89,6 +89,7 @@ export {
   ZCODE_AUTO_UPDATE_ENABLED,
   normalizeZCodeEnv,
   normalizeZCodeProductFlavor,
+  resolveDesktopDeepLinkScheme,
 } from "./env.js";
 export * from "./errors.js";
 export {

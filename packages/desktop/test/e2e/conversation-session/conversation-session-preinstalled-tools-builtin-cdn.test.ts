@@ -33,7 +33,7 @@ describe("内置预装资源真实 CDN（待审核）", () => {
     expect(
       await browser.electron.execute(() => ({
         catalog: process.env.ZCODE_E2E_PREINSTALLED_TOOLS_CATALOG ?? null,
-        baseUrl: process.env.ZCODE_PREINSTALLED_TOOLS_CDN_BASE_URL ?? null,
+        baseUrl: process.env.HARNEX_PREINSTALLED_TOOLS_CDN_BASE_URL ?? null,
       })),
     ).toEqual({ catalog: null, baseUrl: null });
     // 转正移除两级候选目录后，仍读取桌面构建的同一份资源清单。

@@ -2,8 +2,9 @@ import { access, cp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promis
 import { dirname, posix } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { resolveDesktopProductIdentity } from "./desktop-product-identity.mjs";
 
-export const DEV_ELECTRON_PROTOCOL_SCHEME = "harnex";
+export const DEV_ELECTRON_PROTOCOL_SCHEME = resolveDesktopProductIdentity().deepLinkScheme;
 export const DEV_ELECTRON_APP_NAME = "Harnex Dev";
 export const DEV_ELECTRON_APP_BUNDLE_ID = "dev.harnex.app.development";
 // 副本布局版本，见 prepareDevElectronAppBundle 中的指纹说明。

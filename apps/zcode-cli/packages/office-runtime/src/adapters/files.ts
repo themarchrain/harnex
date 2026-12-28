@@ -47,18 +47,23 @@ export function resolveOfficeCliStorageRoot(env: NodeJS.ProcessEnv = process.env
 export function resolveOfficeProjectStorageRoot(
   workspace: string,
   cliStorageRoot: string,
+  workspaceIdentity?: string,
 ): string {
+  const identity = workspaceIdentity?.trim();
   const normalizedWorkspacePath = resolve(workspace);
   const keySource =
-    process.platform === "win32"
+    identity ||
+    (process.platform === "win32"
       ? normalizedWorkspacePath.toLowerCase()
-      : normalizedWorkspacePath;
+      : normalizedWorkspacePath);
   const hash = createHash("sha256").update(keySource).digest("hex").slice(0, 16);
-  const slug = (basename(normalizedWorkspacePath) || "project")
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 48);
+  const slug = identity
+    ? "project"
+    : (basename(normalizedWorkspacePath) || "project")
+        .toLowerCase()
+        .replace(/[^a-z0-9._-]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 48);
   return join(cliStorageRoot, "projects", `${slug || "project"}-${hash}`);
 }
 
@@ -95,7 +100,7 @@ const SKIP_DIRS = new Set([
 
 export function createWorkspaceFiles(
   workspace: string,
-  options: { cliStorageRoot?: string } = {},
+  options: { cliStorageRoot?: string; workspaceIdentity?: string } = {},
 ): WorkspaceFiles {
   let rootPromise: Promise<string> | undefined;
   const root = () => (rootPromise ??= realpath(workspace));
@@ -104,6 +109,7 @@ export function createWorkspaceFiles(
       resolveOfficeProjectStorageRoot(
         resolve(workspace),
         options.cliStorageRoot ?? resolveOfficeCliStorageRoot(),
+        options.workspaceIdentity,
       ),
       "document-imports",
     );
@@ -216,6 +222,7 @@ export function createDocumentImporter(
     cliStorageRoot?: string;
     now?: () => number;
     onCleanupError?: (error: unknown) => void;
+    workspaceIdentity?: string;
   } = {},
 ) {
   const now = options.now ?? Date.now;
@@ -243,7 +250,11 @@ export function createDocumentImporter(
     return task;
   };
   async function parent(create = true) {
-    const projectRoot = resolveOfficeProjectStorageRoot(resolve(workspace), cliStorageRoot);
+    const projectRoot = resolveOfficeProjectStorageRoot(
+      resolve(workspace),
+      cliStorageRoot,
+      options.workspaceIdentity,
+    );
     const directory = join(projectRoot, "document-imports");
     if (create) await mkdir(directory, { recursive: true });
     else if (!(await lstat(directory).catch(() => null))) return null;

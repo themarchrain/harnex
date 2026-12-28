@@ -36,6 +36,7 @@ export interface WriteChildEntryFileInput {
   runId: string;
   /** 渲染好的入口文件源码。 */
   source: string;
+  workspaceIdentity?: string;
   onWarning?: (warning: HarnessWarning) => void;
 }
 
@@ -53,20 +54,35 @@ function sanitizeProjectSlug(value: string): string {
   return slug.length > 0 ? slug : "project";
 }
 
-function resolveProjectStorageRoot(cliStorageRoot: string, cwd: string): string {
+function resolveProjectStorageRoot(
+  cliStorageRoot: string,
+  cwd: string,
+  workspaceIdentity?: string,
+): string {
+  const identity = workspaceIdentity?.trim();
   const normalizedWorkspacePath = resolve(cwd);
   const keySource =
-    process.platform === "win32"
+    identity ||
+    (process.platform === "win32"
       ? normalizedWorkspacePath.toLowerCase()
-      : normalizedWorkspacePath;
+      : normalizedWorkspacePath);
   const hash = createHash("sha256").update(keySource).digest("hex").slice(0, 16);
-  const slug = sanitizeProjectSlug(basename(normalizedWorkspacePath) || "project");
+  const slug = identity
+    ? "project"
+    : sanitizeProjectSlug(basename(normalizedWorkspacePath) || "project");
   return join(cliStorageRoot, "projects", `${slug}-${hash}`);
 }
 
 /** 受管存储中的入口文件目录。 */
-export function workflowRunsDir(cwd: string, cliStorageRoot: string): string {
-  return join(resolveProjectStorageRoot(cliStorageRoot, cwd), "workflow-runs");
+export function workflowRunsDir(
+  cwd: string,
+  cliStorageRoot: string,
+  workspaceIdentity?: string,
+): string {
+  return join(
+    resolveProjectStorageRoot(cliStorageRoot, cwd, workspaceIdentity),
+    "workflow-runs",
+  );
 }
 
 /** 回落目录（OS 临时目录下，跨项目共用）。 */
@@ -80,7 +96,7 @@ export function childEntryFileName(runId: string): string {
 }
 
 export function writeChildEntryFile(input: WriteChildEntryFileInput): ChildEntryFile {
-  const projectDir = workflowRunsDir(input.cwd, input.cliStorageRoot);
+  const projectDir = workflowRunsDir(input.cwd, input.cliStorageRoot, input.workspaceIdentity);
   const fileName = childEntryFileName(input.runId);
   try {
     return { path: writeInto(projectDir, fileName, input.source), location: "project" };

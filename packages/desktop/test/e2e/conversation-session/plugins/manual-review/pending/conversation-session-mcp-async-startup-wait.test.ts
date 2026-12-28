@@ -1742,8 +1742,8 @@ async function waitForSlowMcpPing(timeoutMs: number): Promise<SlowMcpEvent[]> {
 
 /** agent 日志里已结束 MCP 启动批次的会话（`mcp.startup.completed`）；只读日志，不往产品代码加测试入口。 */
 async function readMcpStartupCompletedSessions(): Promise<Set<string>> {
-  const logDir = process.env.ZCODE_LOG_DIR;
-  if (!logDir) throw new Error("缺少 worker 日志目录 ZCODE_LOG_DIR");
+  const logDir = process.env.HARNEX_LOG_DIR;
+  if (!logDir) throw new Error("缺少 worker 日志目录 HARNEX_LOG_DIR");
   const sessions = new Set<string>();
   for (const file of (await readdir(logDir)).filter((name) => name.endsWith(".jsonl"))) {
     const content = await readFile(join(logDir, file), "utf8");

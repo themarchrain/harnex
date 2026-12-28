@@ -6074,7 +6074,7 @@ Accepted（通用预装 02）：本机 Host 总是注入固定 bin/ PATH 和 AVA
 - 磁盘不足断言同时覆盖归档与展开字节数；夹具使两者之和与单独展开大小在 UI 舍入后仍不同，避免仅匹配“磁盘空间不足”漏掉数值错误。本机 macOS arm64 回放 `desktop-e2e-20261028130949856-p51431-97aab325a8196b67` 1/1 通过（fresh-stable 构建），仍保持 pending。
 - LOP-08：下载中退出，重启清理旧 staging；开关开启重新下载、关闭不下载，不续传。
 - LOP-11/12：真实 HTTP 断连、错误状态、正常截断、超长、错误摘要、非法归档、平台／必需文件不符、运行失败和真实空间检查；断言对应文案、未发布、未执行损坏资源、旧完整目录保留。
-- LOP-13：`faults` 通过两个本地下载基址验证有序主／备候选。独立私有 CA 的 HTTPS 代理拆到 `conversation-session/manual-review/pending/conversation-session-preinstalled-tools-proxy.test.ts`：两个基址都在只能经代理访问的域名下，未配置代理和未配置 CA 时都失败且没有请求到达本地服务，配置 CA 后在同一预装进程重试成功，证明读取当前设置且没有直连绕过。拆分原因是下载基址由 `ZCODE_PREINSTALLED_TOOLS_CDN_BASE_URL` 在 App 启动时固定，同一次启动不能先用本地基址再用代理域名。
+- LOP-13：`faults` 通过两个本地下载基址验证有序主／备候选。独立私有 CA 的 HTTPS 代理拆到 `conversation-session/manual-review/pending/conversation-session-preinstalled-tools-proxy.test.ts`：两个基址都在只能经代理访问的域名下，未配置代理和未配置 CA 时都失败且没有请求到达本地服务，配置 CA 后在同一预装进程重试成功，证明读取当前设置且没有直连绕过。拆分原因是下载基址由 `HARNEX_PREINSTALLED_TOOLS_CDN_BASE_URL` 在 App 启动时固定，同一次启动不能先用本地基址再用代理域名。
 - 2026-10-30 catalog 改为 `archive.path` 后，macOS arm64 回放：`faults` `desktop-e2e-20261030-085454-542` 1/1、`proxy` `desktop-e2e-20261030-085937-266` 1/1，均通过；回归 tracer、rewrite、upgrade 各 1/1。仍待人工审核。
 - 本机 macOS arm64 回放通过：`desktop-e2e-20261027193509097-p38831-d00ba9b76fd315d9` 中本例与 03、04 回归共 3/3 PASS。仍待人工审核，未形成正式覆盖；真实 CDN 与 LibreOffice 验收仍属于 11。
 

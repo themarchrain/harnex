@@ -14,6 +14,7 @@ export interface DesktopProductIdentity {
   readonly productName: string;
   readonly linuxExecutableName: string;
   readonly linuxPackageName: string;
+  readonly deepLinkScheme: string;
   readonly cuaHelperInstallVariant: "preview" | null;
 }
 

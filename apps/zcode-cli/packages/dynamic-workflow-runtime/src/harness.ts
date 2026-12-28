@@ -153,6 +153,8 @@ export interface RunWorkflowOptions {
   cliStorageRoot: string;
   /** 子进程工作目录，缺省 process.cwd()；同时作为 run 元数据落 dwf_run.cwd。 */
   cwd?: string;
+  /** 工作区隔离身份；提供时优先于 cwd 作为项目存储键。 */
+  workspaceIdentity?: string;
   /**
    * run 元数据，**原样**转交 `EngineConfig`（createRun 落 dwf_run）。全可选，harness
    * 不加工也不推断：`scriptHash` **由调用方计算**。harness 若哈希"它看到的文本"，在
@@ -298,6 +300,9 @@ export async function runWorkflowScript(options: RunWorkflowOptions): Promise<Ru
       cwd,
       runId,
       source: renderChildEntry(payload, { runId }),
+      ...(options.workspaceIdentity === undefined
+        ? {}
+        : { workspaceIdentity: options.workspaceIdentity }),
       ...(options.onWarning === undefined ? {} : { onWarning: options.onWarning }),
     });
     child = spawn(

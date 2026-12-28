@@ -200,6 +200,8 @@ export function createDefaultSubagentPort(
           memory: this.config.memory,
           profile: request.profile,
           traceContext: request.traceContext,
+          workspaceIdentity:
+            this.config.workspaceIdentity?.toString() ?? this.config.memory?.workspaceIdentity,
           workspaceRoot: request.workspaceRoot,
         });
         // 空 agent prompt 不是一个语义段；先硬拼 `\n\n` 会把缺失段的边界

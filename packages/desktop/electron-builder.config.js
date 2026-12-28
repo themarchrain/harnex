@@ -971,9 +971,9 @@ export default {
   protocols: [
     {
       // 协议处理器的展示名之前使用小写 scheme，打包产物里的协议描述无法体现产品名。
-      // 展示名跟随安装包身份；scheme 使用独立的 harnex，避免与原版 zcode 互相抢占默认 handler。
+      // 展示名与 scheme 跟随安装包身份；Preview 使用独立 scheme，避免与正式版互相抢占 handler。
       name: desktopProductIdentity.productName,
-      schemes: ["harnex"],
+      schemes: [desktopProductIdentity.deepLinkScheme],
     },
   ],
   // 「用 ZCode 打开」：向系统登记输入框支持的附件类型（备选程序，不抢默认），

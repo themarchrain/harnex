@@ -3,7 +3,11 @@
  * 取消时先发 abort 让 Worker 收敛，随后无论如何 terminate，保证 main 不会残留遍历线程。
  */
 import { Worker } from "node:worker_threads";
-import type { StorageScanProgress, StorageScanRunnerPort } from "@zcode/services/node";
+import {
+  getDataBaseDirEnv,
+  type StorageScanProgress,
+  type StorageScanRunnerPort,
+} from "@zcode/services/node";
 import {
   isStorageScanWorkerMessage,
   type StorageScanWorkerData,
@@ -25,7 +29,10 @@ export function createStorageScanWorkerRunner(
     run: ({ roots, signal, onProgress }) =>
       new Promise<StorageScanProgress>((resolve, reject) => {
         const workerData: StorageScanWorkerData = { roots, progressIntervalMs };
-        const worker = new Worker(workerUrl, { workerData });
+        const worker = new Worker(workerUrl, {
+          workerData,
+          env: { ...process.env, ...getDataBaseDirEnv() },
+        });
         let settled = false;
         let graceTimer: NodeJS.Timeout | null = null;
         const finish = (run: () => void) => {
