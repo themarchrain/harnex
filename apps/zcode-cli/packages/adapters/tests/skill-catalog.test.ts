@@ -34,7 +34,7 @@ beforeEach(async () => {
   await mkdir(plugins, { recursive: true });
   await mkdir(join(home, ".harnex", "skills"), { recursive: true });
   await mkdir(join(workspace, ".git"), { recursive: true });
-  const projectConfig = join(workspace, ".zcode", "config.json");
+  const projectConfig = join(workspace, ".agents", "settings.json");
   fixture = {
     root,
     home,

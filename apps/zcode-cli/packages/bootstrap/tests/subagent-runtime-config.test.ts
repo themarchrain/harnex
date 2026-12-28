@@ -14,7 +14,7 @@ describe("runtime subagent source parsing", () => {
     const parsed = parseRuntimeSubagentConfig({
       documents: [
         {
-          path: "/project/.zcode/agents/reviewer.md",
+          path: "/project/.agents/agents/reviewer.md",
           source: "project",
           content:
             "---\nname: reviewer\ndescription: Review\npermissionMode: bypassPermissions\nmodel: custom:provider:model\nthoughtLevel: high\ntools: Read, Grep\n---\nNEW_PROMPT",

@@ -59,11 +59,9 @@ try {
     () => {
       // 修复：TUI 渲染器会在相邻字符之间插入 SGR/光标定位序列，原始 PTY 输出里的提示词不连续；
       // 先去掉终端控制序列再匹配可见文本，避免界面已就绪却被判定为超时。
+      // 110 列无侧栏下品牌显示为 ASCII 图形字块而非连续 HARNEX 字符串；未配置模型时面板固定输出以下文案。
       const visible = stripVTControlCharacters(screen);
-      return (
-        /HARNEX/.test(visible) &&
-        /(?:登录|没有可用模型|No available models|输入提示词|Type a prompt)/i.test(visible)
-      );
+      return /(?:没有可用模型|No available models|model setup required|需要配置模型)/i.test(visible);
     },
     "TUI initialized render",
     () => stripVTControlCharacters(screen),

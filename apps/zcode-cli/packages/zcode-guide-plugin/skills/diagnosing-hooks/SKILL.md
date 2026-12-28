@@ -8,12 +8,12 @@ description: Use to diagnose and fix Harnex hook configuration problems in the H
 Goal: reduce any hook problem to a single concrete fix or a trust review action.
 
 > Two facts that are often misunderstood:
-> - **Workspace (project) configuration hooks require trust review.** A hook declared in `<repo>/.zcode/config.json` or `<repo>/zcode.json` will not execute until the user trusts it in **Settings → Hooks** (or the in-chat hook review banner). User-level hooks in `~/.harnex/cli/config.json` with `hooks.enabled: true` and plugin hooks from enabled plugins do not go through that workspace trust prompt.
+> - **Workspace (project) configuration hooks require trust review.** A hook declared in `<repo>/.agents/settings.json` or `<repo>/zcode.json` will not execute until the user trusts it in **Settings → Hooks** (or the in-chat hook review banner). User-level hooks in `~/.harnex/cli/config.json` with `hooks.enabled: true` and plugin hooks from enabled plugins do not go through that workspace trust prompt.
 > - **Plugin hooks from any marketplace are runnable.** Once a plugin is enabled, its hooks run just like built-in plugin hooks.
 
 ## 1. Configuration sources and merging
 
-- **Configuration-file hooks**: the top-level `hooks` key in `~/.harnex/cli/config.json` (user) or the workspace `<repo>/.zcode/config.json` / `zcode.json` (project, discovered from cwd up to the repo root). Shaped as `{ enabled?, timeoutMs?, maxOutputBytes?, events: { <Event>: [ { matcher?, hooks: [...] } ] } }`.
+- **Configuration-file hooks**: the top-level `hooks` key in `~/.harnex/cli/config.json` (user) or the workspace `<repo>/.agents/settings.json` / `zcode.json` (project, discovered from cwd up to the repo root). Shaped as `{ enabled?, timeoutMs?, maxOutputBytes?, events: { <Event>: [ { matcher?, hooks: [...] } ] } }`.
   - User config hooks run when `hooks.enabled: true` is set.
   - Workspace config hooks must also pass the **workspace hook trust** gate: pending hooks are reported as `pendingCount` and skipped with reason `workspace_hooks_blocked_untrusted` until trusted.
 - **Plugin hooks**: each plugin's `hooks/hooks.json` (or its manifest `hooks` field). Plugin hooks are appended after configuration hooks and run when the plugin is enabled.
@@ -46,12 +46,12 @@ In a configuration file (`config.json`), the same array lives at `"hooks": { "en
 - **In the client**:
   - **Settings → Hooks**: view hook configurations per workspace and review pending workspace hooks. Click **Trust** on the pending review card (or the in-chat review banner) to authorize the workspace hooks. Trust applies to the repository and its worktrees; if the hook declaration changes afterwards, review is required again.
   - **Settings → Plugins** → open a plugin's detail view to see the hooks it registers and whether each is runnable.
-- **As an agent**: read `hooks/hooks.json` (or the manifest `hooks` field) for a plugin, and the `hooks` block of `~/.harnex/cli/config.json` and `<repo>/.zcode/config.json` / `zcode.json` for configuration hooks.
+- **As an agent**: read `hooks/hooks.json` (or the manifest `hooks` field) for a plugin, and the `hooks` block of `~/.harnex/cli/config.json` and `<repo>/.agents/settings.json` / `zcode.json` for configuration hooks.
 - **Execution** (fired, timed out, blocked, skipped due to trust) is recorded in the Harnex log (`~/.harnex/cli/log/`), with the hook's source, matcher, outcome, duration, and a preview of its error stream.
 
 ## 4. Common pitfalls (symptom → cause → fix)
 
-1. **Workspace hook is pending trust** — hooks in `<repo>/.zcode/config.json` never fire, or the UI reports pending hooks to review. Workspace hooks are blocked until trusted. → Open **Settings → Hooks**, review the pending hook card for the workspace, and click **Trust** (or trust via the chat banner), then start a new run. If the configuration changed after a previous trust, confirm trust again.
+1. **Workspace hook is pending trust** — hooks in `<repo>/.agents/settings.json` never fire, or the UI reports pending hooks to review. Workspace hooks are blocked until trusted. → Open **Settings → Hooks**, review the pending hook card for the workspace, and click **Trust** (or trust via the chat banner), then start a new run. If the configuration changed after a previous trust, confirm trust again.
 2. **User configuration-file hooks do not run** — user hooks added under `hooks.events.*` never fire. User config hooks are disabled unless `hooks.enabled: true` is set. → Set `"hooks": { "enabled": true, ... }` in `~/.harnex/cli/config.json`.
 3. **Wrong event name** — the hook never triggers. → Use exactly one of the seven supported events.
 4. **Matcher does not match (tool name, case, or regex)** — it is registered but never fires for the tool you expect. The matcher is a case-sensitive regular expression; `"bash"` will not match `Bash`, and an invalid expression never matches. → Use the exact tool name or a correct expression (for example `"Edit|Write"`), or omit the matcher to match all. Remember the aliases `Task` → `Agent` and `Write`/`Edit` → `ApplyPatch`.
@@ -63,7 +63,7 @@ In a configuration file (`config.json`), the same array lives at `"hooks": { "en
 10. **`async: true` does not block or rewrite the turn** — the session does not wait for an async hook's JSON decision. `async: true` runs the command in the background, so its output cannot affect the turn that already continued. → Remove `async` (foreground default) when you need permission decisions, `additionalContext`, or `Stop` continuation; use `async: true` only for fire-and-forget side effects.
 11. **Cross-platform failure** — it works on one operating system but not another. A `command` hook runs through a shell, so POSIX syntax fails on Windows. → Prefer a `process` hook (an argument vector, no shell), or ship a polyglot wrapper script and keep hook scripts extensionless.
 12. **A hook blocks the session unexpectedly** — a tool is denied or the run halts. The hook returned a block, exited with code 2, or returned a `deny` decision. → Inspect the block's reason in the log; fix the script's exit code — return 0 to pass and reserve 2 for a deliberate block.
-13. **Hook written in `~/.zcode/cli/config.json` or `<repo>/.zcode/hooks.json`** — neither is the active config path. → Move user hooks to `~/.harnex/cli/config.json` (`hooks.events`) and project hooks to `<repo>/.zcode/config.json` or `<repo>/zcode.json`, then trust the workspace hooks.
+13. **Hook written in `~/.zcode/cli/config.json` or `<repo>/.zcode/hooks.json`** — neither is the active config path. → Move user hooks to `~/.harnex/cli/config.json` (`hooks.events`) and project hooks to `<repo>/.agents/settings.json` or `<repo>/zcode.json`, then trust the workspace hooks.
 
 ## 5. Localization workflow (in order)
 

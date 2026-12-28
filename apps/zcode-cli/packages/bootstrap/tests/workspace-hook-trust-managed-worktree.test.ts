@@ -49,9 +49,9 @@ async function fixture() {
       hooks: { enabled: true, events: {} },
     }),
   );
-  await mkdir(join(source, ".zcode"), { recursive: true });
+  await mkdir(join(source, ".agents"), { recursive: true });
   await writeFile(
-    join(source, ".zcode", "config.json"),
+    join(source, ".agents", "settings.json"),
     JSON.stringify({
       hooks: {
         enabled: true,

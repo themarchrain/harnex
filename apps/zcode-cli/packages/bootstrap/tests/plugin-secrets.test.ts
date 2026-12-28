@@ -52,7 +52,7 @@ afterAll(async () => {
 describe("plugin sensitive option storage", () => {
   it("ignores repository options and stores only explicitly saved workspace values", async () => {
     await withFixture(async (fixture) => {
-      const configPath = join(fixture.root, ".zcode", "config.json");
+      const configPath = join(fixture.root, ".agents", "settings.json");
       await fixture.writeUserConfig({
         [PLUGIN_ID]: { token: "user-secret", region: "user-region" },
       });

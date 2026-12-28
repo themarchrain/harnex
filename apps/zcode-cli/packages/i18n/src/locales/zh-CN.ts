@@ -100,9 +100,9 @@ Slash Commands:
       typePrompt: "输入问题后按 Enter。",
     },
     loginRequired: {
-      help: "输入 /model 查看模型，或运行 harnex login 配置 Provider。",
-      message: "没有可用模型，请运行 harnex login 或在设置中配置 Provider。",
-      status: "没有可用模型，请运行 harnex login 或在设置中配置 Provider。",
+      help: "输入 /model 查看模型，或在设置中配置 Provider。",
+      message: "没有可用模型，请使用 /model 选择模型或在设置中配置 Provider。",
+      status: "没有可用模型，请使用 /model 选择模型或在设置中配置 Provider。",
       title: "需要配置模型",
     },
     model: {

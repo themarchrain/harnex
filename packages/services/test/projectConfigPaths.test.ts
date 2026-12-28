@@ -187,6 +187,32 @@ describe("project config paths under .agents", () => {
     await expect(stat(settingsPath)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("removes the hooks field and preserves other fields when saving an empty hook list", async () => {
+    const settingsPath = join(workspace, ".agents", "settings.json");
+    await mkdir(dirname(settingsPath), { recursive: true });
+    await writeFile(
+      settingsPath,
+      JSON.stringify({
+        mcp: { servers: { local: { type: "stdio", command: "node" } } },
+        hooks: {
+          enabled: true,
+          events: {
+            SessionStart: [
+              { hooks: [{ type: "command", command: "echo project-hook", enabled: true }] },
+            ],
+          },
+        },
+      }),
+    );
+    await createHooksService({ logger: noopLogger as never }).saveHooks({
+      workspacePath: workspace,
+      hooks: [],
+    });
+    const saved = JSON.parse(await readFile(settingsPath, "utf8")) as Record<string, unknown>;
+    expect(saved).not.toHaveProperty("hooks");
+    expect(saved.mcp).toEqual({ servers: { local: { type: "stdio", command: "node" } } });
+  });
+
   it("imports workspace MCP servers into .agents/mcp.json using mcpServers", async () => {
     const mcpConfig = { type: "stdio" as const, command: "node", args: ["server.js"] };
     await writeFile(

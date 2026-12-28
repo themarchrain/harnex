@@ -7,7 +7,7 @@ import { createNodeCustomCommandAdapter } from "../src/commands/index.js";
 describe("NodeCustomCommandAdapter", () => {
   it("discovers project custom commands with frontmatter", async () => {
     const dir = await mkdtemp(join(tmpdir(), "zcode-commands-"));
-    const commandDir = join(dir, ".zcode", "commands", "frontend");
+    const commandDir = join(dir, ".agents", "commands", "frontend");
 
     try {
       await mkdir(commandDir, { recursive: true });
@@ -40,7 +40,7 @@ describe("NodeCustomCommandAdapter", () => {
 
   it("filters out commands disabled via config (enable:false path)", async () => {
     const dir = await mkdtemp(join(tmpdir(), "zcode-commands-"));
-    const commandDir = join(dir, ".zcode", "commands");
+    const commandDir = join(dir, ".agents", "commands");
     const disabledPath = join(commandDir, "disabled.md");
 
     try {
@@ -72,7 +72,7 @@ describe("NodeCustomCommandAdapter", () => {
 
   it("loads custom command body without frontmatter", async () => {
     const dir = await mkdtemp(join(tmpdir(), "zcode-commands-"));
-    const commandDir = join(dir, ".zcode", "commands");
+    const commandDir = join(dir, ".agents", "commands");
 
     try {
       await mkdir(commandDir, { recursive: true });
@@ -85,7 +85,7 @@ describe("NodeCustomCommandAdapter", () => {
       const loaded = await adapter.loadCommand({ name: "test", workingDirectory: dir });
 
       expect(loaded.content).toBe("Run tests for $1.");
-      expect(loaded.metadata.source).toBe("zcode");
+      expect(loaded.metadata.source).toBe("agents");
       expect(loaded.truncated).toBe(false);
     } finally {
       await rm(dir, { force: true, recursive: true });
@@ -94,7 +94,7 @@ describe("NodeCustomCommandAdapter", () => {
 
   it("discovers command names with underscores", async () => {
     const dir = await mkdtemp(join(tmpdir(), "zcode-commands-"));
-    const commandDir = join(dir, ".zcode", "commands");
+    const commandDir = join(dir, ".agents", "commands");
 
     try {
       await mkdir(commandDir, { recursive: true });
@@ -112,7 +112,7 @@ describe("NodeCustomCommandAdapter", () => {
 
   it("keeps the higher-priority duplicate command", async () => {
     const dir = await mkdtemp(join(tmpdir(), "zcode-commands-"));
-    const projectDir = join(dir, ".zcode", "commands");
+    const projectDir = join(dir, ".agents", "commands");
     const userDir = join(dir, "home", ".harnex", "commands");
 
     try {
@@ -152,7 +152,7 @@ describe("NodeCustomCommandAdapter", () => {
     }
   });
 
-  it("merges .zcode/commands and .agents/commands with .agents winning duplicates", async () => {
+  it("ignores legacy project .zcode/commands when .agents/commands is scanned", async () => {
     const dir = await mkdtemp(join(tmpdir(), "zcode-commands-"));
     const zcodeDir = join(dir, ".zcode", "commands");
     const agentsDir = join(dir, ".agents", "commands");
@@ -161,6 +161,7 @@ describe("NodeCustomCommandAdapter", () => {
       await mkdir(zcodeDir, { recursive: true });
       await mkdir(agentsDir, { recursive: true });
       await writeCommand(zcodeDir, "dup", "From .zcode");
+      await writeCommand(zcodeDir, "legacy-only", "Legacy only");
       await writeCommand(agentsDir, "dup", "From .agents");
       await writeCommand(agentsDir, "agents-only", "Agents only");
 
@@ -172,7 +173,7 @@ describe("NodeCustomCommandAdapter", () => {
         "Agents only",
         "From .agents",
       ]);
-      expect(outcome.diagnostics.map((diagnostic) => diagnostic.code)).toContain(
+      expect(outcome.diagnostics.map((diagnostic) => diagnostic.code)).not.toContain(
         "custom_command_duplicate_name",
       );
     } finally {
@@ -184,7 +185,7 @@ describe("NodeCustomCommandAdapter", () => {
     // 旧逻辑只检查 entry.isFile() 会漏掉 symlink（readdir 报告为 isSymbolicLink()）。
     const dir = await mkdtemp(join(tmpdir(), "zcode-commands-"));
     const sourceDir = join(dir, "source");
-    const commandDir = join(dir, ".zcode", "commands");
+    const commandDir = join(dir, ".agents", "commands");
 
     try {
       await mkdir(sourceDir, { recursive: true });
@@ -212,7 +213,7 @@ describe("NodeCustomCommandAdapter", () => {
   it("discovers commands inside a symlinked directory", async () => {
     const dir = await mkdtemp(join(tmpdir(), "zcode-commands-"));
     const sourceDir = join(dir, "source-commands");
-    const commandRoot = join(dir, ".zcode", "commands");
+    const commandRoot = join(dir, ".agents", "commands");
 
     try {
       await mkdir(sourceDir, { recursive: true });
@@ -232,7 +233,7 @@ describe("NodeCustomCommandAdapter", () => {
 
   it("skips dangling command symlinks without failing the scan", async () => {
     const dir = await mkdtemp(join(tmpdir(), "zcode-commands-"));
-    const commandDir = join(dir, ".zcode", "commands");
+    const commandDir = join(dir, ".agents", "commands");
 
     try {
       await mkdir(commandDir, { recursive: true });
@@ -262,9 +263,9 @@ it("附加目录命令使用目录限定名并保留原 cwd 命令", async () =>
     const main = join(root, "frontend"),
       extra = join(root, "backend");
     for (const dir of [main, extra]) {
-      await mkdir(join(dir, ".zcode", "commands"), { recursive: true });
+      await mkdir(join(dir, ".agents", "commands"), { recursive: true });
       await writeFile(
-        join(dir, ".zcode", "commands", "review.md"),
+        join(dir, ".agents", "commands", "review.md"),
         `---\ndescription: review\n---\n${dir}`,
       );
     }

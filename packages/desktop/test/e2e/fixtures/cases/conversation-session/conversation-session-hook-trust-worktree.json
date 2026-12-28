@@ -8,7 +8,7 @@
   ],
   "fileFixtures": [
     {
-      "path": ".zcode/config.json",
+      "path": ".agents/settings.json",
       "source": "created-by-spec",
       "description": "Committed SessionStart declaration installed by wdio.conf.ts resetE2EHome before the first agent cold start."
     },

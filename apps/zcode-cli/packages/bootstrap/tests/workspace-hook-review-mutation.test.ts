@@ -21,8 +21,8 @@ function makeWorkspace(): { workspace: string; configPath: string } {
   const workspace = mkdtempSync(join(tmpdir(), "workspace-hook-review-mutation-"));
   roots.push(workspace);
   mkdirSync(join(workspace, ".git"));
-  const configPath = join(workspace, ".zcode", "config.json");
-  mkdirSync(join(workspace, ".zcode"));
+  const configPath = join(workspace, ".agents", "settings.json");
+  mkdirSync(join(workspace, ".agents"));
   writeFileSync(
     configPath,
     `${JSON.stringify(
@@ -219,6 +219,6 @@ describe("real workspace Hook review mutation port", () => {
     );
 
     expect(next.hooks[0]).toMatchObject({ declarationEnabled: false, configuredEnabled: false });
-    await expect(readFile(join(workspace, ".zcode", "config.json"), "utf8")).rejects.toThrow();
+    expect(JSON.parse(await readFile(configPath, "utf8")).hooks.events.SessionStart[0].hooks[0].command).toBe("echo agents-reviewed");
   });
 });

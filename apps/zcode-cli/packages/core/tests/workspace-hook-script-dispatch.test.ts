@@ -36,10 +36,10 @@ function snapshot(state: WorkspaceHookScriptState): WorkspaceHookBundleSnapshot 
     discoveredAt: "2026-11-13T00:00:00.000Z",
     sourceFiles: [
       {
-        canonicalPath: "/workspace/.zcode/config.json",
+        canonicalPath: "/workspace/.agents/settings.json",
         baseDir: "/workspace",
         discoveryOrder: 0,
-        configFileKind: ".zcode/config.json",
+        configFileKind: ".agents/settings.json",
         explicitProjectConfig: false,
         editable: true,
         hooksRoot: { enabled: true },
@@ -52,7 +52,7 @@ function snapshot(state: WorkspaceHookScriptState): WorkspaceHookBundleSnapshot 
         matcherIndex: 0,
         hookIndex: 0,
         sourceFileIndex: 0,
-        sourceRelativePath: ".zcode/config.json",
+        sourceRelativePath: ".agents/settings.json",
         matcher: null,
         type: "command",
         command: "bash .zcode/hook.sh",

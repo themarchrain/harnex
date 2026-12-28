@@ -903,8 +903,8 @@ async function seedRemote(container: string): Promise<void> {
     `.zcode/skills/${SKILL.remoteOnly}/SKILL.md`,
     skillMarkdown(SKILL.remoteOnly, "Notes that only exist on the remote", "Remote only."),
   );
-  await write(`.zcode/agents/${AGENT.synced}.md`, PLANNER);
-  await write(".zcode/commands/demo-standup.md", STANDUP);
+  await write(`.agents/agents/${AGENT.synced}.md`, PLANNER);
+  await write(".agents/commands/demo-standup.md", STANDUP);
   const remotePluginDirs: string[] = [];
   for (const [name, version] of [
     [PLUGIN.update, "1.0.0"],

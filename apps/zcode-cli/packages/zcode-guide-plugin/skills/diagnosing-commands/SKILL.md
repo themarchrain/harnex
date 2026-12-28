@@ -17,14 +17,14 @@ Command roots are registered with ascending priority and the first match wins:
 
 1. Explicitly configured command roots
 2. User `~/.harnex/commands` and `~/.agents/commands` (user `~/.harnex` is scanned before `~/.agents`)
-3. Workspace `<dir>/.zcode/commands` and `<dir>/.agents/commands` — walking from the current directory up to the git repository root; within each directory `.zcode` is scanned before `.agents` (so project `.zcode/commands` IS scanned, unlike project skills)
+3. Workspace `<dir>/.agents/commands` — walking from the current directory up to the git repository root (project `.zcode/commands` is NOT scanned)
 4. Additional configured directories and enabled **plugin** command roots
 
 Subdirectories are scanned recursively, and a nested path joins into the command name with a colon. `~/.zcode/commands` is not a scanned root; use `~/.harnex/commands`.
 
 ## 2. Deduplication rule (first match wins)
 
-The key is the **normalized command name** (the relative path with `.md` removed, separators replaced by `:`, lowercased). The **first occurrence — the highest-precedence location — wins**: user overrides workspace, `.zcode` overrides `.agents` within the same scope, and local files override plugins. Duplicates are ignored.
+The key is the **normalized command name** (the relative path with `.md` removed, separators replaced by `:`, lowercased). The **first occurrence — the highest-precedence location — wins**: user overrides workspace, and local files override plugins. Duplicates are ignored.
 
 There is also an **interactive-surface-only** filter: a command whose name matches a built-in slash command (or `compress`) is filtered out of the live `/` menu, though it is still present on disk.
 
@@ -43,7 +43,7 @@ There is also an **interactive-surface-only** filter: a command whose name match
 
 ## 5. Common pitfalls (symptom → cause → fix)
 
-1. **Missing — wrong directory** — the `.md` is not under a scanned root (for example `~/.zcode/commands/`, a singular `.zcode/command/`, or above the repository root). → Move it into `~/.harnex/commands/`, `~/.agents/commands/`, `<repo>/.zcode/commands/`, or `<repo>/.agents/commands/`.
+1. **Missing — wrong directory** — the `.md` is not under a scanned root (for example `~/.zcode/commands/`, a project `.zcode/commands/`, a singular `.agents/command/`, or above the repository root). → Move it into `~/.harnex/commands/`, `~/.agents/commands/`, or `<repo>/.agents/commands/`.
 2. **Missing — invalid name** — the file exists but no command appears. The file name violates the pattern (uppercase, spaces, dots, leading `-`/`_`, or over 64 characters). → Rename to a valid lowercase name; namespace with subdirectories (which become `:`), not dots.
 3. **Overridden by a higher-precedence duplicate** — a different command runs, or your edits have no effect. First match wins. → Find the higher-precedence copy in discovery order and rename or remove it. Local files always beat plugins.
 4. **Frontmatter parse error** — a key is silently missing. The flat parser reads only single-line top-level keys; indented lines and multi-line arrays are dropped. → Keep every value on one line; write lists inline, e.g. `allowed-tools: Read, Bash`.
@@ -59,7 +59,7 @@ There is also an **interactive-surface-only** filter: a command whose name match
 ## 6. Localization workflow (in order)
 
 1. **Is it in Settings → Commands or the `/` menu?** Absent → step 2. Present but the wrong content runs → step 4 (a duplicate).
-2. **Confirm the file and its root.** Ensure the `.md` sits under a scanned commands root for the current working directory (`~/.harnex/commands` or `.zcode/commands` / `.agents/commands` within the git repo) — pitfall 1 — and that its name is valid — pitfall 2.
+2. **Confirm the file and its root.** Ensure the `.md` sits under a scanned commands root for the current working directory (`~/.harnex/commands` or `.agents/commands` within the git repo) — pitfall 1 — and that its name is valid — pitfall 2.
 3. **Check the frontmatter.** A missing/garbled key points to the flat-parser rules (pitfall 4) or an empty command (pitfall 5); a key with no effect is likely a misspelling (pitfall 6).
 4. **Resolve a duplicate.** For a given name, the winner is the first in discovery order; find and rename or remove the copy you do not want.
 5. **Check the body.** Verify the argument placeholders (pitfall 7) and whether a dynamic shell block is handed to the model as a tool call (pitfall 8).

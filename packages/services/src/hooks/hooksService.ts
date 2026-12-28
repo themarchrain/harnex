@@ -315,9 +315,17 @@ async function loadHooksImpl(
  * config.json 里的 MCP、插件等其他配置会被冲掉。
  * 修法：改用 updateJsonObjectFile——文件损坏时报错不写，写前重读，只改 hooks 字段，原子替换。
  */
-async function writeHooksConfig(configPath: string, hooks: Hook[]): Promise<void> {
+async function writeHooksConfig(
+  configPath: string,
+  hooks: Hook[],
+  options?: { removeWhenEmpty?: boolean },
+): Promise<void> {
   await updateJsonObjectFile(configPath, (current) => {
     const existingConfig = current as ZCodeConfigFile;
+    if (options?.removeWhenEmpty && hooks.length === 0) {
+      const { hooks: _hooks, ...rest } = existingConfig;
+      return rest;
+    }
     const enabled = resolveNextRootEnabled(existingConfig.hooks?.enabled, hooks);
     return {
       ...existingConfig,
@@ -353,7 +361,7 @@ async function saveHooksImpl(params: {
   );
   await writeHooksConfig(getConfigPath("zcode"), userHooks);
   if (params.scope !== "user" && (projectHooks.length > 0 || existsSync(currentProjectConfigPath))) {
-    await writeHooksConfig(currentProjectConfigPath, projectHooks);
+    await writeHooksConfig(currentProjectConfigPath, projectHooks, { removeWhenEmpty: true });
   }
 }
 

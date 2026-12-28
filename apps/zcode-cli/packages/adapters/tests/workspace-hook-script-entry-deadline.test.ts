@@ -98,7 +98,7 @@ async function fixture(): Promise<{ workspace: string; sources: WorkspaceHookSou
   );
   const workspace = mkdtempSync(join(tmpdir(), "zcode-hook-script-deadline-"));
   roots.push(workspace);
-  await mkdir(join(workspace, ".zcode"), { recursive: true });
+  await mkdir(join(workspace, ".agents"), { recursive: true });
   await writeFile(join(workspace, "x.sh"), "echo hi\n", "utf8");
   const hooks = workspaceHooksConfigSchema.parse({
     enabled: true,
@@ -108,10 +108,10 @@ async function fixture(): Promise<{ workspace: string; sources: WorkspaceHookSou
     workspace,
     sources: [
       {
-        canonicalPath: join(workspace, ".zcode", "config.json"),
+        canonicalPath: join(workspace, ".agents", "settings.json"),
         baseDir: workspace,
         discoveryOrder: 0,
-        configFileKind: ".zcode/config.json",
+        configFileKind: ".agents/settings.json",
         explicitProjectConfig: false,
         editable: true,
         hooks,
@@ -188,10 +188,10 @@ describe("readWorkspaceHookScriptStates 并发上限", () => {
       workspacePath: workspace,
       sources: [
         {
-          canonicalPath: join(workspace, ".zcode", "config.json"),
+          canonicalPath: join(workspace, ".agents", "settings.json"),
           baseDir: workspace,
           discoveryOrder: 0,
-          configFileKind: ".zcode/config.json",
+          configFileKind: ".agents/settings.json",
           explicitProjectConfig: false,
           editable: true,
           hooks,

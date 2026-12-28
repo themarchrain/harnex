@@ -42,11 +42,11 @@ async function managedWorktreeFixture() {
   const source = join(root, "projects", REPO);
   const dataBaseDir = join(root, "data");
   const worktree = join(dataBaseDir, ".harnex", "worktrees", BUCKET, REPO);
-  await mkdir(join(source, ".zcode"), { recursive: true });
+  await mkdir(join(source, ".agents"), { recursive: true });
   await mkdir(join(source, "packages", "app"), { recursive: true });
   await writeFile(join(source, "packages", "app", "README.md"), "app\n");
   await writeFile(
-    join(source, ".zcode", "config.json"),
+    join(source, ".agents", "settings.json"),
     JSON.stringify({
       hooks: {
         enabled: true,

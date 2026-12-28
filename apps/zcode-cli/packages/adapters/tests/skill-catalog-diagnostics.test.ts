@@ -67,7 +67,7 @@ beforeEach(async () => {
   const options: Options = {
     homeDirectory: home,
     workingDirectory: workspace,
-    configPaths: [join(workspace, ".zcode", "config.json"), userConfig],
+    configPaths: [join(workspace, ".agents", "settings.json"), userConfig],
     userConfigPath: userConfig,
     pluginStorageRoot: plugins,
     pluginRoots: [],

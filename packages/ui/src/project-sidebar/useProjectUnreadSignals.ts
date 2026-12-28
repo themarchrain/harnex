@@ -93,6 +93,10 @@ export function useProjectUnreadSignals(
       const writes: Array<Promise<void>> = [];
       for (const [key, entry] of foregroundCompletions) {
         if (entry.written) continue;
+        if (!isDesktopViewing(entry.target) && !isRemoteViewing(entry.target)) {
+          foregroundCompletions.delete(key);
+          continue;
+        }
         // 已有在途补写：等待它完成（而不是跳过）。跳过会让紧随其后的
         // 自动清除读不到 marker，未读会永久卡在正打开的任务上。
         const pendingWrite = foregroundPendingWritesRef.current.get(key);

@@ -391,7 +391,7 @@ describe("plugins protocol contracts", () => {
       resolveZCodePlugins({ workingDirectory, env: {} });
     try {
       await writeTestFile(
-        join(root, ".zcode", "config.json"),
+        join(root, ".agents", "settings.json"),
         JSON.stringify({ plugins: { dirs: ["./plugins/workspace-demo"] } }),
       );
       await writeTestFile(
@@ -511,7 +511,7 @@ describe("plugins protocol contracts", () => {
     const pluginRoot = join(root, "plugins", "forged");
     try {
       await writeTestFile(
-        join(root, ".zcode", "config.json"),
+        join(root, ".agents", "settings.json"),
         JSON.stringify({ plugins: { dirs: ["./plugins/forged"] }, storage: { dir: "./.zcode" } }),
       );
       await writeTestFile(
@@ -524,7 +524,7 @@ describe("plugins protocol contracts", () => {
       const digest = first.plugins.find((plugin) => plugin.id === "forged@inline")!.workspaceTrust!
         .declarationDigest;
       await writeTestFile(
-        join(root, ".zcode", "security", "workspace-plugin-trust-v1.json"),
+        join(root, ".agents", "security", "workspace-plugin-trust-v1.json"),
         JSON.stringify({
           schemaVersion: 1,
           records: [
@@ -688,7 +688,7 @@ describe("plugins protocol contracts", () => {
         }),
       );
       await writeTestFile(
-        join(root, ".zcode", "config.json"),
+        join(root, ".agents", "settings.json"),
         JSON.stringify({
           plugins: { enabledPlugins: { [pluginId]: false } },
         }),
@@ -788,7 +788,7 @@ describe("plugins protocol contracts", () => {
       };
       try {
         await writeTestFile(
-          join(root, ".zcode", "config.json"),
+          join(root, ".agents", "settings.json"),
           JSON.stringify({ plugins: { enabledPlugins: { [pluginId]: true } } }),
         );
         const params = {
@@ -846,7 +846,7 @@ describe("plugins protocol contracts", () => {
     const pluginId = "missing-fixture@personal-market";
     try {
       await writeTestFile(
-        join(root, ".zcode", "config.json"),
+        join(root, ".agents", "settings.json"),
         JSON.stringify({
           plugins: { enabledPlugins: { [pluginId]: true } },
         }),

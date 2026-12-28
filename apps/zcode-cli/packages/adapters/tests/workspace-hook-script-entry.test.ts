@@ -33,9 +33,10 @@ afterEach(async () => {
 
 async function writeHooks(workspace: string, hooks: WorkspaceHookDefinition[]): Promise<void> {
   await mkdir(join(workspace, ".git"), { recursive: true });
+  await mkdir(join(workspace, ".agents"), { recursive: true });
   await mkdir(join(workspace, ".zcode"), { recursive: true });
   await writeFile(
-    join(workspace, ".zcode", "config.json"),
+    join(workspace, ".agents", "settings.json"),
     JSON.stringify({ hooks: { enabled: true, events: { SessionStart: [{ hooks }] } } }),
     "utf8",
   );

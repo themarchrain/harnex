@@ -101,9 +101,9 @@ Slash Commands:
       typePrompt: "Type a question and press Enter.",
     },
     loginRequired: {
-      help: "Use /model to view models, or configure a provider with harnex login.",
-      message: "No available models. Configure a provider with harnex login or in settings.",
-      status: "No available models. Configure a provider with harnex login or in settings.",
+      help: "Use /model to view models, or configure a provider in settings.",
+      message: "No available models. Use /model or configure a provider in settings.",
+      status: "No available models. Use /model or configure a provider in settings.",
       title: "model setup required",
     },
     model: {

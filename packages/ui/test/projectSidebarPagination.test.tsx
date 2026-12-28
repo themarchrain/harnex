@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { ZCodeIntlProvider } from "@/i18n/IntlProvider.js";
 import { ProjectFolderIcon } from "@/project-sidebar/ProjectFolderIcon.js";
@@ -21,7 +21,13 @@ import type {
 } from "@/project-sidebar/contract.js";
 import { SIDEBAR_PURPOSE_SECTION_PREFERENCES_STORAGE_KEY } from "@/lib/sidebarPurposeSectionPreferences.js";
 import { useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
-import { pruneForegroundCompletionsOnNavigation } from "@/project-sidebar/useProjectUnreadSignals.js";
+import { ServiceProvider } from "@/hooks/useServices.js";
+import { TabStoreProvider, useTabStoreApi } from "@/store/TabStoreProvider.js";
+import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
+import {
+  pruneForegroundCompletionsOnNavigation,
+  useProjectUnreadSignals,
+} from "@/project-sidebar/useProjectUnreadSignals.js";
 
 function makeProject(index: number, overrides: Partial<VirtualProject> = {}): VirtualProject {
   return {
@@ -206,5 +212,200 @@ describe("ProjectSections pagination interaction", () => {
     pruneForegroundCompletionsOnNavigation(completions, "workspace-b/task-b");
 
     expect([...completions.keys()]).toEqual(["workspace-b/task-b", "workspace-c/task-c"]);
+  });
+});
+
+describe("useProjectUnreadSignals foreground completion lifecycle", () => {
+  let container: HTMLDivElement;
+  let root: ReturnType<typeof createRoot>;
+  let previousActEnvironment: boolean | undefined;
+  const workspacePath = "/workspace-unread";
+
+  function CaptureTabStore({
+    onStore,
+  }: {
+    onStore: (store: ReturnType<typeof useTabStoreApi>) => void;
+  }) {
+    const store = useTabStoreApi();
+    onStore(store);
+    return null;
+  }
+
+  function Harness({ onStore }: { onStore: (store: ReturnType<typeof useTabStoreApi>) => void }) {
+    useProjectUnreadSignals([], async () => {});
+    return <CaptureTabStore onStore={onStore} />;
+  }
+
+  function setup() {
+    previousActEnvironment = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean })
+      .IS_REACT_ACT_ENVIRONMENT;
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const mutateTask = vi.fn(
+      async (input: { address: { taskId: string }; mutation: { kind: string } }) => ({
+        unreadAt: input.mutation.kind === "mark-unread" ? 1234 : null,
+      }),
+    );
+    const listeners = new Set<(signal: unknown) => void>();
+    const services = {
+      zcodeTaskService: {
+        onDynamicWorkspaceEvent: () => ({ dispose() {} }),
+      },
+      windowControllerService: {
+        mutateTask,
+        onDynamicTaskUnreadSignal: () => (listener: (signal: unknown) => void) => {
+          listeners.add(listener);
+          return { dispose: () => listeners.delete(listener) };
+        },
+      },
+    };
+    let tabStore!: ReturnType<typeof useTabStoreApi>;
+    useZCodeSessionStore.setState({ workspaces: {} });
+    useRemoteWorkspaceSessionStore.setState({ baseServices: null });
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    act(() => {
+      root.render(
+        <ServiceProvider services={services as never}>
+          <TabStoreProvider>
+            <Harness
+              onStore={(store) => {
+                tabStore = store;
+              }}
+            />
+          </TabStoreProvider>
+        </ServiceProvider>,
+      );
+    });
+    act(() => {
+      tabStore.getState().addTab(workspacePath);
+      useZCodeSessionStore.getState().setActiveTaskId(workspacePath, "task-a");
+    });
+    const emitCompletion = (taskId: string) => {
+      act(() => {
+        for (const listener of listeners) {
+          listener({
+            address: { workspacePath, taskId },
+            updatedAt: Date.now(),
+            status: "completed",
+          });
+        }
+      });
+    };
+    return {
+      mutateTask,
+      emitCompletion,
+      getTabStore: () => tabStore,
+    };
+  }
+
+  afterEach(() => {
+    act(() => root?.unmount());
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
+      previousActEnvironment;
+    container?.remove();
+    useZCodeSessionStore.setState({ workspaces: {} });
+    useRemoteWorkspaceSessionStore.setState({ baseServices: null });
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    vi.restoreAllMocks();
+  });
+
+  it("does not mark task A unread on blur after switching to task B", async () => {
+    const { mutateTask, emitCompletion } = setup();
+    emitCompletion("task-a");
+    await act(async () => {});
+    expect(mutateTask).not.toHaveBeenCalled();
+
+    act(() => {
+      useZCodeSessionStore.getState().setActiveTaskId(workspacePath, "task-b");
+    });
+    await act(async () => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    await act(async () => {});
+
+    expect(mutateTask).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: expect.objectContaining({ taskId: "task-a" }),
+        mutation: { kind: "mark-unread" },
+      }),
+    );
+  });
+
+  it("does not mark task A unread on blur and visibilitychange after starting a new task draft", async () => {
+    const { mutateTask, emitCompletion } = setup();
+    emitCompletion("task-a");
+    await act(async () => {});
+    expect(mutateTask).not.toHaveBeenCalled();
+
+    act(() => {
+      useZCodeSessionStore.getState().startDraft(workspacePath);
+    });
+    await act(async () => {
+      window.dispatchEvent(new Event("blur"));
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await act(async () => {});
+
+    expect(mutateTask).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: expect.objectContaining({ taskId: "task-a" }),
+        mutation: { kind: "mark-unread" },
+      }),
+    );
+  });
+
+  it("does not mark task A unread on blur after opening the settings page", async () => {
+    const { mutateTask, emitCompletion, getTabStore } = setup();
+    emitCompletion("task-a");
+    await act(async () => {});
+    expect(mutateTask).not.toHaveBeenCalled();
+
+    act(() => {
+      getTabStore().getState().openSettingsTab();
+    });
+    await act(async () => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    await act(async () => {});
+
+    expect(mutateTask).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: expect.objectContaining({ taskId: "task-a" }),
+        mutation: { kind: "mark-unread" },
+      }),
+    );
+  });
+
+  it("marks task A unread on blur while still viewing it and clears on focus", async () => {
+    const { mutateTask, emitCompletion } = setup();
+    emitCompletion("task-a");
+    await act(async () => {});
+    expect(mutateTask).not.toHaveBeenCalled();
+
+    await act(async () => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    await act(async () => {});
+    expect(mutateTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: expect.objectContaining({ taskId: "task-a" }),
+        mutation: { kind: "mark-unread" },
+      }),
+    );
+
+    mutateTask.mockClear();
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await act(async () => {});
+    expect(mutateTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: expect.objectContaining({ taskId: "task-a" }),
+        mutation: { kind: "mark-read", expectedUnreadAt: 1234 },
+      }),
+    );
   });
 });
