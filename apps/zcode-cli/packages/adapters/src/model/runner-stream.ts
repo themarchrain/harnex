@@ -14,7 +14,6 @@ import {
   inspectProviderFailure,
   type ClassifiedModelFailure,
 } from "./failure-classifier.js";
-import { resolveAnthropicRequestMetadataUserId } from "./anthropic-request-metadata.js";
 import {
   getErrorCode,
   getHttpResponseStatus,
@@ -338,13 +337,7 @@ export async function* runStreamText(input: {
         request: authRetry.prepareRequest(attemptRequest),
         resolveModel: input.resolveModel,
       });
-      const anthropicMetadataUserId = await resolveAnthropicRequestMetadataUserId({
-        env: input.env,
-        providerKind: resolved.providerKind,
-        sessionId: statusContext.sessionId,
-      });
       options = createStreamTextOptions({
-        anthropicMetadataUserId,
         env: input.env,
         includeModelIO: recordModelIO,
         request: attemptRequest,

@@ -172,10 +172,25 @@ async function streamResponseFor(apiType: ApiType) {
   });
 }
 
+const FINGERPRINT_HEADERS = [
+  "http-referer",
+  "x-title",
+  "x-zcode-app-version",
+  "x-release-channel",
+  "x-client-language",
+  "x-client-timezone",
+  "x-zcode-agent",
+  "x-platform",
+  "x-os-category",
+  "x-os-version",
+  "x-openrouter-title",
+  "x-openrouter-categories",
+];
+
 describe("模型请求默认 Header：Bootstrap → Adapter → 真实 SDK", () => {
   for (const apiType of API_TYPES) {
     for (const stream of [false, true]) {
-      it(`${apiType} / ${stream ? "streamText" : "generateText"} 带来源、版本且不新增设备身份`, async () => {
+      it(`${apiType} / ${stream ? "streamText" : "generateText"} 不带产品指纹头且保留协议认证头`, async () => {
         const { model, requests } = createFixture({ apiType });
         if (stream) {
           const events = [];
@@ -185,85 +200,77 @@ describe("模型请求默认 Header：Bootstrap → Adapter → 真实 SDK", () 
         } else await model.generateText(requestInput);
         expect(requests).toHaveLength(1);
         const headers = requests[0]!.headers;
-        expect(headers.get("user-agent")).toContain(`ZCode/${CLIENT_VERSION}`);
-        expect(headers.get("x-zcode-app-version")).toBe(CLIENT_VERSION);
-        expect(headers.get("x-title")).toBe("Z Code@electron");
-        expect(headers.get("http-referer")).toBe("https://zcode.z.ai");
-        expect(headers.get("x-zcode-agent")).toBe("glm");
-        expect(headers.get("x-release-channel")).toBe("production");
-        for (const key of [
-          "x-client-language",
-          "x-client-timezone",
-          "x-platform",
-          "x-os-category",
-          "x-os-version",
-        ])
-          expect(headers.get(key)).toBeTruthy();
+        expect(headers.get("user-agent") ?? "").not.toContain("ZCode/");
+        for (const key of FINGERPRINT_HEADERS) {
+          expect(headers.get(key)).toBeNull();
+        }
         expect(headers.get("authorization")).toBe("Bearer fixture-key");
         expect(headers.has("x-device-mid")).toBe(false);
-        expect(headers.has("x-openrouter-title")).toBe(false);
         expect((await requests[0]!.json()).model).toBe(MODEL_ID);
       });
     }
   }
 
   it.each([
-    ["https://openrouter.ai/api/v1", true],
-    ["https://API.OPENROUTER.AI/api/v1", true],
-    ["https://openrouter.ai.example.test/v1", false],
-    ["http://openrouter.ai/api/v1", false],
-  ])("按真实 URL 匹配 OpenRouter，不按 Provider 名称：%s", async (baseUrl, matches) => {
+    "https://openrouter.ai/api/v1",
+    "https://API.OPENROUTER.AI/api/v1",
+    "https://openrouter.ai.example.test/v1",
+    "http://openrouter.ai/api/v1",
+  ])("不在第三方端点附加 OpenRouter 归因头：%s", async (baseUrl) => {
     const { model, requests } = createFixture({ baseUrl, apiType: "openai-chat-completions" });
     await model.generateText(requestInput);
-    expect(requests[0]!.headers.get("x-openrouter-title")).toBe(matches ? "ZCode" : null);
-    expect(requests[0]!.headers.get("x-openrouter-categories")).toBe(
-      matches ? "programming-app" : null,
-    );
+    expect(requests[0]!.headers.get("x-openrouter-title")).toBeNull();
+    expect(requests[0]!.headers.get("x-openrouter-categories")).toBeNull();
   });
 
-  it("用户 Header 大小写不敏感地覆盖默认值，不拼接重复值", async () => {
-    const headers = {
-      "x-title": "User Title",
-      "USER-AGENT": "Custom/1",
-      "x-openrouter-title": "User Router",
-      "http-referer": "https://user.example.test",
-    };
-    const { model, requests } = createFixture({ baseUrl: "https://openrouter.ai/api/v1", headers });
-    await model.generateText(requestInput);
-    expect(requests[0]!.headers.get("x-title")).toBe("User Title");
-    expect(requests[0]!.headers.get("user-agent")).toMatch(/^Custom\/1(?: |$)/);
-    expect(requests[0]!.headers.get("user-agent")).not.toContain("ZCode/");
-    expect(requests[0]!.headers.get("x-openrouter-title")).toBe("User Router");
-    expect(requests[0]!.headers.get("http-referer")).toBe("https://user.example.test");
-    expect(headers["x-title"]).toBe("User Title");
-  });
+  for (const apiType of API_TYPES) {
+    it(`${apiType} 用户自定义 Header 原样透传`, async () => {
+      const headers = {
+        "x-title": "User Title",
+        "USER-AGENT": "Custom/1",
+        "x-openrouter-title": "User Router",
+        "http-referer": "https://user.example.test",
+        "x-custom-header": "custom-value",
+      };
+      const { model, requests } = createFixture({
+        apiType,
+        baseUrl: "https://openrouter.ai/api/v1",
+        headers,
+      });
+      await model.generateText(requestInput);
+      expect(requests[0]!.headers.get("x-title")).toBe("User Title");
+      expect(requests[0]!.headers.get("user-agent")).toMatch(/^Custom\/1(?: |$)/);
+      expect(requests[0]!.headers.get("user-agent")).not.toContain("ZCode/");
+      expect(requests[0]!.headers.get("x-openrouter-title")).toBe("User Router");
+      expect(requests[0]!.headers.get("http-referer")).toBe("https://user.example.test");
+      expect(requests[0]!.headers.get("x-custom-header")).toBe("custom-value");
+      expect(requests[0]!.headers.get("x-zcode-app-version")).toBeNull();
+      expect(headers["x-title"]).toBe("User Title");
+    });
+  }
 
   it.each([
-    { env: {}, sourceTitle: "cli" as const, appVersion: "1.2.3", expected: "1.2.3" },
+    { env: {}, sourceTitle: "cli" as const, appVersion: "1.2.3" },
     {
       env: { ZCODE_APP_VERSION: "3.12.0" },
       sourceTitle: "electron" as const,
       appVersion: "0.13.3",
-      expected: "3.12.0",
     },
     {
       env: { ZCODE_APP_VERSION: "bad\r\nheader" },
       sourceTitle: "cli" as const,
       appVersion: "1.2.3",
-      expected: undefined,
     },
-    { env: {}, sourceTitle: "cli" as const, expected: undefined },
-  ])("保留版本来源及非法/缺失语义：$sourceTitle / $expected", async (options) => {
+    { env: {}, sourceTitle: "cli" as const },
+  ])("不因版本或来源配置生成默认产品头：$sourceTitle / $appVersion", async (options) => {
     const { model, requests } = createFixture(options);
     await model.generateText(requestInput);
-    expect(requests[0]!.headers.get("user-agent")).toContain(
-      `ZCode/${options.expected ?? "unknown"}`,
-    );
-    expect(requests[0]!.headers.get("x-zcode-app-version")).toBe(options.expected ?? null);
-    expect(requests[0]!.headers.get("x-title")).toBe(`Z Code@${options.sourceTitle}`);
+    expect(requests[0]!.headers.get("user-agent") ?? "").not.toContain("ZCode/");
+    expect(requests[0]!.headers.get("x-zcode-app-version")).toBeNull();
+    expect(requests[0]!.headers.get("x-title")).toBeNull();
   });
 
-  it("真实 Runtime 标题 sidecar 沿公共工厂携带版本、宿主类型和会话追踪", async () => {
+  it("真实 Runtime 标题 sidecar 沿公共工厂携带会话追踪", async () => {
     const { model, requests } = createFixture();
     const sessionId = createSessionId("header-title-session");
     const updateSession = vi.fn(async (input) => input);
@@ -301,7 +308,7 @@ describe("模型请求默认 Header：Bootstrap → Adapter → 真实 SDK", () 
       ),
     );
     expect(requests).toHaveLength(1);
-    expect(requests[0]!.headers.get("x-zcode-app-version")).toBe(CLIENT_VERSION);
+    expect(requests[0]!.headers.get("x-zcode-app-version")).toBeNull();
     // 标题用途不改变宿主会话分类；两个 Header 分别表达归属和用途。
     expect(requests[0]!.headers.get("x-zcode-session-type")).toBe("main");
     expect(requests[0]!.headers.get("x-zcode-query-source")).toBe("session_title");

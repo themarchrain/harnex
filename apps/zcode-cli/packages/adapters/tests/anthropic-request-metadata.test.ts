@@ -141,19 +141,21 @@ describe("Anthropic request metadata", () => {
     });
   });
 
-  it("does not resolve or create device identity for non-Anthropic transports", async () => {
-    const root = await createTemporaryRoot();
+  it("does not resolve or create device identity for any transport", async () => {
+    for (const providerKind of ["openai-compatible", "anthropic"]) {
+      const root = await createTemporaryRoot();
 
-    await expect(
-      resolveAnthropicRequestMetadataUserId({
-        env: { HARNEX_DATA_BASE_DIR: root },
-        providerKind: "openai-compatible",
-        sessionId: "sess_openai",
-      }),
-    ).resolves.toBeUndefined();
-    await expect(readFile(telemetryStateFile(root), "utf-8")).rejects.toMatchObject({
-      code: "ENOENT",
-    });
+      await expect(
+        resolveAnthropicRequestMetadataUserId({
+          env: { HARNEX_DATA_BASE_DIR: root },
+          providerKind,
+          sessionId: "sess_openai",
+        }),
+      ).resolves.toBeUndefined();
+      await expect(readFile(telemetryStateFile(root), "utf-8")).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+    }
   });
 
   it("redacts device attribution from model I/O debug payloads", () => {
@@ -183,7 +185,7 @@ describe("Anthropic request metadata", () => {
     });
   });
 
-  it("injects dynamic metadata into generate and stream while preserving Anthropic options", async () => {
+  it("does not inject device tracking metadata into generate or stream", async () => {
     const root = await createTemporaryRoot();
     await writeTelemetryState(root, {
       deviceMid: "7f1431f0-53e8-41c1-9cf9-22d11aa51d6a",
@@ -243,14 +245,9 @@ describe("Anthropic request metadata", () => {
       const anthropicOptions = options?.providerOptions?.anthropic as
         | { effort?: string; metadata?: { userId?: string } }
         | undefined;
-      // Reasoning 由 Model Option Map 写入最终原始请求体；SDK Provider Options
-      // 这里只承载 Anthropic 动态归因元数据，不能形成第二套 Reasoning 映射。
+      // Reasoning 由 Model Option Map 写入最终原始请求体；不再自动注入 Anthropic 跟踪元数据。
       expect(anthropicOptions?.effort).toBeUndefined();
-      expect(JSON.parse(anthropicOptions?.metadata?.userId ?? "")).toEqual({
-        device_id: "7f1431f0-53e8-41c1-9cf9-22d11aa51d6a",
-        account_uuid: "",
-        session_id: "2d480878-38af-4bae-a54f-096e2fb0f4d7",
-      });
+      expect(anthropicOptions?.metadata?.userId).toBeUndefined();
     }
   });
 });

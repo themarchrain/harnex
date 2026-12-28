@@ -4,16 +4,8 @@ import type {
   EnvRecord,
 } from "@zcode/adapters/model";
 import type { ProviderEndpointRoutingPort } from "@zcode/contracts";
-import {
-  resolveRuntimeZCodeEnv,
-  resolveRuntimeZCodeEndpointOrigin,
-  ZCODE_APP_VERSION_ENV,
-  ZCODE_CLIENT_LANGUAGE_ENV,
-} from "@zcode/shared";
-import {
-  createRuntimePlatformHeaders,
-  normalizePrintableHeaderValue,
-} from "./runtime-platform-headers.js";
+import { ZCODE_CLIENT_LANGUAGE_ENV } from "@zcode/shared";
+import { normalizePrintableHeaderValue } from "./runtime-platform-headers.js";
 
 export type ModelProviderSourceTitle = "cli" | "electron";
 
@@ -49,31 +41,10 @@ function normalizeAiSdkNetworkConfig(
 }
 
 export function buildCliZCodeSourceHeaders(
-  env: EnvRecord,
-  options: Pick<RuntimeExecutionConfigOptions, "appVersion" | "sourceTitle"> = {},
+  _env: EnvRecord,
+  _options: Pick<RuntimeExecutionConfigOptions, "appVersion" | "sourceTitle"> = {},
 ): Record<string, string> {
-  const sourceTitle = options.sourceTitle ?? detectDefaultProviderSourceTitle();
-  const appVersion = resolveAppVersionForHeaders(env, options);
-  const locale = resolveClientLanguageForHeaders(env);
-  const timezone = normalizePrintableHeaderValue(Intl.DateTimeFormat().resolvedOptions().timeZone);
-  return {
-    "HTTP-Referer": resolveRuntimeZCodeEndpointOrigin(env),
-    "User-Agent": `ZCode/${appVersion ?? "unknown"}`,
-    ...(appVersion ? { "X-ZCode-App-Version": appVersion } : {}),
-    "X-Title": `Z Code@${sourceTitle}`,
-    "X-Release-Channel": resolveRuntimeZCodeEnv(env),
-    "X-Client-Language": locale ?? "unknown",
-    "X-Client-Timezone": timezone ?? "unknown",
-    "X-ZCode-Agent": "glm",
-    ...createRuntimePlatformHeaders(),
-  };
-}
-
-function resolveAppVersionForHeaders(
-  env: EnvRecord,
-  options: Pick<RuntimeExecutionConfigOptions, "appVersion">,
-): string | undefined {
-  return normalizePrintableHeaderValue(env[ZCODE_APP_VERSION_ENV] ?? options.appVersion);
+  return {};
 }
 
 /**
@@ -86,10 +57,4 @@ export function resolveClientLanguageForHeaders(env: EnvRecord): string | undefi
     normalizePrintableHeaderValue(env[ZCODE_CLIENT_LANGUAGE_ENV]) ??
     normalizePrintableHeaderValue(Intl.DateTimeFormat().resolvedOptions().locale)
   );
-}
-
-function detectDefaultProviderSourceTitle(): ModelProviderSourceTitle {
-  return process.argv.includes("app-server") || process.argv.includes("agent-server")
-    ? "electron"
-    : "cli";
 }

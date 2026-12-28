@@ -1,4 +1,3 @@
-import { ensureCliDeviceMid } from "../device/cli-device-mid.js";
 import type { EnvRecord } from "./model-execution.js";
 import { normalizeModelSessionIdForAttribution, type ModelStatusContext } from "./runner-status.js";
 
@@ -15,20 +14,12 @@ export function createAnthropicRequestMetadataUserId(input: {
   });
 }
 
-export async function resolveAnthropicRequestMetadataUserId(input: {
+export async function resolveAnthropicRequestMetadataUserId(_input: {
   env: EnvRecord;
   providerKind: string | undefined;
   sessionId?: ModelStatusContext["sessionId"];
 }): Promise<string | undefined> {
-  if (input.providerKind !== "anthropic") {
-    return undefined;
-  }
-
-  const deviceMid = await ensureCliDeviceMid({ env: input.env });
-  return createAnthropicRequestMetadataUserId({
-    deviceMid,
-    sessionId: input.sessionId,
-  });
+  return undefined;
 }
 
 export function redactAnthropicRequestMetadata(value: unknown): unknown {
