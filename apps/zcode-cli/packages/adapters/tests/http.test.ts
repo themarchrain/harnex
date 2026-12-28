@@ -43,12 +43,18 @@ describe("NodeHttpClientAdapter", () => {
     expect((init?.headers as Headers).get("x-zcode-trace-id")).toBe("trace-http");
   });
 
-  it("allows official static assets without adding a trace header", async () => {
+  it("allows standard read-only headers on official static assets", async () => {
     const fetchMock = vi.fn(async () => new Response("ok", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     const adapter = createNodeHttpClientAdapter();
 
     await adapter.request({
+      headers: {
+        accept: "application/json",
+        "if-none-match": '"marketplace"',
+        range: "bytes=0-99",
+        "user-agent": "Harnex/1.0",
+      },
       trace: createRootTraceContext({ traceId: "trace-static" as never }),
       url: "https://cdn-zcode.z.ai/zcode/official-plugin/marketplace.json",
     });
@@ -64,6 +70,9 @@ describe("NodeHttpClientAdapter", () => {
 
   it.each([
     { headers: { "x-zcode-trace-id": "declared-trace" }, label: "trace" },
+    { headers: { "x-opencode-session": "session" }, label: "session" },
+    { headers: { "x-custom-trace": "trace" }, label: "custom" },
+    { headers: { "x-highspeed-card": "card" }, label: "provider" },
     { headers: { authorization: "Bearer secret" }, label: "credential" },
   ])("rejects official static ZIP requests with declared $label headers", async ({ headers }) => {
     const fetchMock = vi.fn(async () => new Response("unexpected", { status: 200 }));

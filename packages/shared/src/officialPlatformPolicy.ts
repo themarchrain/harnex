@@ -35,7 +35,7 @@ const STATIC_ASSET_TELEMETRY_HEADER_NAMES = new Set([
   "x-client-language",
   "x-client-timezone",
 ]);
-const STATIC_ASSET_REDIRECT_HEADER_NAMES = [
+const STATIC_ASSET_ALLOWED_HEADER_NAMES = new Set([
   "accept",
   "accept-encoding",
   "accept-language",
@@ -44,7 +44,7 @@ const STATIC_ASSET_REDIRECT_HEADER_NAMES = [
   "if-modified-since",
   "range",
   "user-agent",
-] as const;
+]);
 const REDIRECT_BODY_HEADER_NAMES = [
   "content-encoding",
   "content-language",
@@ -168,7 +168,7 @@ export function assertOfficialPlatformRequestAllowed(
     throw new Error("Official static asset endpoint does not allow request bodies");
   }
   for (const name of readHeaderNames(input.headers)) {
-    if (isStaticAssetForbiddenHeader(name)) {
+    if (!STATIC_ASSET_ALLOWED_HEADER_NAMES.has(name.toLowerCase())) {
       throw new Error(`Official static asset endpoint rejects request header: ${name}`);
     }
   }
@@ -239,7 +239,7 @@ function readHeaderNames(headers: HeaderInput | undefined): string[] {
 
 function createStaticAssetRedirectHeaders(source: Headers): Headers {
   const headers = new Headers();
-  for (const name of STATIC_ASSET_REDIRECT_HEADER_NAMES) {
+  for (const name of STATIC_ASSET_ALLOWED_HEADER_NAMES) {
     const value = source.get(name);
     if (value !== null) {
       headers.set(name, value);
@@ -250,9 +250,4 @@ function createStaticAssetRedirectHeaders(source: Headers): Headers {
 
 function isStaticAssetTelemetryHeader(lowerName: string): boolean {
   return lowerName.startsWith("x-zcode-") || STATIC_ASSET_TELEMETRY_HEADER_NAMES.has(lowerName);
-}
-
-function isStaticAssetForbiddenHeader(name: string): boolean {
-  const lower = name.toLowerCase();
-  return CREDENTIAL_HEADER_NAMES.has(lower) || isStaticAssetTelemetryHeader(lower);
 }

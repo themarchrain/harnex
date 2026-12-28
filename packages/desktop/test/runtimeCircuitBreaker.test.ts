@@ -88,6 +88,21 @@ describe("official platform egress policy", () => {
   it("enforces readonly static requests for official CDN prefixes", () => {
     const staticUrl =
       "https://cdn-zcode.z.ai/zcode/official-plugin/assets/skill-creator/icon.png";
+    expect(() =>
+      assertOfficialPlatformRequestAllowed({
+        headers: {
+          accept: "image/png",
+          "accept-encoding": "gzip",
+          "accept-language": "en-US",
+          "cache-control": "no-cache",
+          "if-modified-since": "Wed, 21 Oct 2015 07:28:00 GMT",
+          "if-none-match": '"asset"',
+          range: "bytes=0-99",
+          "user-agent": "Harnex/1.0",
+        },
+        url: staticUrl,
+      }),
+    ).not.toThrow();
     expect(() => assertOfficialPlatformRequestAllowed({ url: staticUrl })).not.toThrow();
     expect(() =>
       assertOfficialPlatformRequestAllowed({ url: staticUrl, method: "HEAD" }),
@@ -104,6 +119,10 @@ describe("official platform egress policy", () => {
       "x-api-key",
       "x-goog-api-key",
       "x-coding-plan-api-key",
+      "x-opencode-session",
+      "x-highspeed-card",
+      "x-custom-trace",
+      "x-request-id",
       "x-zcode-trace-id",
       "x-zcode-query-source",
     ]) {

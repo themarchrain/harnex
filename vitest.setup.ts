@@ -29,9 +29,13 @@ process.env.ZCODE_TEST_CLIENT_CONFIG_PLATFORM =
 // 从而导致“终端本地跑通过，但应用内 git push 触发 pre-push 时大量用例误写到同一目录”。
 // 这里在测试入口统一清理，保证单测默认只受各自显式设置的 HOME / setDataBaseDir 控制。
 delete process.env.HARNEX_DATA_BASE_DIR;
+delete process.env.HARNEX_DESKTOP_SETTINGS_HOME_DIR;
+delete process.env.HARNEX_DESKTOP_HOME_DIR;
 
 afterEach(() => {
   delete process.env.HARNEX_DATA_BASE_DIR;
+  delete process.env.HARNEX_DESKTOP_SETTINGS_HOME_DIR;
+  delete process.env.HARNEX_DESKTOP_HOME_DIR;
 });
 
 vi.mock("node:os", async (importOriginal) => {

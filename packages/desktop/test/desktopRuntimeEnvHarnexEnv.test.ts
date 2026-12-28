@@ -1,6 +1,9 @@
+import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSettingService, getDataBaseDir, setDataBaseDir } from "@zcode/services/node";
 import { DEV_HELPER_APP_NAME } from "@zcode/zcode-cua/broker/helperConstants";
@@ -17,10 +20,12 @@ vi.mock("electron", () => ({
   },
 }));
 
+const execFileAsync = promisify(execFile);
 const ELECTRON_APP_DATA = "/tmp/harnex-electron-app-data";
 const ELECTRON_USER_DATA = "/tmp/harnex-electron-user-data";
 const HARNEX_ENV_KEYS = [
   "HARNEX_DESKTOP_HOME_DIR",
+  "HARNEX_DESKTOP_SETTINGS_HOME_DIR",
   "HARNEX_DESKTOP_USER_DATA_DIR",
   "HARNEX_DESKTOP_SESSION_DATA_DIR",
   "HARNEX_DESKTOP_APPLICATION_NAME",
@@ -106,6 +111,7 @@ describe("desktop runtime Harnex environment keys", () => {
     vi.stubEnv("HARNEX_DATA_BASE_DIR", "");
     vi.stubEnv("ZCODE_DESKTOP_HOME_DIR", legacyHome);
 
+    expect(process.env.HARNEX_DESKTOP_SETTINGS_HOME_DIR).toBe("");
     expect(
       resolveDesktopBootstrapHomeDir({
         ZCODE_DESKTOP_HOME_DIR: legacyHome,
@@ -123,6 +129,34 @@ describe("desktop runtime Harnex environment keys", () => {
     await service.update({ fileTreeHtmlClickOpensBrowser: true });
     expect(existsSync(join(safeHome, ".harnex", "v2", "setting.json"))).toBe(true);
     expect(existsSync(join(legacyHome, ".harnex", "v2", "setting.json"))).toBe(false);
+  });
+
+  it("passes the isolated settings home to an external host process", async () => {
+    const safeHome = mkdtempSync(join(tmpdir(), "harnex-child-safe-home-"));
+    const inheritedSettingsHome = mkdtempSync(join(tmpdir(), "harnex-child-inherited-home-"));
+    tempDirs.push(safeHome, inheritedSettingsHome);
+    vi.stubEnv("HOME", safeHome);
+    vi.stubEnv("USERPROFILE", safeHome);
+    vi.stubEnv("HARNEX_DATA_BASE_DIR", "");
+    vi.stubEnv("HARNEX_DESKTOP_SETTINGS_HOME_DIR", inheritedSettingsHome);
+
+    const runtimeEnv = await importRuntimeEnv();
+    const hostEnv = runtimeEnv.buildHostProcessEnv({});
+    expect(hostEnv.HARNEX_DESKTOP_SETTINGS_HOME_DIR).toBe(safeHome);
+
+    const servicesEntry = pathToFileURL(join(process.cwd(), "packages/services/dist/node.js")).href;
+    const childScript = `import { createSettingService } from ${JSON.stringify(servicesEntry)}; await createSettingService().update({ fileTreeHtmlClickOpensBrowser: true });`;
+    await execFileAsync(
+      process.execPath,
+      ["--import", "tsx", "--input-type=module", "-e", childScript],
+      {
+        cwd: process.cwd(),
+        env: { ...process.env, ...hostEnv },
+      },
+    );
+
+    expect(existsSync(join(safeHome, ".harnex", "v2", "setting.json"))).toBe(true);
+    expect(existsSync(join(inheritedSettingsHome, ".harnex", "v2", "setting.json"))).toBe(false);
   });
 
   it("ignores ZCODE_DESKTOP_USER_DATA_DIR in the runtime user data path", async () => {
