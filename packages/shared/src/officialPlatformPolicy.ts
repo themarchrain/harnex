@@ -1,4 +1,9 @@
-const OFFICIAL_PLATFORM_HOSTS = ["zcode.z.ai", "cdn-zcode.z.ai"] as const;
+const OFFICIAL_PLATFORM_HOSTS = ["zcode.z.ai", "cdn-zcode.z.ai", "cdn.codegeex.cn"] as const;
+const PUBLIC_STATIC_ASSET_ORIGIN = "https://cdn-zcode.z.ai";
+const PUBLIC_STATIC_ASSET_PATH_PREFIXES = [
+  "/zcode/preinstalled-tools/",
+  "/zcode/official-plugin/",
+] as const;
 
 function parseUrlInput(input: string | URL): URL | null {
   if (input instanceof URL) {
@@ -53,9 +58,23 @@ export function isOfficialPlatformUrl(input: string | URL): boolean {
   return url !== null && isOfficialPlatformHost(url.hostname);
 }
 
-/** 默认策略为全量阻断：命中官方平台域名即阻断。 */
+function isAllowedPublicStaticAssetUrl(url: URL): boolean {
+  if (url.origin !== PUBLIC_STATIC_ASSET_ORIGIN || url.username || url.password) {
+    return false;
+  }
+  if (/%2e|%2f|%5c/iu.test(url.pathname)) {
+    return false;
+  }
+  return PUBLIC_STATIC_ASSET_PATH_PREFIXES.some((prefix) => url.pathname.startsWith(prefix));
+}
+
+/** 默认策略为阻断官方平台域名；仅放行两条只读公共静态资产前缀。 */
 export function shouldBlockOfficialPlatformUrl(input: string | URL): boolean {
-  return isOfficialPlatformUrl(input);
+  const url = parseUrlInput(input);
+  if (url === null || !isOfficialPlatformHost(url.hostname)) {
+    return false;
+  }
+  return !isAllowedPublicStaticAssetUrl(url);
 }
 
 export function assertOfficialPlatformBlocked(input: string | URL): void {

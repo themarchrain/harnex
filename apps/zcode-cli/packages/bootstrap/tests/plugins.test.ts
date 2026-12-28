@@ -179,7 +179,7 @@ describe("ZCode plugins", () => {
     }
   });
 
-  it("starts cached Claude icon migration without blocking or fetching official icons", async () => {
+  it("starts cached Claude icon migration for allowed official static icons", async () => {
     const root = await mkdtemp(join(tmpdir(), "zcode-bootstrap-icon-migration-"));
     const pluginStorageRoot = join(root, "plugins");
     const marketplaceRoot = join(pluginStorageRoot, "marketplaces", "claude-plugins-official");
@@ -192,9 +192,9 @@ describe("ZCode plugins", () => {
           plugins: [{ name: "figma", source: "./figma" }],
         }),
       );
-      const fetchMock = vi.fn(() => {
-        throw new Error("unexpected official icon fetch");
-      });
+      const fetchMock = vi.fn(async () =>
+        Response.json([{ name: "figma", icon: "figma/icon.png", mimeType: "image/png" }]),
+      );
       vi.stubGlobal("fetch", fetchMock);
 
       expect(
@@ -205,14 +205,24 @@ describe("ZCode plugins", () => {
           workingDirectory: root,
         }),
       ).toBeUndefined();
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await vi.waitFor(async () => {
+        const saved = JSON.parse(
+          await readFile(join(marketplaceRoot, "marketplace.json"), "utf8"),
+        ) as { plugins: Array<{ name: string; icon?: string }> };
+        expect(saved.plugins[0]?.icon).toBe(
+          "https://cdn-zcode.z.ai/zcode/official-plugin/assets/figma/icon.png",
+        );
+      });
 
-      expect(fetchMock).not.toHaveBeenCalled();
-      const saved = JSON.parse(
-        await readFile(join(marketplaceRoot, "marketplace.json"), "utf8"),
-      ) as { plugins: Array<{ name: string; icon?: string }> };
-      expect(saved.plugins[0]?.name).toBe("figma");
-      expect(saved.plugins[0]?.icon).toBeUndefined();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+        "https://cdn-zcode.z.ai/zcode/official-plugin/assets/icon-sources.json",
+      );
+      const headers = new Headers(
+        (fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.headers,
+      );
+      expect(headers.has("authorization")).toBe(false);
+      expect(headers.has("cookie")).toBe(false);
     } finally {
       vi.unstubAllGlobals();
       await rm(root, { force: true, recursive: true });
@@ -762,7 +772,8 @@ describe("ZCode plugins", () => {
             name: "zcode-plugins-official",
             pluginCount: 14,
             source: {
-              source: "bundled",
+              source: "url",
+              url: "https://cdn-zcode.z.ai/zcode/official-plugin/marketplace.json",
             },
           }),
           expect.objectContaining({
@@ -2716,7 +2727,8 @@ describe("ZCode plugins", () => {
       ).toMatchObject({
         pluginCount: 14,
         source: {
-          source: "bundled",
+          source: "url",
+          url: "https://cdn-zcode.z.ai/zcode/official-plugin/marketplace.json",
         },
       });
       expect(overview.diagnostics).toEqual(

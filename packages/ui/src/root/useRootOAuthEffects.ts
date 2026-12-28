@@ -12,18 +12,13 @@ import { useAlertDialog } from "@/hooks/useAlertDialog.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
 import type { ModelProviderFamilyConnectionSelection } from "@/lib/modelProviderFamilyConnectionSelection.js";
-import {
-  refreshLatestModelProviderFamilySelectionAfterLogin,
-  refreshRestoredOAuthProviderFamilyAfterStartup,
-} from "@/root/oauthProviderFamilySelectionRefresh.js";
+import { refreshLatestModelProviderFamilySelectionAfterLogin } from "@/root/oauthProviderFamilySelectionRefresh.js";
 import {
   applyCachedOAuthSessionRestoreResult,
   requestOAuthReauthentication,
 } from "@/root/oauthCachedSessionRestore.js";
 import { shouldApplyOAuthPollingFailure } from "@/root/oauthLoginAttemptGuard.js";
 import { useAccountConnectionLossNotification } from "@/root/useAccountConnectionLossNotification.js";
-
-export { refreshRestoredOAuthProviderFamilyAfterStartup } from "@/root/oauthProviderFamilySelectionRefresh.js";
 
 export async function handleOAuthCallbackSuccess(params: {
   result: OAuthSessionCallbackResult;
@@ -92,7 +87,6 @@ export function useRootOAuthEffects({
     let disposed = false;
     async function restoreOAuthSessionInBackground() {
       logger.info("[Root] 后台启动 OAuth 本地会话恢复");
-      let hasRestoredUser = false;
       try {
         // 启动只读缓存及本地有效期；业务 token 已明确过期时直接重新登录，
         // 不把无 exp 的历史凭据或暂时断网误判成退出。
@@ -102,7 +96,7 @@ export function useRootOAuthEffects({
           return;
         }
 
-        hasRestoredUser = await applyCachedOAuthSessionRestoreResult({
+        await applyCachedOAuthSessionRestoreResult({
           result,
           setUser,
           requestAlert,
@@ -129,23 +123,6 @@ export function useRootOAuthEffects({
       setIsRestoringOAuthSession(false);
 
       try {
-        if (hasRestoredUser) {
-          try {
-            await services.oauthService.refreshAccountProfile();
-          } catch (error) {
-            logger.warn("[Root] 补充账号关联失败，保留当前登录", {
-              name: error instanceof Error ? error.name : "unknown",
-            });
-          }
-          const activeProvider = await services.oauthService.getActiveProvider();
-          if (disposed) return;
-          await refreshRestoredOAuthProviderFamilyAfterStartup({
-            activeProvider,
-            services,
-            refreshAppSettings,
-          });
-        }
-
         // OAuth 会话恢复与 Provider Runtime 刷新保持后台执行，避免首屏等待网络链路。
         await refreshProviderState();
       } catch (error) {

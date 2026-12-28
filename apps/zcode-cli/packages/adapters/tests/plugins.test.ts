@@ -989,7 +989,7 @@ describe("NodePluginAdapter", () => {
     }
   });
 
-  it("refreshes the Claude official marketplace without fetching official CDN icons", async () => {
+  it("refreshes the Claude official marketplace with credential-free static CDN icons", async () => {
     const dir = await mkdtemp(join(tmpdir(), "zcode-plugin-claude-icons-"));
     const storageRoot = join(dir, "storage");
     const sourceDir = join(dir, "claude-marketplace");
@@ -1035,24 +1035,36 @@ describe("NodePluginAdapter", () => {
           pluginCount: 1,
         },
       ]);
-      const fetchMock = vi.fn();
+      const fetchMock = vi.fn(async () =>
+        Response.json([{ name: "figma", icon: "figma/icon.png", mimeType: "image/png" }]),
+      );
       vi.stubGlobal("fetch", fetchMock);
 
       await updateMarketplace({ marketplace: "claude-plugins-official", storageRoot });
 
-      expect(fetchMock).not.toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalled();
+      for (const call of fetchMock.mock.calls) {
+        expect(String(call[0])).toBe(
+          "https://cdn-zcode.z.ai/zcode/official-plugin/assets/icon-sources.json",
+        );
+        const headers = new Headers((call[1] as RequestInit | undefined)?.headers);
+        expect(headers.has("authorization")).toBe(false);
+        expect(headers.has("cookie")).toBe(false);
+      }
       const manifest = loadMarketplaceManifestSync(storageRoot, "claude-plugins-official")?.raw as
         | { plugins: Array<{ name: string; icon?: string }> }
         | undefined;
       expect(manifest?.plugins[0]?.name).toBe("figma");
-      expect(manifest?.plugins[0]?.icon).toBeUndefined();
-      expect(existsSync(join(storageRoot, "icon-sources.json"))).toBe(false);
+      expect(manifest?.plugins[0]?.icon).toBe(
+        "https://cdn-zcode.z.ai/zcode/official-plugin/assets/figma/icon.png",
+      );
+      expect(existsSync(join(storageRoot, "icon-sources.json"))).toBe(true);
     } finally {
       await rm(dir, { force: true, recursive: true });
     }
   });
 
-  it("leaves an existing Claude catalog untouched when official CDN icons are blocked", async () => {
+  it("enriches an existing Claude catalog from official static CDN icons without credentials", async () => {
     const dir = await mkdtemp(join(tmpdir(), "zcode-plugin-existing-claude-icons-"));
     const storageRoot = join(dir, "storage");
     const marketplaceRoot = join(storageRoot, "marketplaces", "claude-plugins-official");
@@ -1075,9 +1087,9 @@ describe("NodePluginAdapter", () => {
           pluginCount: 1,
         },
       ]);
-      const fetchMock = vi.fn(() => {
-        throw new Error("unexpected official icon fetch");
-      });
+      const fetchMock = vi.fn(async () =>
+        Response.json([{ name: "figma", icon: "figma/icon.png", mimeType: "image/png" }]),
+      );
       vi.stubGlobal("fetch", fetchMock);
       let writeLockCalls = 0;
       await enrichCachedClaudeMarketplaceIcons(storageRoot, async (write) => {
@@ -1086,13 +1098,20 @@ describe("NodePluginAdapter", () => {
       });
       await enrichCachedClaudeMarketplaceIcons(storageRoot);
 
-      expect(fetchMock).not.toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const headers = new Headers(
+        (fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.headers,
+      );
+      expect(headers.has("authorization")).toBe(false);
+      expect(headers.has("cookie")).toBe(false);
       expect(writeLockCalls).toBe(1);
       const manifest = loadMarketplaceManifestSync(storageRoot, "claude-plugins-official")?.raw as
         | { plugins: Array<{ name: string; icon?: string }> }
         | undefined;
       expect(manifest?.plugins[0]?.name).toBe("figma");
-      expect(manifest?.plugins[0]?.icon).toBeUndefined();
+      expect(manifest?.plugins[0]?.icon).toBe(
+        "https://cdn-zcode.z.ai/zcode/official-plugin/assets/figma/icon.png",
+      );
       expect(
         JSON.parse(await readFile(join(storageRoot, "known_marketplaces.json"), "utf8")),
       ).toMatchObject({

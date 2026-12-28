@@ -10,6 +10,7 @@ import {
   shouldBlockOfficialPlatformUrl,
 } from "@zcode/shared";
 import { downloadZCodeBuiltinRelease } from "../../provider-node/src/zcode-builtin-download.js";
+import { GEN_UI_STATIC_DOMAINS } from "@zcode/shared/gen-ui";
 import { ensureTelemetryDeviceMid } from "../../services/src/telemetry/telemetryCore.js";
 import { prepareZCodeTelemetryEnv } from "../../../apps/zcode-cli/packages/bootstrap/src/telemetry-bootstrap.js";
 
@@ -21,16 +22,36 @@ describe("official platform egress policy", () => {
   it.each([
     "https://zcode.z.ai",
     "https://zcode.z.ai/api/v1/event/report",
+    "https://zcode.z.ai/api/v1/zcode-plan/chat/completions",
     "http://api.zcode.z.ai/api/v1/oauth/cli/init",
     "https://deep.api.zcode.z.ai/path",
     "https://cdn-zcode.z.ai/zcode/provider.json",
+    "https://cdn-zcode.z.ai/zcode/electron/releases/latest-mac.yml",
+    "https://cdn-zcode.z.ai/zcode/preinstalled-tools",
+    "https://cdn-zcode.z.ai/zcode/preinstalled-tools/../electron/releases/latest-mac.yml",
+    "https://cdn-zcode.z.ai/zcode/official-plugin",
     "https://assets.CDN-ZCODE.Z.AI./icon.png",
+    "https://cdn.codegeex.cn/bin/zcode",
+    "https://download.cdn.codegeex.cn/releases/zcode",
+    "http://cdn-zcode.z.ai/zcode/preinstalled-tools/node.tar.gz",
+    "https://cdn-zcode.z.ai:8443/zcode/official-plugin/marketplace.json",
   ])("blocks official platform URL %s", (url) => {
     expect(isOfficialPlatformUrl(url)).toBe(true);
     expect(shouldBlockOfficialPlatformUrl(url)).toBe(true);
     expect(() => assertOfficialPlatformBlocked(url)).toThrow(
       "Official platform endpoint is disabled",
     );
+  });
+
+  it.each([
+    "https://cdn-zcode.z.ai/zcode/preinstalled-tools/node-24.14.0-darwin-arm64.tar.gz",
+    "https://cdn-zcode.z.ai/zcode/official-plugin/marketplace.json",
+    "https://cdn-zcode.z.ai/zcode/official-plugin/assets/icon-sources.json",
+    "https://cdn-zcode.z.ai/zcode/official-plugin/assets/skill-creator/icon.png",
+  ])("allows public static asset URL %s without bypassing host identity", (url) => {
+    expect(isOfficialPlatformUrl(url)).toBe(true);
+    expect(shouldBlockOfficialPlatformUrl(url)).toBe(false);
+    expect(() => assertOfficialPlatformBlocked(url)).not.toThrow();
   });
 
   it.each([
@@ -45,6 +66,21 @@ describe("official platform egress policy", () => {
     expect(isOfficialPlatformUrl(url)).toBe(false);
     expect(shouldBlockOfficialPlatformUrl(url)).toBe(false);
     expect(() => assertOfficialPlatformBlocked(url)).not.toThrow();
+  });
+
+  it("keeps official platform hosts out of Gen UI static resource domains", () => {
+    expect(GEN_UI_STATIC_DOMAINS).not.toContain("zcode.z.ai");
+    expect(GEN_UI_STATIC_DOMAINS).toEqual(
+      expect.arrayContaining([
+        "cdnjs.cloudflare.com",
+        "esm.sh",
+        "cdn.jsdelivr.net",
+        "unpkg.com",
+        "fonts.googleapis.com",
+        "fonts.gstatic.com",
+        "fonts.bunny.net",
+      ]),
+    );
   });
 });
 
