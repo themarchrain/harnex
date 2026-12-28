@@ -41,7 +41,7 @@ import { writeFile } from 'node:fs/promises';
 import pkg from 'electron-updater';
 import { initAutoUpdater, getAutoUpdaterState, resolveUpdateFeedSourceFromStartupConfig } from './src/main/autoUpdater.ts';
 import { setSecuritySmokeOrigin } from 'security-smoke-origin';
-import { extractDeepLinkUrlFromArgs } from './src/main/desktopDeepLinkUrl.ts';
+import { extractDeepLinkUrlFromArgs, resolveDeepLinkScheme } from './src/main/desktopDeepLinkUrl.ts';
 const scenario = JSON.parse(process.env.ZCODE_SECURITY_SCENARIO);
 const root = process.env.ZCODE_SECURITY_ROOT;
 app.setPath('userData', root);
@@ -74,9 +74,10 @@ async function listen(label) {
   setSecuritySmokeOrigin(trusted.url);
   const argv = ['app'];
   const env = {};
+  const deepLinkScheme = resolveDeepLinkScheme();
   if (scenario.input === 'argv') argv.push('--zcode-update-feed-url=' + override.url);
   if (scenario.input === 'env') env.ZCODE_UPDATE_FEED_URL = override.url;
-  if (scenario.input === 'deep-link') argv.push('--', 'harnex://x', '--zcode-update-feed-url=' + override.url);
+  if (scenario.input === 'deep-link') argv.push('--', deepLinkScheme + '://x', '--zcode-update-feed-url=' + override.url);
   const updateFeedSource = scenario.input === 'direct' ? { url: override.url } : resolveUpdateFeedSourceFromStartupConfig({ argv, env });
   const configPath = resolve(root, 'app-update.yml');
   await writeFile(configPath, 'provider: generic\\nurl: ' + trusted.url + '\\nupdaterCacheDirName: security-smoke\\n');
@@ -185,7 +186,7 @@ async function listen(label) {
       Object.defineProperty(process, 'platform', realPlatform);
     }
   }
-  const callbacks = ['harnex://oauth/callback?state=example&code=test', 'harnex://payment/callback?provider=example&channel=web&status=success', 'harnex://workspace/open?path=%2Ftmp%2Fexample', 'harnex://share/import?code=example'];
+  const callbacks = ['oauth/callback?state=example&code=test', 'payment/callback?provider=example&channel=web&status=success', 'workspace/open?path=%2Ftmp%2Fexample', 'share/import?code=example'].map(path => deepLinkScheme + '://' + path);
   const result = { cachedInstallChecks, signatureChecks, scenario: scenario.name, updaterType: autoUpdater.constructor.name, requests, autoDownload: autoUpdater.autoDownload, autoInstallOnAppQuit: autoUpdater.autoInstallOnAppQuit, callbacks: callbacks.map(url => extractDeepLinkUrlFromArgs(['app', '--', url]) === url) };
   await writeFile(resolve(root, 'result.json'), JSON.stringify(result, null, 2));
   console.log('UPDATE_SECURITY_RESULT=' + JSON.stringify(result));

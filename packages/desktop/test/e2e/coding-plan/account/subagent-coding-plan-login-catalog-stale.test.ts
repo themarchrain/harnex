@@ -3,6 +3,7 @@ import {
   BUILTIN_MODEL_PROVIDER_IDS,
   decodeCustomModelValue,
   encodeCustomModelValue,
+  resolveDesktopDeepLinkScheme,
 } from "@zcode/shared";
 import {
   TID_CHAT_MODEL_SELECT_GROUP,
@@ -26,6 +27,7 @@ import { sel } from "#e2e/helpers/selectors";
 import { dismissOccupationOnboarding } from "#e2e/helpers/occupation-onboarding";
 
 const CASE_TIMEOUT_MS = 240_000;
+const DEEP_LINK_SCHEME = resolveDesktopDeepLinkScheme();
 const CUSTOM_MODEL = encodeCustomModelValue(UPSTREAM_PROVIDER_ID, UPSTREAM_MODEL);
 // 登录后的目录以当前内置配置的 GLM-5.3 为准，旧 release payload 不再定义模型成员。
 const CODING_PLAN_MODEL = encodeCustomModelValue(
@@ -97,7 +99,9 @@ describe("BigModel 登录后 Subagent runtime catalog 滞后", () => {
     const authorizationUrl = await waitForBigModelAuthorizationUrl(openExternalMock);
     const state = new URL(authorizationUrl).searchParams.get("state");
     expect(state).toBeTruthy();
-    await deliverOAuthCallback(`harnex://oauth/callback?state=${state}&authCode=e2e-auth-code`);
+    await deliverOAuthCallback(
+      `${DEEP_LINK_SCHEME}://oauth/callback?state=${state}&authCode=e2e-auth-code`,
+    );
 
     await waitForTestIdByDom(TID_TASK_SETTINGS_BUTTON, {
       timeout: 60_000,

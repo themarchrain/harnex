@@ -1,12 +1,21 @@
-import { homedir } from "node:os";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createSettingService } from "@zcode/services/node";
 import { resolveDesktopBootstrapHomeDir } from "../src/main/desktopBootstrapHome.js";
 import { resolveApplicationLocaleBootstrapSettingsFile } from "../src/main/desktopApplicationLocaleBootstrap.js";
 import { resolveBootstrapSettingsFile } from "../src/main/desktopDataBaseDirBootstrap.js";
 import { resolveChromiumHardwareAccelerationSettingsFile } from "../src/main/desktopChromiumHardwareAccelerationBootstrap.js";
 
-afterEach(() => vi.unstubAllEnvs());
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { force: true, recursive: true });
+  }
+});
 
 describe("resolveDesktopBootstrapHomeDir", () => {
   it("prefers isolated data dir over desktop home and real home", () => {
@@ -28,9 +37,9 @@ describe("resolveDesktopBootstrapHomeDir", () => {
         USERPROFILE: "/profile",
       }),
     ).toBe("/desktop/home");
-    expect(
-      resolveDesktopBootstrapHomeDir({ HOME: " /real/home ", USERPROFILE: "/profile" }),
-    ).toBe("/real/home");
+    expect(resolveDesktopBootstrapHomeDir({ HOME: " /real/home ", USERPROFILE: "/profile" })).toBe(
+      "/real/home",
+    );
     expect(resolveDesktopBootstrapHomeDir({ USERPROFILE: " /profile " })).toBe("/profile");
     expect(resolveDesktopBootstrapHomeDir({})).toBe(homedir());
     expect(
@@ -54,5 +63,30 @@ describe("resolveDesktopBootstrapHomeDir", () => {
     expect(resolveApplicationLocaleBootstrapSettingsFile()).toBe(expected);
     expect(resolveChromiumHardwareAccelerationSettingsFile()).toBe(expected);
     expect(expected.startsWith(homedir())).toBe(false);
+  });
+
+  it("reads and writes the bootstrap setting file under HARNEX_DATA_BASE_DIR", async () => {
+    const dataRoot = mkdtempSync(join(tmpdir(), "harnex-bootstrap-setting-"));
+    const decoyHome = mkdtempSync(join(tmpdir(), "harnex-bootstrap-home-"));
+    tempDirs.push(dataRoot, decoyHome);
+    vi.stubEnv("HARNEX_DATA_BASE_DIR", dataRoot);
+    vi.stubEnv("ZCODE_DESKTOP_HOME_DIR", "");
+    vi.stubEnv("HOME", decoyHome);
+    vi.stubEnv("USERPROFILE", decoyHome);
+
+    const expected = resolveBootstrapSettingsFile();
+    expect(expected).toBe(join(dataRoot, ".harnex", "v2", "setting.json"));
+
+    const service = createSettingService();
+    await service.update({ fileTreeHtmlClickOpensBrowser: true });
+
+    expect(existsSync(expected)).toBe(true);
+    expect(JSON.parse(readFileSync(expected, "utf8"))).toMatchObject({
+      fileTreeHtmlClickOpensBrowser: true,
+    });
+    expect(existsSync(join(decoyHome, ".harnex", "v2", "setting.json"))).toBe(false);
+    await expect(service.get()).resolves.toMatchObject({
+      fileTreeHtmlClickOpensBrowser: true,
+    });
   });
 });

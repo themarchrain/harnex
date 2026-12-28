@@ -6,12 +6,13 @@
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PlatformChannels } from "@zcode/shared";
+import { PlatformChannels, resolveDesktopDeepLinkScheme } from "@zcode/shared";
 import { TID_ATTACHMENT_PREVIEW_PANE } from "@zcode/shared/test-ids";
 import { DEFAULT_WORKSPACE, clearAppData } from "#e2e/helpers/desktop-app";
 import { prepareV4ConversationE2E } from "#e2e/helpers/v4-conversation";
 
 const CASE_ROOT = join(DEFAULT_WORKSPACE, ".zcode-e2e", "conversation-session-open-file");
+const DEEP_LINK_SCHEME = resolveDesktopDeepLinkScheme();
 const PDF = join(CASE_ROOT, "E2E 打开 文件.pdf");
 const PNG = join(CASE_ROOT, "e2e-open-file.png");
 const MD = join(CASE_ROOT, "e2e-open-file.md");
@@ -311,7 +312,7 @@ describe("OFA：系统打开文件放进当前会话输入框", () => {
         }
         electron.app.emit("second-instance", {}, ["ZCode.exe", ...args], "", {});
       },
-      [PDF, "harnex://payment/callback?status=e2e-ofa05"],
+      [PDF, `${DEEP_LINK_SCHEME}://payment/callback?status=e2e-ofa05`],
     );
     const cards = await waitForCards(1);
     expect(cards[0]?.kind).toBe("pdf");

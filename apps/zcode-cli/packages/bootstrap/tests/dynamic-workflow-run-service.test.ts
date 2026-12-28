@@ -94,7 +94,8 @@ import {
   type PlannedResponse,
 } from "./workflow-driver.helpers.js";
 import type { ExecutionPort } from "@zcode/contracts";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { childEntryFileName, workflowRunsDir } from "@zcode/dynamic-workflow-runtime";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 /**
  * 独立的 run cwd 与 CLI 存储根：harness 把入口文件写到
  * `<cliStorageRoot>/projects/<slug>-<hash>/workflow-runs/<runId>.mjs` 且保留，
@@ -262,6 +263,8 @@ function scriptedModelAdapter(
 interface HarnessOptions {
   actorScripts?: Record<string, ActorPlan[]>;
   availableParallelism?: () => number;
+  /** 工作区隔离身份；提供时入口文件按项目存储键隔离。 */
+  workspaceIdentity?: string;
   /** 进程级治理器的窄端口；缺省不接（actor 不受闸门约束，launch 也不登记上界）。 */
   concurrency?: WorkflowConcurrencyPort;
   journal?: JournalStorePort;
@@ -506,6 +509,9 @@ function makeHarness(options: HarnessOptions = {}): Harness {
 
   const service = createDynamicWorkflowRunService({
     cliStorageRoot: TEST_CLI_STORAGE_ROOT,
+    ...(options.workspaceIdentity === undefined
+      ? {}
+      : { workspaceIdentity: options.workspaceIdentity }),
     ...(options.availableParallelism ? { availableParallelism: options.availableParallelism } : {}),
     ...(options.concurrency === undefined ? {} : { concurrency: options.concurrency }),
     ...(options.resolveLaunchInputId === undefined
@@ -9289,4 +9295,32 @@ it("owner close prevents an in-flight amend from launching a successor", async (
   await harness.service.close();
   await rejected;
   expect(harness.service.countLiveRuns()).toBe(0);
+});
+
+it("isolates workflow entry files for the same cwd by workspaceIdentity", async () => {
+  const identityA = "remote:workspace-plan-a";
+  const identityB = "remote:workspace-plan-b";
+  const harnessA = makeHarness({ workspaceIdentity: identityA });
+  const harnessB = makeHarness({ workspaceIdentity: identityB });
+  const runA = await submitRun(harnessA, {
+    cwd: TEST_CWD,
+    parentSessionId: HARNESS_PARENT_SESSION,
+    scriptText: TYPED_SCRIPT,
+    trace: traceFor("workspace-identity-a"),
+  });
+  const runB = await submitRun(harnessB, {
+    cwd: TEST_CWD,
+    parentSessionId: HARNESS_PARENT_SESSION,
+    scriptText: TYPED_SCRIPT,
+    trace: traceFor("workspace-identity-b"),
+  });
+  await Promise.all([settle(harnessA, runA), settle(harnessB, runB)]);
+
+  const dirA = workflowRunsDir(TEST_CWD, TEST_CLI_STORAGE_ROOT, identityA);
+  const dirB = workflowRunsDir(TEST_CWD, TEST_CLI_STORAGE_ROOT, identityB);
+  expect(dirA).not.toBe(dirB);
+  expect(existsSync(join(dirA, childEntryFileName(runA)))).toBe(true);
+  expect(existsSync(join(dirB, childEntryFileName(runB)))).toBe(true);
+  expect(existsSync(join(dirA, childEntryFileName(runB)))).toBe(false);
+  expect(existsSync(join(dirB, childEntryFileName(runA)))).toBe(false);
 });

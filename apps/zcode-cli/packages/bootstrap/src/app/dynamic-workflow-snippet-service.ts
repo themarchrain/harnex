@@ -57,6 +57,8 @@ const validateFn: ValidateFn = (schema, value) => validate(schema as JsonSchema,
 interface DynamicWorkflowSnippetServiceDeps {
   /** CLI 存储根；入口文件落到其 projects/<slug>-<hash>/workflow-runs/ 下。 */
   cliStorageRoot: string;
+  /** 工作区隔离身份；提供时优先于 cwd 决定入口文件的项目存储目录。 */
+  workspaceIdentity?: string;
   /** files.glob / files.read / files.grep 落到的文件系统端口。 */
   fileSystemPort: FileSystemPort;
   /** git.* world-read 落到的子进程执行端口。 */
@@ -136,6 +138,9 @@ export function createDynamicWorkflowSnippetService(
         ...(childSpawn === undefined ? {} : { childSpawn }),
         cliStorageRoot: deps.cliStorageRoot,
         cwd: request.cwd,
+        ...(deps.workspaceIdentity === undefined
+          ? {}
+          : { workspaceIdentity: deps.workspaceIdentity }),
         lowered: lowered.code,
         makeDriver: () => createSnippetDriver(worldReadDeps, captureLog),
         // 与 run-launch 同款：入口文件回落到 OS 临时目录时留一条 warn。

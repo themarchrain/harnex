@@ -226,6 +226,9 @@ async function persistApprovedPlanFileBeforeExitPlanMode(input: {
       plan: input.plan,
       sessionId: context.sessionId,
       traceContext: createPlanModeToolTraceContext(context),
+      ...(context.workspaceIdentity === undefined
+        ? {}
+        : { workspaceIdentity: context.workspaceIdentity }),
       workspaceRoot: context.workspaceRoot,
     });
   } catch (error) {

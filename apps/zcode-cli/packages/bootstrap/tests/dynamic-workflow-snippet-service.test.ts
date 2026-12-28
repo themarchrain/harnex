@@ -7,13 +7,14 @@
  * workflow-driver-world-read-args.test.ts 与 runtime e2e 覆盖。
  */
 
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { ExecutionPort, FileSystemPort, TraceContext } from "@zcode/contracts";
 import { NodeExecutionAdapter } from "@zcode/adapters/exec";
 import { WORLD_RUN_LITERAL_CODE } from "@zcode/dynamic-workflow";
+import { workflowRunsDir } from "@zcode/dynamic-workflow-runtime";
 import { createDynamicWorkflowSnippetService } from "../src/app/dynamic-workflow-snippet-service.js";
 /**
  * 独立的 run cwd 与 CLI 存储根：harness 把入口文件写到
@@ -77,9 +78,17 @@ const trace: TraceContext = {
   sessionId: "sess_test",
 } as TraceContext;
 
-function makeService(options?: { glob?: string[]; read?: string; globHangs?: boolean }) {
+function makeService(options?: {
+  glob?: string[];
+  read?: string;
+  globHangs?: boolean;
+  workspaceIdentity?: string;
+}) {
   return createDynamicWorkflowSnippetService({
     cliStorageRoot: TEST_CLI_STORAGE_ROOT,
+    ...(options?.workspaceIdentity === undefined
+      ? {}
+      : { workspaceIdentity: options.workspaceIdentity }),
     fileSystemPort: stubFileSystemPort(
       options?.glob ?? [],
       options?.read ?? "",
@@ -196,6 +205,25 @@ describe("dynamic workflow snippet service", () => {
     expect(result.kind).toBe("completed");
     if (result.kind !== "completed") return;
     expect(result.artifact).toBe("WorldReadCapExceeded");
+  });
+
+  it("isolates entry files for the same cwd by workspaceIdentity", async () => {
+    const identityA = "remote:snippet-workspace-a";
+    const identityB = "remote:snippet-workspace-b";
+    const resultA = await makeService({ workspaceIdentity: identityA }).evalSnippet(
+      request(`return "a";`),
+    );
+    const resultB = await makeService({ workspaceIdentity: identityB }).evalSnippet(
+      request(`return "b";`),
+    );
+
+    expect(resultA.kind).toBe("completed");
+    expect(resultB.kind).toBe("completed");
+    const dirA = workflowRunsDir(TEST_CWD, TEST_CLI_STORAGE_ROOT, identityA);
+    const dirB = workflowRunsDir(TEST_CWD, TEST_CLI_STORAGE_ROOT, identityB);
+    expect(dirA).not.toBe(dirB);
+    expect(readdirSync(dirA).filter((name) => name.endsWith(".mjs"))).toHaveLength(1);
+    expect(readdirSync(dirB).filter((name) => name.endsWith(".mjs"))).toHaveLength(1);
   });
 });
 

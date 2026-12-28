@@ -390,6 +390,7 @@ export function launchDynamicWorkflowRun(
     ...(childSpawn === undefined ? {} : { childSpawn }),
     cliStorageRoot: deps.cliStorageRoot,
     cwd,
+    ...(deps.workspaceIdentity === undefined ? {} : { workspaceIdentity: deps.workspaceIdentity }),
     lowered: compiled.lowered,
     makeDriver,
     // 入口文件写不进受管存储目录时 harness 回落到 OS 临时目录并报一声——run 照常启动，

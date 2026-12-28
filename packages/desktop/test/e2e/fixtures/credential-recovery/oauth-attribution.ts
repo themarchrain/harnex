@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { resolveDesktopDeepLinkScheme } from "@zcode/shared";
 
 const home = await mkdtemp(join(tmpdir(), "oauth-attribution-recovery-"));
 process.env.HARNEX_DATA_BASE_DIR = home;
@@ -32,7 +33,7 @@ try {
     const empty = await readFile(file, "utf8");
     const generation = await readFile(`${file}.recovery-generation`, "utf8");
     const callback = (state: string) =>
-      `harnex://oauth/callback?state=${state}&utm_source=synthetic-${provider}`;
+      `${resolveDesktopDeepLinkScheme()}://oauth/callback?state=${state}&utm_source=synthetic-${provider}`;
     await assert.rejects(oauth.handleCallback(callback(flow.state)), {
       code: "ZCODE_CREDENTIAL_STORE_CHANGED",
     });

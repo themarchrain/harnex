@@ -4,7 +4,7 @@ import { watch } from "node:fs";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PlatformChannels } from "@zcode/shared";
+import { PlatformChannels, resolveDesktopDeepLinkScheme } from "@zcode/shared";
 import {
   TID_OAUTH_LOGIN_BUTTON,
   TID_OAUTH_ERROR,
@@ -25,6 +25,8 @@ import {
   readHostBoundary,
   waitForHostBoundary,
 } from "#e2e/helpers/subagent-host-window";
+
+const DEEP_LINK_SCHEME = resolveDesktopDeepLinkScheme();
 
 describe("OAuth 双路径完成竞态", () => {
   let credentialWatcher: ReturnType<typeof watch> | undefined;
@@ -79,12 +81,14 @@ describe("OAuth 双路径完成竞态", () => {
     await waitForTestIdByDom(TID_OAUTH_LOGIN_BUTTON);
     await clickTestIdByDom(TID_OAUTH_LOGIN_BUTTON);
     await waitForTestIdByDom(TID_OAUTH_COPY_LOGIN_LINK);
-    await browser.electron.execute((electron, channel) => {
-      electron.BrowserWindow.getAllWindows()[0]!.webContents.send(
-        channel,
-        "harnex://oauth/callback?state=e2e-race&authCode=cancelled-failure",
-      );
-    }, PlatformChannels.OAuthCallback);
+    const cancelledFailureCallback = `${DEEP_LINK_SCHEME}://oauth/callback?state=e2e-race&authCode=cancelled-failure`;
+    await browser.electron.execute(
+      (electron, channel, url) => {
+        electron.BrowserWindow.getAllWindows()[0]!.webContents.send(channel, url);
+      },
+      PlatformChannels.OAuthCallback,
+      cancelledFailureCallback,
+    );
     await browser.waitUntil(
       async () =>
         ((await (await fetch(`${baseUrl}/__e2e/status`)).json()) as { tokenRequests: number })
@@ -161,7 +165,7 @@ describe("OAuth 双路径完成竞态", () => {
     expect(bridgeUrl.origin).toBe(new URL(baseUrl).origin);
     expect(bridgeUrl.pathname).toBe("/app/oauth/login");
     expect(bridgeUrl.searchParams.get("provider")).toBe("zai_cn");
-    expect(bridgeUrl.searchParams.get("redirect")).toBe("harnex://oauth/callback");
+    expect(bridgeUrl.searchParams.get("redirect")).toBe(`${DEEP_LINK_SCHEME}://oauth/callback`);
     // Mocha 直接导入的版本常量是 0.0.0-dev；桌面构建的注入值来自根 package.json。
     const packageInfo = JSON.parse(
       await readFile(new URL("../../../../../../package.json", import.meta.url), "utf8"),
@@ -327,12 +331,14 @@ describe("OAuth 双路径完成竞态", () => {
       { timeout: 10_000, timeoutMsg: "等待态复制登录链接失败" },
     );
     // 先验证兑换等待期间取消：Host 返回 null，Root 不应把正常取消当作失败或登录成功。
-    await browser.electron.execute((electron, channel) => {
-      electron.BrowserWindow.getAllWindows()[0]!.webContents.send(
-        channel,
-        "harnex://oauth/callback?state=e2e-race&authCode=cancelled",
-      );
-    }, PlatformChannels.OAuthCallback);
+    const cancelledCallback = `${DEEP_LINK_SCHEME}://oauth/callback?state=e2e-race&authCode=cancelled`;
+    await browser.electron.execute(
+      (electron, channel, url) => {
+        electron.BrowserWindow.getAllWindows()[0]!.webContents.send(channel, url);
+      },
+      PlatformChannels.OAuthCallback,
+      cancelledCallback,
+    );
     await browser.waitUntil(
       async () => {
         const status = (await (await fetch(`${baseUrl}/__e2e/status`)).json()) as {
@@ -382,12 +388,14 @@ describe("OAuth 双路径完成竞态", () => {
       { timeout: 20_000 },
     );
     // 真实 preload → Root → Host；只有浏览器外部打开被拦截，登录服务不 mock。
-    await browser.electron.execute((electron, channel) => {
-      electron.BrowserWindow.getAllWindows()[0]!.webContents.send(
-        channel,
-        "harnex://oauth/callback?state=e2e-race&authCode=e2e-code&channel_id=desktop&utm_source=website&utm_campaign=race",
-      );
-    }, PlatformChannels.OAuthCallback);
+    const successCallback = `${DEEP_LINK_SCHEME}://oauth/callback?state=e2e-race&authCode=e2e-code&channel_id=desktop&utm_source=website&utm_campaign=race`;
+    await browser.electron.execute(
+      (electron, channel, url) => {
+        electron.BrowserWindow.getAllWindows()[0]!.webContents.send(channel, url);
+      },
+      PlatformChannels.OAuthCallback,
+      successCallback,
+    );
     await browser.waitUntil(
       async () => {
         const status = (await (await fetch(`${baseUrl}/__e2e/status`)).json()) as {
@@ -425,12 +433,14 @@ describe("OAuth 双路径完成竞态", () => {
       utm_campaign: "race",
     });
     // polling 已成功后，迟到回调只更新归因，不能再次兑换授权码。
-    await browser.electron.execute((electron, channel) => {
-      electron.BrowserWindow.getAllWindows()[0]!.webContents.send(
-        channel,
-        "harnex://oauth/callback?state=e2e-race&authCode=late&channel_id=desktop&utm_source=website&utm_campaign=late",
-      );
-    }, PlatformChannels.OAuthCallback);
+    const lateCallbackUrl = `${DEEP_LINK_SCHEME}://oauth/callback?state=e2e-race&authCode=late&channel_id=desktop&utm_source=website&utm_campaign=late`;
+    await browser.electron.execute(
+      (electron, channel, url) => {
+        electron.BrowserWindow.getAllWindows()[0]!.webContents.send(channel, url);
+      },
+      PlatformChannels.OAuthCallback,
+      lateCallbackUrl,
+    );
     await browser.waitUntil(
       async () =>
         JSON.parse((await readCredentials())["oauth:login_attribution"] ?? "{}").utm_campaign ===
@@ -470,28 +480,31 @@ describe("OAuth 双路径完成竞态", () => {
     const failuresBefore = await failureCount();
     await fetch(`${baseUrl}/__e2e/fail-poll`, { method: "POST" });
     // 前两条覆盖 UI；本条通过真实 Renderer→Host RPC 固定双路径时序，不替换登录实现。
-    await browser.execute(async (id) => {
-      const element = document.querySelector(`[data-testid="${id}"]`)!;
-      let fiber = (element as any)[
-        Object.keys(element).find((key) => key.startsWith("__reactFiber"))!
-      ];
-      while (fiber) {
-        const value = fiber.memoizedProps?.value;
-        const services = value?.oauthService ? value : fiber.memoizedProps?.services;
-        if (services?.oauthService) {
-          const service = services.oauthService;
-          await service.startOAuthWithPolling("zai");
-          const state = window as any;
-          state.__oauthRaceService = service;
-          state.__oauthRaceExchange = service.handleCallback(
-            "harnex://oauth/callback?state=e2e-race&authCode=slow-success",
-          );
-          return;
+    const slowSuccessCallback = `${DEEP_LINK_SCHEME}://oauth/callback?state=e2e-race&authCode=slow-success`;
+    await browser.execute(
+      async (id, callbackUrl) => {
+        const element = document.querySelector(`[data-testid="${id}"]`)!;
+        let fiber = (element as any)[
+          Object.keys(element).find((key) => key.startsWith("__reactFiber"))!
+        ];
+        while (fiber) {
+          const value = fiber.memoizedProps?.value;
+          const services = value?.oauthService ? value : fiber.memoizedProps?.services;
+          if (services?.oauthService) {
+            const service = services.oauthService;
+            await service.startOAuthWithPolling("zai");
+            const state = window as any;
+            state.__oauthRaceService = service;
+            state.__oauthRaceExchange = service.handleCallback(callbackUrl);
+            return;
+          }
+          fiber = fiber.return;
         }
-        fiber = fiber.return;
-      }
-      throw new Error("Missing OAuth RPC accessor");
-    }, TID_LOGIN_TRIGGER);
+        throw new Error("Missing OAuth RPC accessor");
+      },
+      TID_LOGIN_TRIGGER,
+      slowSuccessCallback,
+    );
     await browser.waitUntil(
       async () => {
         const status = (await (await fetch(`${baseUrl}/__e2e/status`)).json()) as {
@@ -560,13 +573,12 @@ describe("OAuth 双路径完成竞态", () => {
       });
 
       await fetch(`${baseUrl}/__e2e/short-expiry?enabled=false`, { method: "POST" });
-      await browser.execute(async () => {
+      const afterExpiryCallback = `${DEEP_LINK_SCHEME}://oauth/callback?state=e2e-race&authCode=after-expiry`;
+      await browser.execute(async (callbackUrl) => {
         const state = window as any;
         await state.__oauthExpiryService.startOAuthWithPolling("zai");
-        state.__oauthExpiryExchange = state.__oauthExpiryService.handleCallback(
-          "harnex://oauth/callback?state=e2e-race&authCode=after-expiry",
-        );
-      });
+        state.__oauthExpiryExchange = state.__oauthExpiryService.handleCallback(callbackUrl);
+      }, afterExpiryCallback);
       await browser.waitUntil(
         async () =>
           ((await (await fetch(`${baseUrl}/__e2e/status`)).json()) as { tokenRequests: number })
@@ -741,32 +753,35 @@ describe("OAuth 双路径完成竞态", () => {
     const baseUrl = process.env.ZCODE_E2E_OAUTH_RACE_URL!;
     const before = await (await fetch(`${baseUrl}/__e2e/status`)).json();
     await fetch(`${baseUrl}/__e2e/cn-ready?ready=false`, { method: "POST" });
-    const callback = await browser.execute(async (id) => {
-      const element = document.querySelector(`[data-testid="${id}"]`)!;
-      let fiber = (element as any)[
-        Object.keys(element).find((key) => key.startsWith("__reactFiber"))!
-      ];
-      while (fiber) {
-        const value = fiber.memoizedProps?.value;
-        const services = value?.oauthService ? value : fiber.memoizedProps?.services;
-        if (services?.oauthService) {
-          (window as any).__cnOAuth = services.oauthService;
-          await services.oauthService.startOAuthWithPolling("zai_cn");
-          // 中转先唤起 App，带授权码的回调也不能触发客户端二次兑换。
-          return services.oauthService.handleCallback(
-            "harnex://oauth/callback?code=cn-bridge-code&state=e2e-race&channel_id=e2e-cn-bridge",
-          );
+    const bridgeCallback = `${DEEP_LINK_SCHEME}://oauth/callback?code=cn-bridge-code&state=e2e-race&channel_id=e2e-cn-bridge`;
+    const callback = await browser.execute(
+      async (id, callbackUrl) => {
+        const element = document.querySelector(`[data-testid="${id}"]`)!;
+        let fiber = (element as any)[
+          Object.keys(element).find((key) => key.startsWith("__reactFiber"))!
+        ];
+        while (fiber) {
+          const value = fiber.memoizedProps?.value;
+          const services = value?.oauthService ? value : fiber.memoizedProps?.services;
+          if (services?.oauthService) {
+            (window as any).__cnOAuth = services.oauthService;
+            await services.oauthService.startOAuthWithPolling("zai_cn");
+            // 中转先唤起 App，带授权码的回调也不能触发客户端二次兑换。
+            return services.oauthService.handleCallback(callbackUrl);
+          }
+          fiber = fiber.return;
         }
-        fiber = fiber.return;
-      }
-      throw new Error("Missing OAuth RPC accessor");
-    }, TID_LOGIN_TRIGGER);
+        throw new Error("Missing OAuth RPC accessor");
+      },
+      TID_LOGIN_TRIGGER,
+      bridgeCallback,
+    );
     expect(callback).toBeNull();
+    const duplicateBridgeCallback = `${DEEP_LINK_SCHEME}://oauth/callback?code=cn-bridge-code&state=e2e-race`;
     expect(
-      await browser.execute(async () =>
-        (window as any).__cnOAuth.handleCallback(
-          "harnex://oauth/callback?code=cn-bridge-code&state=e2e-race",
-        ),
+      await browser.execute(
+        async (callbackUrl) => (window as any).__cnOAuth.handleCallback(callbackUrl),
+        duplicateBridgeCallback,
       ),
     ).toBeNull();
     expect((await (await fetch(`${baseUrl}/__e2e/status`)).json()).tokenRequests).toBe(0);
@@ -780,10 +795,10 @@ describe("OAuth 双路径完成竞态", () => {
     const credentials = await readCredentials();
     expect(credentials["oauth:active_provider"]).toBe("zai_cn");
     expect(JSON.parse(credentials["oauth:login_attribution"]!).channel_id).toBe("e2e-cn-bridge");
-    const lateCallback = await browser.execute(async () =>
-      (window as any).__cnOAuth.handleCallback(
-        "harnex://oauth/callback?code=cn-late-code&state=e2e-race&channel_id=e2e-cn-late",
-      ),
+    const lateCallbackUrl = `${DEEP_LINK_SCHEME}://oauth/callback?code=cn-late-code&state=e2e-race&channel_id=e2e-cn-late`;
+    const lateCallback = await browser.execute(
+      async (callbackUrl) => (window as any).__cnOAuth.handleCallback(callbackUrl),
+      lateCallbackUrl,
     );
     expect(lateCallback).toMatchObject({ kind: "duplicate", provider: "zai_cn" });
     credentials["oauth:login_attribution"] = (await readCredentials())["oauth:login_attribution"]!;
@@ -830,19 +845,18 @@ describe("OAuth 双路径完成竞态", () => {
     const recovered = await readCredentials();
     expect(recovered["oauth:linked_bigmodel"]).toBeUndefined();
     expect(recovered["zcodejwttoken"]).toBe(credentials["zcodejwttoken"]);
-    const cancelledCallback = await browser.execute(async () => {
+    const cancelledUrl = `${DEEP_LINK_SCHEME}://oauth/callback?code=cn-cancelled&state=e2e-race&channel_id=cancelled`;
+    const cancelledCallback = await browser.execute(async (callbackUrl) => {
       const service = (window as any).__cnOAuth;
       await service.startOAuthWithPolling("zai_cn");
       await service.cancelPending("zai_cn");
       try {
-        await service.handleCallback(
-          "harnex://oauth/callback?code=cn-cancelled&state=e2e-race&channel_id=cancelled",
-        );
+        await service.handleCallback(callbackUrl);
         return false;
       } catch {
         return true;
       }
-    });
+    }, cancelledUrl);
     expect(cancelledCallback).toBe(true);
     expect(await readCredentials()).toEqual(recovered);
     expect((await (await fetch(`${baseUrl}/__e2e/status`)).json()).tokenRequests).toBe(0);

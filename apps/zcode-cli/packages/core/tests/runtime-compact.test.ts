@@ -23,6 +23,8 @@ import {
   createSessionId,
   createToolCallId,
   createTraceId,
+  createTurnId,
+  createWorkspaceId,
   getCurrentModelInvocationContext,
   type CompactBoundaryPayload,
   type CompactTimelinePayload,
@@ -63,6 +65,9 @@ import {
   toTokenUsageInfo,
 } from "../src/runtime/helpers/index.js";
 import { createToolRegistry } from "../src/tool/registry.js";
+import { createToolExecutor } from "../src/tool/executor.js";
+import { exitPlanModeToolEntry } from "../src/tool/handlers/plan-mode.js";
+import { PermissionService, defaultPermissionConfig } from "../src/permission/service.js";
 import { InMemoryRuntimeTaskRegistry } from "../src/runtime-task/registry.js";
 import { createReadFileStatePathKey } from "../src/tool/read-file-state.js";
 import type { ReadFileStateEntry, ReadFileStateMap } from "../src/tool/types.js";
@@ -2485,20 +2490,29 @@ describe("AgentRuntime manual compact", () => {
 
   it("persists approved plan file reference after compact so resume keeps the full plan", async () => {
     const sessionId = createSessionId("runtime-compact-plan-file-reference");
+    const turnId = createTurnId("runtime-compact-plan-file-reference");
+    const traceContext = createRootTraceContext({ sessionId, turnId });
     const eventStore = createTestSessionEventStore();
     const store = createRecordingSessionStore();
     const requests: Array<{ messages: Array<{ content: unknown; role: string }> }> = [];
     const planMarker = "E2E_PLAN_FILE_COMPACT_CONTINUITY_MARKER";
     const workspaceRoot = "/workspace/project";
     const cliStorageRoot = "/storage/cli";
+    const workspaceIdentity = createWorkspaceId("remote-workspace-plan-file");
     const planPath = resolveApprovedPlanFilePath({
       cliStorageRoot,
       sessionId,
+      workspaceIdentity,
       workspaceRoot,
     });
-    const fileSystemPort = new MemoryFileSystem({
-      [planPath]: `1. Preserve ${planMarker}\n2. Continue after compact`,
-    });
+    expect(planPath).not.toBe(
+      resolveApprovedPlanFilePath({
+        cliStorageRoot,
+        sessionId,
+        workspaceRoot,
+      }),
+    );
+    const fileSystemPort = new MemoryFileSystem({});
     const modelImplementation = {
       async generateText(request: {
         messages: Array<{ content: unknown; role: string }>;
@@ -2527,6 +2541,7 @@ describe("AgentRuntime manual compact", () => {
       {
         systemPrompt: "You are a compact plan-file reference test agent.",
         workingDirectory: workspaceRoot,
+        workspaceIdentity,
         memory: { cliStorageRoot, enabled: false },
       },
       {
@@ -2541,6 +2556,48 @@ describe("AgentRuntime manual compact", () => {
 
     await runtime.executeTurn("first setup before plan approval");
     await runtime.executeTurn("second setup before compact");
+
+    const registry = createToolRegistry();
+    registry.register(exitPlanModeToolEntry);
+    const approval = await createToolExecutor({
+      emitEvent: async () => {},
+      fileSystemPort,
+      getCliStorageRoot: () => cliStorageRoot,
+      getMode: () => "plan",
+      permissionBroker: {
+        async requestPermission() {
+          return { decision: "allow" };
+        },
+      },
+      permissionService: new PermissionService(defaultPermissionConfig),
+      registry,
+      sessionId,
+      sessionModePort: {
+        getMode: () => "plan",
+        getPrePlanMode: () => undefined,
+        async enterPlanMode() {
+          return { mode: "plan", previousMode: "build" };
+        },
+        async exitPlanMode() {
+          return { mode: "build", previousMode: "plan" };
+        },
+      },
+      traceContext,
+      turnId,
+      workingDirectory: workspaceRoot,
+      workspaceIdentity,
+      workspaceRoot,
+    }).execute(
+      {
+        id: createToolCallId("runtime-compact-plan-file-reference-exit"),
+        input: { plan: `1. Preserve ${planMarker}\n2. Continue after compact` },
+        name: "ExitPlanMode",
+      },
+      { traceContext },
+    );
+
+    expect(approval.success).toBe(true);
+    expect(fileSystemPort.files[planPath]).toContain(planMarker);
 
     const runtimeInternals = runtime as unknown as {
       compactActiveConversation(
@@ -2592,6 +2649,7 @@ describe("AgentRuntime manual compact", () => {
       .join("\n");
 
     expect(postResumeContext).toContain("A plan file exists from plan mode at:");
+    expect(postResumeContext).toContain(planPath);
     expect(postResumeContext).toContain("Plan contents:");
     expect(postResumeContext).toContain(planMarker);
     expect(postResumeContext).toContain(

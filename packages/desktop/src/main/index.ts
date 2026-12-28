@@ -2362,6 +2362,7 @@ app.whenReady().then(async () => {
     locale: currentApplicationLocale,
     homeDir: app.getPath("home"),
     logger,
+    productFlavor: ZCODE_PRODUCT_FLAVOR,
   });
   await installWindowsOpenFolderContextMenu({
     platform: process.platform,
@@ -2547,6 +2548,7 @@ app.whenReady().then(async () => {
         locale: currentApplicationLocale,
         homeDir: app.getPath("home"),
         logger,
+        productFlavor: ZCODE_PRODUCT_FLAVOR,
       });
       // Windows Explorer 右键菜单是注册表持久项，renderer 切换语言不会自动刷新。
       // 这里跟 macOS Finder Service 一样在 locale 变化时重写菜单文案，避免继续显示旧语言。

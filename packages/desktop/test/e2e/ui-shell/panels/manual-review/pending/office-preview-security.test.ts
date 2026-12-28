@@ -1,6 +1,7 @@
 import { copyFile, mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveDesktopDeepLinkScheme } from "@zcode/shared";
 import {
   TID_BROWSER_ADDRESS_INPUT,
   TID_SIDE_PANE_FULL_VIEW_TOGGLE,
@@ -226,7 +227,7 @@ describe("内置 Office 预览安全边界", () => {
       "javascript:window.__officePreviewXss=1",
       "data:text/html,blocked",
       "file:///office-preview-blocked",
-      "harnex://office-preview-blocked",
+      `${resolveDesktopDeepLinkScheme()}://office-preview-blocked`,
     ]) {
       await browser.execute((target) => {
         window.open(target, "_blank");

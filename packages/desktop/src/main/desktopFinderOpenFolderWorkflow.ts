@@ -2,16 +2,45 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
-import { resolveDesktopDeepLinkScheme, toZhOrEnLocale, type Locale } from "@zcode/shared";
+import {
+  ZCODE_PRODUCT_FLAVOR,
+  resolveDesktopDeepLinkScheme,
+  toZhOrEnLocale,
+  type Locale,
+  type ZCodeProductFlavor,
+} from "@zcode/shared";
 
-const WORKFLOW_NAME = "Open in Harnex.workflow";
-const WORKFLOW_BUNDLE_ID = "dev.harnex.app.finder-open-workflow";
 const WORKFLOW_VERSION = "5";
-// Finder 服务菜单只内置中英；其它界面语言用英文。
-const SERVICES_MENU_LABELS: Record<"zh-CN" | "en-US", string> = {
-  "zh-CN": "在 Harnex 中打开",
-  "en-US": "Open in Harnex",
+const WORKFLOW_IDENTITIES: Record<
+  ZCodeProductFlavor,
+  {
+    bundleId: string;
+    menuLabels: Record<"zh-CN" | "en-US", string>;
+    productName: string;
+  }
+> = {
+  production: {
+    bundleId: "dev.harnex.app.finder-open-workflow",
+    // Finder 服务菜单只内置中英；其它界面语言用英文。
+    menuLabels: {
+      "zh-CN": "在 Harnex 中打开",
+      "en-US": "Open in Harnex",
+    },
+    productName: "Harnex",
+  },
+  preview: {
+    bundleId: "dev.harnex.app.preview.finder-open-workflow",
+    menuLabels: {
+      "zh-CN": "在 Harnex Preview 中打开",
+      "en-US": "Open in Harnex Preview",
+    },
+    productName: "Harnex Preview",
+  },
 };
+
+function resolveWorkflowName(flavor: ZCodeProductFlavor): string {
+  return `Open in ${WORKFLOW_IDENTITIES[flavor].productName}.workflow`;
+}
 
 function buildWorkflowScript(scheme: string): string {
   return `first=""
@@ -38,12 +67,12 @@ function escapeXml(value: string): string {
     .replace(/'/g, "&apos;");
 }
 
-function getServicesMenuLabel(locale: Locale): string {
-  return SERVICES_MENU_LABELS[toZhOrEnLocale(locale)];
+function getServicesMenuLabel(locale: Locale, flavor: ZCodeProductFlavor): string {
+  return WORKFLOW_IDENTITIES[flavor].menuLabels[toZhOrEnLocale(locale)];
 }
 
-function buildInfoPlist(locale: Locale): string {
-  const servicesMenuName = escapeXml(getServicesMenuLabel(locale));
+function buildInfoPlist(locale: Locale, flavor: ZCodeProductFlavor): string {
+  const servicesMenuName = escapeXml(getServicesMenuLabel(locale, flavor));
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -54,7 +83,7 @@ function buildInfoPlist(locale: Locale): string {
   <key>CFBundleExecutable</key>
   <string></string>
   <key>CFBundleIdentifier</key>
-  <string>${WORKFLOW_BUNDLE_ID}</string>
+  <string>${WORKFLOW_IDENTITIES[flavor].bundleId}</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
@@ -92,8 +121,8 @@ function buildInfoPlist(locale: Locale): string {
 `;
 }
 
-function buildDocumentWorkflow(): string {
-  const escapedScript = escapeXml(buildWorkflowScript(resolveDesktopDeepLinkScheme()));
+function buildDocumentWorkflow(flavor: ZCodeProductFlavor): string {
+  const escapedScript = escapeXml(buildWorkflowScript(resolveDesktopDeepLinkScheme(flavor)));
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -253,14 +282,16 @@ export function installFinderOpenFolderWorkflow(options: {
   locale: Locale;
   homeDir?: string;
   logger: { info: (...args: unknown[]) => void; warn: (...args: unknown[]) => void };
+  productFlavor?: ZCodeProductFlavor;
   refreshServicesIndex?: () => void;
 }): void {
   if (options.platform !== "darwin") {
     return;
   }
 
+  const flavor = options.productFlavor ?? ZCODE_PRODUCT_FLAVOR;
   const servicesDir = join(options.homeDir ?? homedir(), "Library", "Services");
-  const workflowDir = join(servicesDir, WORKFLOW_NAME);
+  const workflowDir = join(servicesDir, resolveWorkflowName(flavor));
   const contentsDir = join(workflowDir, "Contents");
   const resourcesDir = join(contentsDir, "Resources");
   const infoPlistPath = join(contentsDir, "Info.plist");
@@ -270,8 +301,8 @@ export function installFinderOpenFolderWorkflow(options: {
   try {
     mkdirSync(resourcesDir, { recursive: true });
 
-    const infoChanged = writeFileIfChanged(infoPlistPath, buildInfoPlist(options.locale));
-    const workflowContent = buildDocumentWorkflow();
+    const infoChanged = writeFileIfChanged(infoPlistPath, buildInfoPlist(options.locale, flavor));
+    const workflowContent = buildDocumentWorkflow(flavor);
     const workflowChanged = writeFileIfChanged(documentWorkflowPath, workflowContent);
     // 用户 Automator workflow 通常读取 Contents/document.wflow；
     // 系统内置 workflow 也存在 Resources/document.wflow 形态。两个位置都写同一份，

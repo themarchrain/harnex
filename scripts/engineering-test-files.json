@@ -27,6 +27,7 @@
   "packages/desktop/test/desktopBootstrapHome.test.ts",
   "packages/desktop/test/desktopDataBaseDirEnv.test.ts",
   "packages/desktop/test/desktopDeepLinkProtocol.test.ts",
+  "packages/desktop/test/desktopFinderOpenFolderWorkflow.test.ts",
   "packages/desktop/test/desktopE2EContainerScript.test.ts",
   "packages/desktop/test/preinstalledToolsCatalogEnv.test.ts",
   "packages/desktop/test/desktopProductIdentity.test.ts",
