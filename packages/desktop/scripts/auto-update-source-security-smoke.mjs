@@ -20,7 +20,16 @@ const cases = [
   { name: "packaged-backend-override", packaged: true, input: "backend", expected: "trusted" },
   { name: "packaged-deep-link", packaged: true, input: "deep-link", expected: "trusted" },
   ...(useNsisUpdater
-    ? [{ name: "packaged-fallback-invalid", packaged: true, input: "direct", expected: "trusted" }]
+    ? [
+        { name: "packaged-fallback-invalid", packaged: true, input: "direct", expected: "trusted" },
+        {
+          name: "packaged-publisher-mismatch",
+          packaged: true,
+          input: "direct",
+          expected: "trusted",
+        },
+        { name: "packaged-unsigned", packaged: true, input: "direct", expected: "trusted" },
+      ]
     : []),
   { name: "dev-argv", packaged: false, input: "argv", expected: "override" },
   { name: "dev-env", packaged: false, input: "env", expected: "override" },
@@ -35,12 +44,10 @@ await build({
 import { app, ipcMain } from 'electron';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import pkg from 'electron-updater';
 import { initAutoUpdater, getAutoUpdaterState, resolveUpdateFeedSourceFromStartupConfig } from './src/main/autoUpdater.ts';
-import { setSecuritySmokeOrigin } from 'security-smoke-origin';
 import { extractDeepLinkUrlFromArgs, resolveDeepLinkScheme } from './src/main/desktopDeepLinkUrl.ts';
 const scenario = JSON.parse(process.env.ZCODE_SECURITY_SCENARIO);
 const root = process.env.ZCODE_SECURITY_ROOT;
@@ -53,11 +60,18 @@ const { autoUpdater } = pkg;
 // 只激活隔离夹具的更新器，保留 scenario.packaged 作为更新源安全边界的被测输入。
 autoUpdater.forceDevUpdateConfig = true;
 const requests = [];
+const feedUrlCalls = [];
 async function listen(label) {
   const server = createServer((req, res) => {
     requests.push({ label, url: req.url, headers: req.headers });
-    if (req.url === '/package.bin') {
-      res.end('update-auth-download-fixture');
+    if (req.url?.endsWith('/releases.atom')) {
+      res.writeHead(200, { 'Content-Type': 'application/atom+xml' });
+      res.end('<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom"><entry><title>v0.0.1</title><link rel="alternate" href="https://github.com/themarchrain/harnex/releases/tag/v0.0.1"/><content>fixture</content></entry></feed>');
+      return;
+    }
+    if (req.url?.endsWith('/releases/latest')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ tag_name: 'v0.0.1' }));
       return;
     }
     res.writeHead(200, { 'Content-Type': 'text/yaml' });
@@ -65,13 +79,25 @@ async function listen(label) {
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  return { server, url: 'http://127.0.0.1:' + server.address().port + '/manifest' };
+  return { server, url: 'http://127.0.0.1:' + server.address().port };
 }
 (async () => {
   await app.whenReady();
   const trusted = await listen('trusted');
   const override = await listen('override');
-  setSecuritySmokeOrigin(trusted.url);
+  const originalSetFeedURL = autoUpdater.setFeedURL.bind(autoUpdater);
+  autoUpdater.setFeedURL = (options) => {
+    feedUrlCalls.push(options);
+    originalSetFeedURL(options);
+    if (options && typeof options === 'object' && options.provider === 'github') {
+      // 将原生 GitHubProvider 指向本地模拟服务，避免离线夹具访问公网同时保留真实解析逻辑。
+      autoUpdater.clientPromise = autoUpdater.clientPromise.then((provider) => {
+        provider.baseUrl = new URL(trusted.url);
+        provider.baseApiUrl = new URL(trusted.url);
+        return provider;
+      });
+    }
+  };
   const argv = ['app'];
   const env = {};
   const deepLinkScheme = resolveDeepLinkScheme();
@@ -80,7 +106,12 @@ async function listen(label) {
   if (scenario.input === 'deep-link') argv.push('--', deepLinkScheme + '://x', '--harnex-update-feed-url=' + override.url);
   const updateFeedSource = scenario.input === 'direct' ? { url: override.url } : resolveUpdateFeedSourceFromStartupConfig({ argv, env });
   const configPath = resolve(root, 'app-update.yml');
-  await writeFile(configPath, 'provider: generic\\nurl: ' + trusted.url + '\\nupdaterCacheDirName: security-smoke\\n');
+  const isUnsignedScenario = scenario.name === 'packaged-unsigned';
+  await writeFile(
+    configPath,
+    'provider: github\\nowner: themarchrain\\nrepo: harnex\\nupdaterCacheDirName: security-smoke\\n' +
+      (isUnsignedScenario ? '' : 'publisherName:\\n  - CN=Renewed Publisher\\n'),
+  );
   autoUpdater.updateConfigPath = configPath;
   const completed = new Promise((done, fail) => {
     autoUpdater.once('update-not-available', done);
@@ -90,33 +121,17 @@ async function listen(label) {
   const originalHandle = ipcMain.handle.bind(ipcMain);
   ipcMain.handle = (channel, handler) => { handlers.set(channel, handler); originalHandle(channel, handler); };
   const installOrder = [];
-  let loginToken = null;
-  let failCredentialRead = false;
   // 分开模拟打包版 Windows 与原生查询。这个夹具也会在 macOS 运行。
   const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
   if (scenario.packaged && autoUpdater instanceof pkg.NsisUpdater) {
     Object.defineProperty(process, 'platform', {value: 'win32'});
   }
-  await initAutoUpdater({ onBeforeQuitAndInstall: async () => { installOrder.push('prepare'); }, updateFeedSource, deviceMid: '00000000-0000-4000-8000-000000000000', resolveZcodeJwtToken: async () => {
-    if (failCredentialRead) throw new Error('sensitive-fixture-credential-error');
-    return loginToken;
-  }, resolveEndpointOrigin: () => scenario.input === "backend" ? override.url : trusted.url });
+  await initAutoUpdater({
+    onBeforeQuitAndInstall: async () => { installOrder.push('prepare'); },
+    updateFeedSource,
+  });
   await completed;
-  // 等待启动检查的 Promise 收口，再在同一更新器上验证登录、换账号和退出。
   await autoUpdater.checkForUpdates();
-  for (const token of [' fixture-account-a ', 'fixture-account-b', '   ', 'bad' + String.fromCharCode(10) + 'token', '非ascii', null, 'fixture-recovered']) {
-    loginToken = token;
-    failCredentialRead = token === null;
-    await autoUpdater.checkForUpdates();
-    if (token?.trim() === 'fixture-account-a') {
-      const provider = await autoUpdater.clientPromise;
-      await autoUpdater.httpExecutor.download(new URL('/package.bin', trusted.url), resolve(root, 'package.bin'), {
-        cancellationToken: new pkg.CancellationToken(),
-        headers: autoUpdater.computeRequestHeaders(provider),
-        sha512: createHash('sha512').update('update-auth-download-fixture').digest('base64'),
-      });
-    }
-  }
   const signatureChecks = [];
   const cachedInstallChecks = [];
   if (scenario.packaged && autoUpdater instanceof pkg.NsisUpdater) {
@@ -129,6 +144,8 @@ async function listen(label) {
       'packaged-backend-override': { code: 0x800B010E, powershellFails: true, order: 'verify,powershell', failure: 'unavailable' },
       'packaged-deep-link': { code: 0x800B0004, order: 'verify', failure: 'unavailable' },
       'packaged-fallback-invalid': { code: 0x80092013, powershellStatus: 3, order: 'verify,powershell', failure: 'invalid' },
+      'packaged-publisher-mismatch': { validSubject: 'CN=Wrong Publisher', order: 'verify', failure: 'invalid' },
+      'packaged-unsigned': { unsigned: true, order: 'prepare,install', failure: null },
     }[scenario.name];
     let nativeRecovered = false;
     childProcess.execFile = (file, args, _options, callback) => {
@@ -151,8 +168,11 @@ async function listen(label) {
         return {};
       }
       installOrder.push('verify');
-      const result = nativeRecovered ? {result:'valid', subject:'CN=Renewed Publisher'} :
-        {result: fixture.invalid ? 'invalid' : 'unavailable', code: fixture.code ?? 1};
+      const result = nativeRecovered
+        ? { result: 'valid', subject: 'CN=Renewed Publisher' }
+        : fixture.validSubject
+          ? { result: 'valid', subject: fixture.validSubject }
+          : { result: fixture.invalid ? 'invalid' : 'unavailable', code: fixture.code ?? 1 };
       const error = fixture.launchFails && !nativeRecovered ? Object.assign(new Error('Native helper missing'), {code: 'ENOENT'}) : null;
       queueMicrotask(() => callback(error, error ? '' : JSON.stringify(result), ''));
       return {};
@@ -187,7 +207,7 @@ async function listen(label) {
     }
   }
   const callbacks = ['oauth/callback?state=example&code=test', 'payment/callback?provider=example&channel=web&status=success', 'workspace/open?path=%2Ftmp%2Fexample', 'share/import?code=example'].map(path => deepLinkScheme + '://' + path);
-  const result = { cachedInstallChecks, signatureChecks, scenario: scenario.name, updaterType: autoUpdater.constructor.name, requests, autoDownload: autoUpdater.autoDownload, autoInstallOnAppQuit: autoUpdater.autoInstallOnAppQuit, callbacks: callbacks.map(url => extractDeepLinkUrlFromArgs(['app', '--', url]) === url) };
+  const result = { feedUrlCalls, cachedInstallChecks, signatureChecks, scenario: scenario.name, updaterType: autoUpdater.constructor.name, requests, autoDownload: autoUpdater.autoDownload, autoInstallOnAppQuit: autoUpdater.autoInstallOnAppQuit, callbacks: callbacks.map(url => extractDeepLinkUrlFromArgs(['app', '--', url]) === url) };
   await writeFile(resolve(root, 'result.json'), JSON.stringify(result, null, 2));
   console.log('UPDATE_SECURITY_RESULT=' + JSON.stringify(result));
   trusted.server.close(); override.server.close(); app.exit(0);
@@ -201,26 +221,10 @@ async function listen(label) {
   external: ["electron", "electron-updater", "semver"],
   plugins: [
     {
-      name: "security-smoke-official-origin",
+      name: "security-smoke-shared",
       setup(api) {
-        api.onResolve({ filter: /^security-smoke-origin$/ }, () => ({
-          path: "origin",
-          namespace: "security-origin",
-        }));
-        api.onLoad({ filter: /.*/, namespace: "security-origin" }, () => ({
-          contents:
-            "export let origin; export function setSecuritySmokeOrigin(value) { origin = value; }",
-        }));
         api.onResolve({ filter: /^@zcode\/shared$/ }, () => ({
-          path: "shared",
-          namespace: "security-shared",
-        }));
-        api.onLoad({ filter: /.*/, namespace: "security-shared" }, () => ({
-          contents:
-            "export * from " +
-            JSON.stringify(resolve(repoRoot, "packages/shared/src/index.ts")) +
-            '; export { origin as DEFAULT_ZCODE_ENDPOINT_ORIGIN } from "security-smoke-origin";',
-          resolveDir: desktopDir,
+          path: resolve(repoRoot, "packages/shared/src/index.ts"),
         }));
       },
     },
@@ -293,39 +297,32 @@ for (const scenario of cases) {
     const result = JSON.parse(await readFile(resolve(root, "result.json"), "utf8"));
     results.push(result);
     await writeFile(resolve(artifactDir, "results.json"), JSON.stringify(results, null, 2));
-    assert.deepEqual(
-      result.requests.filter((item) => item.url !== "/package.bin").map((item) => item.label),
-      Array(8).fill(scenario.expected),
-      scenario.name,
-    );
-    assert.deepEqual(
-      result.requests
-        .filter((item) => item.url !== "/package.bin")
-        .map((item) => item.headers.authorization ?? null),
-      [
-        null,
-        "Bearer fixture-account-a",
-        "Bearer fixture-account-b",
-        null,
-        null,
-        null,
-        null,
-        "Bearer fixture-recovered",
-      ],
-      `${scenario.name}: current login token must be read for each manifest request`,
-    );
-    assert.match(output, /credential read failed; checking manifest without authorization/);
+    assert.ok(result.requests.length > 0, `${scenario.name}: expected update requests`);
     assert.ok(
-      !output.includes("sensitive-fixture-credential-error"),
-      "credential errors must not leak into logs",
+      result.requests.every((item) => item.label === scenario.expected),
+      `${scenario.name}: expected all requests to hit ${scenario.expected}, got ${JSON.stringify(result.requests.map((item) => item.label))}`,
     );
-    const downloadRequests = result.requests.filter((item) => item.url === "/package.bin");
-    assert.equal(downloadRequests.length, 1);
-    assert.equal(
-      downloadRequests[0].headers.authorization,
-      undefined,
-      "download must not receive login token",
+    assert.ok(
+      result.requests.every(
+        (item) =>
+          item.headers.authorization === undefined && item.headers["x-device-mid"] === undefined,
+      ),
+      `${scenario.name}: update requests must not carry authorization or device identifier headers`,
     );
+    if (scenario.expected === "trusted") {
+      assert.deepEqual(result.feedUrlCalls, [
+        {
+          provider: "github",
+          owner: "themarchrain",
+          repo: "harnex",
+          releaseType: "release",
+        },
+      ]);
+    } else {
+      assert.equal(result.feedUrlCalls.length, 1);
+      assert.equal(result.feedUrlCalls[0].provider, "generic");
+      assert.equal(result.feedUrlCalls[0].useMultipleRangeRequest, false);
+    }
     if (useAppImageUpdater) assert.equal(result.updaterType, "AppImageUpdater");
     if (useNsisUpdater) {
       assert.equal(result.updaterType, "NsisUpdater");

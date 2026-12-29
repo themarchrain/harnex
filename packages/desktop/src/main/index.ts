@@ -2400,10 +2400,9 @@ app.whenReady().then(async () => {
   await hydratePendingPostUpdateReleaseNotes(mainSettingService);
   logWindowsBundledRuntimeIntegrityDiagnostic();
 
-  // 启动自动更新检查（后台执行，不阻塞主界面）
-  // 自动更新已强制关闭，固定传入 enabled: false 走既有 fail-closed 保护。
+  // 启动自动更新检查（后台执行，不阻塞主界面）：正式身份连接 GitHub Releases，未打包开发态仅在显式开启时运行。
   void initAutoUpdater({
-    enabled: false,
+    enabled: ZCODE_PRODUCT_FLAVOR === "production",
     onInstallVerificationFailed: () => openUpdateStatusWindow(),
     onBeforeQuitAndInstall: async () => {
       // 更新安装不弹第二个退出框。若迁移先获准，保留已下载更新，等用户稍后重试。
@@ -2420,9 +2419,6 @@ app.whenReady().then(async () => {
     },
     settingService: mainSettingService,
     locale: currentApplicationLocale,
-    deviceMid,
-    resolveEndpointOrigin: resolveCurrentZCodeEndpointOrigin,
-    resolveZcodeJwtToken: () => autoUpdateCredentialService.load("zcodejwttoken"),
     updateFeedSource: resolveUpdateFeedSourceFromStartupConfig({
       argv: process.argv,
       env: process.env,

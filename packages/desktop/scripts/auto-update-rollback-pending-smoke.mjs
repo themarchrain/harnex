@@ -94,7 +94,7 @@ const manifestHeld = new Promise((done) => { releaseManifest = done; });
 async function listen(version) {
   const server = createServer((req, res) => {
     requests.push(req.url);
-    if (req.url === '/ZCode-3.19.1.AppImage') {
+    if (req.url?.endsWith('/ZCode-3.19.1.AppImage')) {
       res.end(packageBytes);
       return;
     }
@@ -162,9 +162,6 @@ async function clickInstall() {
     settingService,
     onBeforeQuitAndInstall: async () => { installOrder.push('prepare'); },
     updateFeedSource: { url: feed.url },
-    deviceMid: '00000000-0000-4000-8000-000000000000',
-    resolveZcodeJwtToken: async () => null,
-    resolveEndpointOrigin: () => feed.url,
   });
   let result = {};
   if (phase === 'A') {
@@ -190,7 +187,7 @@ async function clickInstall() {
       afterInstallVersion: afterVersion ?? null,
       pendingPersisted: settings.pendingPostUpdateReleaseNotes?.version ?? null,
       requests,
-      packageDownloads: requests.filter((url) => url === '/ZCode-3.19.1.AppImage').length,
+      packageDownloads: requests.filter((url) => url.endsWith('/ZCode-3.19.1.AppImage')).length,
     });
     persistResult = () => {
       installAdmitted = true;
@@ -220,7 +217,7 @@ async function clickInstall() {
     result = snapshot(after.kind, after.version);
   }
   result.requests = requests;
-  result.packageDownloads = requests.filter((url) => url === '/ZCode-3.19.1.AppImage').length;
+  result.packageDownloads = requests.filter((url) => url.endsWith('/ZCode-3.19.1.AppImage')).length;
   await writeFileSync(resolve(root, 'result-' + phase + '.json'), JSON.stringify(result, null, 2));
   console.log('UPDATE_ROLLBACK_RESULT=' + JSON.stringify(result));
   feed.server.close(); app.exit(0);
@@ -422,6 +419,7 @@ async function runPhase(phase, root, scenario) {
     NODE_PATH: resolve(repoRoot, "node_modules"),
     // electron-updater 的缓存根目录取自系统目录，不随隔离的 userData 走。
     // 指到场景目录内：每次运行从空缓存开始，也不碰本机真实的更新缓存。
+    HOME: root,
     LOCALAPPDATA: root,
     XDG_CACHE_HOME: root,
   };

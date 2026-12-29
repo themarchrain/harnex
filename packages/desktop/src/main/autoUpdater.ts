@@ -1,24 +1,23 @@
 /* eslint-disable max-lines -- autoUpdater 需要集中维护 Electron 事件、菜单状态与 IPC 交互，过度拆分会让更新状态流更难追踪 */
 import { execFile } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { app, BrowserWindow, dialog, ipcMain, Menu } from "electron";
 import type { ISettingService } from "@zcode/services";
 import pkg, { CancellationToken } from "electron-updater";
 import semver from "semver";
+import { parse as parseYaml } from "yaml";
 const { autoUpdater } = pkg;
 const execFileAsync = promisify(execFile);
 const LINUX_SUDO_PROBE_TIMEOUT_MS = 3_000;
 import {
   DEFAULT_LOCALE,
-  DEFAULT_ZCODE_ENDPOINT_ORIGIN,
-  TEST_ZCODE_ENDPOINT_ORIGIN,
   PlatformChannels,
   ZCODE_VERSION,
   desktopMenuMessageIds,
   formatDesktopMenuMessage,
   getDesktopMenuMessage,
-  resolveRuntimeZCodeEndpointOrigin,
   type ElectronReleaseChannel,
   type Locale,
   type PostUpdateReleaseNotesPayload,
@@ -27,9 +26,10 @@ import {
 } from "@zcode/shared";
 import { logger } from "./logger.js";
 import { readWindowsAuthenticodeSignature } from "../../scripts/powershell-command.mjs";
-import { ManifestUpdateProvider, getElectronReleasePlatform } from "./manifestUpdateProvider.js";
 
 export const CHECK_FOR_UPDATE_MENU_ID = "check-for-update";
+const GITHUB_UPDATE_OWNER = "themarchrain";
+const GITHUB_UPDATE_REPO = "harnex";
 const AUTO_UPDATE_POLL_INTERVAL_MS = 15 * 60 * 1000;
 const AUTO_UPDATE_VISIBLE_POLL_INTERVAL_MS = 2 * 60 * 1000;
 const UPDATE_FEED_URL_ENV = "HARNEX_UPDATE_FEED_URL";
@@ -125,9 +125,6 @@ interface InitAutoUpdaterOptions {
   settingService?: SettingServiceLike;
   locale?: Locale;
   updateFeedSource?: RuntimeUpdateFeedSource;
-  deviceMid?: string;
-  resolveEndpointOrigin?: () => string | Promise<string>;
-  resolveZcodeJwtToken?: () => Promise<string | null | undefined>;
 }
 
 let quitAndInstallState: "idle" | "preparing" | "installing" | "recovering" = "idle";
@@ -501,8 +498,8 @@ async function confirmLinuxPackageAuthorization(): Promise<boolean> {
     title: isZh ? "可能需要系统授权" : "System authorization may be required",
     message: isZh ? "更新可能需要管理员权限" : "This update may require administrator permission",
     detail: isZh
-      ? "请留意系统授权窗口；如果你从终端启动 ZCode，请查看启动 ZCode 的终端。ZCode 不会读取或保存密码。"
-      : "Watch for a system authorization dialog. If you started ZCode from a terminal, check that terminal. ZCode does not read or store your password.",
+      ? "请留意系统授权窗口；如果你从终端启动 Harnex，请查看启动 Harnex 的终端。Harnex 不会读取或保存密码。"
+      : "Watch for a system authorization dialog. If you started Harnex from a terminal, check that terminal. Harnex does not read or store your password.",
     buttons: isZh ? ["继续", "稍后"] : ["Continue", "Later"],
     defaultId: 0,
     cancelId: 1,
@@ -524,8 +521,145 @@ const RETRYABLE_NATIVE_TRUST_CODES = new Set([
 ]);
 const INVALID_POWERSHELL_SIGNATURE_STATUSES = new Set([2, 3, 4, 5, 6]);
 
-function checkedSigner(subject: unknown): "invalid" | null {
-  return typeof subject === "string" && subject.trim() ? null : "invalid";
+function parseDistinguishedName(raw: string): Map<string, string> {
+  const result = new Map<string, string>();
+  const input = raw.trim();
+  let quoted = false;
+  let key: string | null = null;
+  let token = "";
+
+  const flush = () => {
+    if (key !== null) {
+      result.set(key.trim(), token.trim());
+    }
+    key = null;
+    token = "";
+  };
+
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i];
+    if (quoted) {
+      if (ch === "\\" && i + 1 < input.length) {
+        token += input[i + 1];
+        i += 1;
+        continue;
+      }
+      if (ch === '"') {
+        quoted = false;
+        continue;
+      }
+      token += ch;
+      continue;
+    }
+    if (ch === '"') {
+      quoted = true;
+      continue;
+    }
+    if (ch === "\\" && i + 1 < input.length) {
+      token += input[i + 1];
+      i += 1;
+      continue;
+    }
+    if (ch === "=" && key === null) {
+      key = token;
+      token = "";
+      continue;
+    }
+    if (ch === "," || ch === ";" || ch === "+") {
+      flush();
+      continue;
+    }
+    token += ch;
+  }
+  flush();
+  return result;
+}
+
+function matchesWindowsUpdatePublisher(
+  subject: string,
+  expectedPublishers: readonly string[],
+): boolean {
+  const trimmedSubject = subject.trim();
+  if (!trimmedSubject) {
+    return false;
+  }
+  const subjectDn = parseDistinguishedName(trimmedSubject);
+  for (const rawPublisher of expectedPublishers) {
+    const publisher = rawPublisher.trim();
+    if (!publisher) {
+      continue;
+    }
+    if (trimmedSubject === publisher) {
+      return true;
+    }
+    const publisherDn = parseDistinguishedName(publisher);
+    if (publisherDn.size > 0) {
+      const keys = Array.from(publisherDn.keys());
+      if (keys.every((key) => publisherDn.get(key) === subjectDn.get(key))) {
+        return true;
+      }
+    } else if (publisher === subjectDn.get("CN")) {
+      logger.warn(
+        `[auto-update] Windows signature validated using bare CN=${publisher}; configure full DN in publisherName`,
+      );
+      return true;
+    }
+  }
+  return false;
+}
+
+function checkedSigner(
+  subject: unknown,
+  expectedPublishers: readonly string[],
+): "invalid" | null {
+  if (typeof subject !== "string" || !subject.trim()) {
+    return "invalid";
+  }
+  if (expectedPublishers.length === 0) {
+    return null;
+  }
+  return matchesWindowsUpdatePublisher(subject, expectedPublishers) ? null : "invalid";
+}
+
+function getWindowsUpdateConfigPath(): string {
+  // electron-updater 的 updateConfigPath 只有 setter，写入内部字段 _appUpdateConfigPath。
+  const updater = autoUpdater as unknown as {
+    _appUpdateConfigPath?: string | null;
+    updateConfigPath?: string | null;
+  };
+  const configuredPath = updater._appUpdateConfigPath ?? updater.updateConfigPath;
+  return typeof configuredPath === "string" && configuredPath.trim()
+    ? configuredPath
+    : join(process.resourcesPath, "app-update.yml");
+}
+
+async function readConfiguredWindowsUpdatePublishers(): Promise<string[] | "unavailable"> {
+  try {
+    const raw = await readFile(getWindowsUpdateConfigPath(), "utf8");
+    const config: unknown = parseYaml(raw);
+    if (!isRecord(config)) {
+      logger.warn("[auto-update] invalid app-update.yml root value");
+      return "unavailable";
+    }
+    const rawPublisherName = config.publisherName;
+    if (typeof rawPublisherName === "string") {
+      const trimmed = rawPublisherName.trim();
+      return trimmed ? [trimmed] : [];
+    }
+    if (Array.isArray(rawPublisherName)) {
+      return rawPublisherName
+        .filter((item): item is string => typeof item === "string")
+        .map((item) => item.trim())
+        .filter(Boolean);
+    }
+    return [];
+  } catch (error) {
+    if (isRecord(error) && error.code === "ENOENT") {
+      return [];
+    }
+    logger.warn("[auto-update] failed to read app-update.yml publisherName:", error);
+    return "unavailable";
+  }
 }
 
 function getWindowsUpdateInstallerPath(): string | null {
@@ -536,6 +670,7 @@ function getWindowsUpdateInstallerPath(): string | null {
 
 async function verifyWindowsUpdateInstaller(
   installerPath: string,
+  expectedPublishers: readonly string[],
 ): Promise<InstallVerificationFailure | null> {
   try {
     const helper = join(
@@ -557,7 +692,7 @@ async function verifyWindowsUpdateInstaller(
     });
     const result: { result?: unknown; subject?: unknown; code?: unknown } | null =
       JSON.parse(stdout);
-    if (result?.result === "valid") return checkedSigner(result.subject);
+    if (result?.result === "valid") return checkedSigner(result.subject, expectedPublishers);
     if (result?.result === "invalid") {
       logger.warn("[auto-update] native signature rejected:", result.code);
       return "invalid";
@@ -578,7 +713,7 @@ async function verifyWindowsUpdateInstaller(
   logger.info("[auto-update] trying Windows PowerShell signature verification once");
   try {
     const { status, subject } = await readWindowsAuthenticodeSignature(installerPath);
-    if (status === 0) return checkedSigner(subject);
+    if (status === 0) return checkedSigner(subject, expectedPublishers);
     logger.warn("[auto-update] PowerShell signature status:", status);
     return INVALID_POWERSHELL_SIGNATURE_STATUSES.has(status) ? "invalid" : "unavailable";
   } catch (error) {
@@ -695,23 +830,40 @@ async function quitAndInstallUpdate(rejectUnavailable = false, showLinuxAuthoriz
   let verifiedInstallerPath: string | null = null;
   if (process.platform === "win32" && app.isPackaged) {
     const version = menuState.version;
-    const installerPath = getWindowsUpdateInstallerPath();
-    setAutoUpdaterMenuState({ ...menuState, installVerification: { kind: "verifying" } });
-    // 缓存命中不走下载回调；所有来源都在此验证 NSIS 实际会启动的文件，后备也只使用这个路径。
-    const failure = installerPath
-      ? await verifyWindowsUpdateInstaller(installerPath)
-      : "unavailable";
+    const configuredPublishers = await readConfiguredWindowsUpdatePublishers();
     if (readyUpdateVersion !== version || !isReadyUpdateCurrentTarget()) {
-      // 目标失效后不能把旧尝试的验签结果写入新目标。
       quitAndInstallState = "idle";
       if (rejectUnavailable) throw new Error("Update target changed during verification");
       return;
     }
-    if (failure || installerPath !== getWindowsUpdateInstallerPath()) {
-      reportInstallVerificationFailure(failure ?? "unavailable", rejectUnavailable);
+    if (configuredPublishers === "unavailable") {
+      reportInstallVerificationFailure("unavailable", rejectUnavailable);
       return;
     }
-    verifiedInstallerPath = installerPath;
+    if (configuredPublishers.length === 0) {
+      // 未签名开源构建不在 app-update.yml 写入 publisherName，依赖下载期已完成的 HTTPS 与 SHA512 校验放行。
+      logger.info(
+        "[auto-update] no publisherName configured in app-update.yml; skipping Windows Authenticode check and relying on HTTPS + SHA512 integrity verification",
+      );
+    } else {
+      const installerPath = getWindowsUpdateInstallerPath();
+      setAutoUpdaterMenuState({ ...menuState, installVerification: { kind: "verifying" } });
+      // 缓存命中不走下载回调；所有来源都在此验证 NSIS 实际会启动的文件，后备也只使用这个路径。
+      const failure = installerPath
+        ? await verifyWindowsUpdateInstaller(installerPath, configuredPublishers)
+        : "unavailable";
+      if (readyUpdateVersion !== version || !isReadyUpdateCurrentTarget()) {
+        // 目标失效后不能把旧尝试的验签结果写入新目标。
+        quitAndInstallState = "idle";
+        if (rejectUnavailable) throw new Error("Update target changed during verification");
+        return;
+      }
+      if (failure || installerPath !== getWindowsUpdateInstallerPath()) {
+        reportInstallVerificationFailure(failure ?? "unavailable", rejectUnavailable);
+        return;
+      }
+      verifiedInstallerPath = installerPath;
+    }
   }
   // macOS 上 quitAndInstall() 在关窗前不会先走 app.before-quit。
   // 如果仍然只靠 before-quit 去放行窗口 close，现有的“红绿灯关闭=隐藏窗口”逻辑会把退出拦住，
@@ -1046,6 +1198,11 @@ async function resolveUpdateReleaseChannel(
   }
 }
 
+function applyReleaseChannelToUpdater(channel: ElectronReleaseChannel): void {
+  availableUpdateChannel = channel;
+  autoUpdater.allowPrerelease = channel === "preview";
+}
+
 async function syncAutoUpdateCheckChannelFromSettings(
   checkId: number,
   settingService: SettingServiceLike | undefined,
@@ -1061,47 +1218,33 @@ async function syncAutoUpdateCheckChannelFromSettings(
       `[auto-update] ${reason}: check channel ${availableUpdateChannel} -> ${nextChannel}`,
     );
   }
-  // 服务端 manifest provider 会在 checkForUpdates 内部读取 preview 设置。
-  // 如果 begin 阶段仍用默认 stable 作为 expected channel，冷启动 preview 结果会被误判为 stale。
-  availableUpdateChannel = nextChannel;
+  applyReleaseChannelToUpdater(nextChannel);
   activeAutoUpdateCheckChannel = nextChannel;
 }
 
-function applyManifestUpdateProvider(options: InitAutoUpdaterOptions): void {
-  // 在更新器装配边界再次约束，避免内部调用绕过启动配置解析。
-  const manifestUrl = app.isPackaged ? undefined : options.updateFeedSource?.url.trim();
+function applyUpdateProvider(options: InitAutoUpdaterOptions): void {
+  // 在更新器装配边界再次约束：打包态固定使用 GitHub Releases，忽略任何外部覆盖入口。
+  const genericFeedUrl = app.isPackaged ? undefined : options.updateFeedSource?.url.trim();
+  if (genericFeedUrl) {
+    autoUpdater.setFeedURL({
+      provider: "generic",
+      url: genericFeedUrl,
+      useMultipleRangeRequest: false,
+    });
+    logger.info(
+      `[auto-update] dev generic feed applied url=${redactUpdateFeedUrlForLog(genericFeedUrl)}`,
+    );
+    return;
+  }
+
   autoUpdater.setFeedURL({
-    provider: "custom",
-    updateProvider: ManifestUpdateProvider,
-    endpointOrigin: DEFAULT_ZCODE_ENDPOINT_ORIGIN,
-    ...(manifestUrl ? { manifestUrl } : {}),
-    releasePlatform: getElectronReleasePlatform(),
-    deviceMid: options.deviceMid,
-    resolveZcodeJwtToken: options.resolveZcodeJwtToken,
-    resolveEndpointOrigin: async () => {
-      const origin = await (
-        options.resolveEndpointOrigin ?? (() => resolveRuntimeZCodeEndpointOrigin(process.env))
-      )();
-      // 通用后端覆盖不是更新发布授权；正式包只允许既有官方 HTTPS 入口。
-      if (
-        app.isPackaged &&
-        origin !== DEFAULT_ZCODE_ENDPOINT_ORIGIN &&
-        origin !== TEST_ZCODE_ENDPOINT_ORIGIN
-      ) {
-        return DEFAULT_ZCODE_ENDPOINT_ORIGIN;
-      }
-      return origin;
-    },
-    resolveReleaseChannel: async () => {
-      const channel = await resolveUpdateReleaseChannel(options.settingService);
-      if (!isUpdateTargetLocked()) availableUpdateChannel = channel;
-      return channel;
-    },
+    provider: "github",
+    owner: GITHUB_UPDATE_OWNER,
+    repo: GITHUB_UPDATE_REPO,
+    releaseType: "release",
   });
   logger.info(
-    manifestUrl
-      ? `[auto-update] service manifest provider applied platform=${getElectronReleasePlatform()} manifestUrl=${redactUpdateFeedUrlForLog(manifestUrl)}`
-      : `[auto-update] service manifest provider applied platform=${getElectronReleasePlatform()}`,
+    `[auto-update] github releases provider applied repo=${GITHUB_UPDATE_OWNER}/${GITHUB_UPDATE_REPO}`,
   );
 }
 
@@ -1795,9 +1938,9 @@ export function refreshAutoUpdaterReleaseChannel(
   }
 
   logger.info(
-    `[auto-update] ${reason}: refresh manifest channel ${currentChannel} -> ${nextChannel}`,
+    `[auto-update] ${reason}: refresh release channel ${currentChannel} -> ${nextChannel} (allowPrerelease=${nextChannel === "preview"})`,
   );
-  availableUpdateChannel = nextChannel;
+  applyReleaseChannelToUpdater(nextChannel);
   clearAvailableUpdateState();
   setAutoUpdaterMenuState({ kind: "checking", enabled: false });
   const checkId = beginAutoUpdateCheck();
@@ -1902,10 +2045,10 @@ export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Pro
   settlingAutoUpdateCheckId = null;
   pendingManifestReleaseChannelRefresh = null;
   devAutoUpdateVersionOverride = null;
-  availableUpdateChannel = "stable";
   clearAvailableUpdateState();
   clearDownloadingUpdateState();
   applyDevAutoUpdateRuntimeOverrides();
+  applyReleaseChannelToUpdater("stable");
 
   logger.info(`[auto-update] initializing, current version: ${getCurrentAppVersionForUpdate()}`);
 
@@ -1922,7 +2065,7 @@ export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Pro
     // 保留上游的哈希校验；下载回调不再验签，唯一验签关口是退出前的 quitAndInstallUpdate。
     autoUpdater.verifyUpdateCodeSignature = async () => null;
   }
-  applyManifestUpdateProvider(options);
+  applyUpdateProvider(options);
 
   const triggerCheckForUpdates = (reason: string) => {
     if (quitAndInstallState !== "idle") return;
@@ -2281,6 +2424,7 @@ export function requestForceAutoUpdate(
 
   const checkId = beginAutoUpdateCheck();
   setAutoUpdaterMenuState({ kind: "checking", enabled: false });
+  autoUpdater.allowPrerelease = availableUpdateChannel === "preview";
   autoUpdater
     .checkForUpdates()
     .catch((err) => {
@@ -2333,6 +2477,7 @@ export function requestAutoUpdateCheckWithoutWindow(reason = "force-update") {
 
   const checkId = beginAutoUpdateCheck();
   setAutoUpdaterMenuState({ kind: "checking", enabled: false });
+  autoUpdater.allowPrerelease = availableUpdateChannel === "preview";
   autoUpdater
     .checkForUpdates()
     .catch((err) => {
@@ -2413,7 +2558,17 @@ export function checkForUpdateMenuClick(originWindow?: BrowserWindow | null) {
   }
   const checkId = beginAutoUpdateCheck();
   (async () => {
-    await clearSkippedUpdateVersionForManualCheck(manualCheckChannel, autoUpdaterSettingService);
+    if (autoUpdaterSettingService) {
+      await syncAutoUpdateCheckChannelFromSettings(
+        checkId,
+        autoUpdaterSettingService,
+        "manual check",
+      );
+    } else {
+      applyReleaseChannelToUpdater(manualCheckChannel);
+    }
+    const resolvedChannel = activeAutoUpdateCheckChannel ?? manualCheckChannel;
+    await clearSkippedUpdateVersionForManualCheck(resolvedChannel, autoUpdaterSettingService);
     if (isUpdateTargetLocked()) return;
     await autoUpdater.checkForUpdates();
   })()

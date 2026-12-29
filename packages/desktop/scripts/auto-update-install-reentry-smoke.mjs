@@ -155,7 +155,7 @@ await build({
       await win.loadURL("data:text/html," + encodeURIComponent(
         '<button id="install">Restart to update</button><script>' +
         'document.getElementById("install").onclick = () => ' +
-        'require("electron").ipcRenderer[' + triggerInstallMethod + '](' + JSON.stringify(triggerInstallChannel) + ');' +
+        'require("electron").ipcRenderer[' + JSON.stringify(triggerInstallMethod) + '](' + JSON.stringify(triggerInstallChannel) + ');' +
         '</script>'
       ));
       ipcMain.handle("smoke-ordinary-quit", () => { app.quit(); });

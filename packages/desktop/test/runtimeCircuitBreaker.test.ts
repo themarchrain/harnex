@@ -24,6 +24,7 @@ describe("official platform egress policy", () => {
   it.each([
     "https://zcode.z.ai",
     "https://zcode.z.ai/api/v1/event/report",
+    "https://zcode.z.ai/api/v1/client/configs",
     "https://zcode.z.ai/api/v1/zcode-plan/chat/completions",
     "http://api.zcode.z.ai/api/v1/oauth/cli/init",
     "https://deep.api.zcode.z.ai/path",
@@ -64,6 +65,7 @@ describe("official platform egress policy", () => {
     "http://127.0.0.1:8080/v1/messages",
     "http://localhost:3000/v1/models",
     "https://gateway.example.test/api/v1/messages",
+    "https://github.com/themarchrain/harnex/releases/latest",
   ])("allows third-party or local URL %s", (url) => {
     expect(isOfficialPlatformUrl(url)).toBe(false);
     expect(shouldBlockOfficialPlatformUrl(url)).toBe(false);
@@ -267,7 +269,7 @@ describe("official builtin provider download", () => {
     });
     const result = await downloadZCodeBuiltinRelease({
       endpointOrigin: "https://zcode.z.ai",
-      appVersion: "4.2.0",
+      appVersion: "0.0.1",
       platform: "darwin-arm64",
       request,
     });
@@ -292,7 +294,7 @@ describe("official builtin provider download", () => {
     );
     const result = await downloadZCodeBuiltinRelease({
       endpointOrigin: "https://provider.example.test",
-      appVersion: "4.2.0",
+      appVersion: "0.0.1",
       platform: "darwin-arm64",
       request,
     });
