@@ -200,13 +200,33 @@ it("缺失生产依赖时打包必须失败", async () => {
   expect(config.allowMissingDependencies).toBe(false);
 });
 
-it("Windows 打包关闭 Node Inspector，保留 Agent 所需的 RunAsNode", async () => {
+it("Windows 打包关闭 Node Inspector，保留 Agent 所需的 RunAsNode，并按签名开关决定更新验签", async () => {
   vi.stubEnv("ZCODE_TARGET_OS", "win32");
-  const { default: config } = await import("../electron-builder.config.js");
+  vi.stubEnv("ZCODE_ENABLE_WINDOWS_SIGN", "0");
+  const { default: unsignedConfig } = await import("../electron-builder.config.js");
 
-  expect(config.electronFuses?.enableNodeCliInspectArguments).toBe(false);
-  expect(config.electronFuses?.runAsNode).toBeUndefined();
-  expect(config.win?.verifyUpdateCodeSignature).toBe(true);
+  expect(unsignedConfig.electronFuses?.enableNodeCliInspectArguments).toBe(false);
+  expect(unsignedConfig.electronFuses?.runAsNode).toBeUndefined();
+  expect(unsignedConfig.win?.verifyUpdateCodeSignature).toBe(false);
+  expect(unsignedConfig.publish).toEqual({
+    provider: "github",
+    owner: "themarchrain",
+    repo: "harnex",
+    releaseType: "release",
+  });
+
+  const realPlatform = Object.getOwnPropertyDescriptor(process, "platform");
+  try {
+    Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+    vi.stubEnv("ZCODE_ENABLE_WINDOWS_SIGN", "1");
+    vi.resetModules();
+    const { default: signedConfig } = await import("../electron-builder.config.js");
+    expect(signedConfig.win?.verifyUpdateCodeSignature).toBe(true);
+  } finally {
+    if (realPlatform) {
+      Object.defineProperty(process, "platform", realPlatform);
+    }
+  }
 });
 
 it.each(["darwin", "linux"])("%s 保留现有 fuse 配置", async (platform) => {

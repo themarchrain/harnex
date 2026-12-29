@@ -30,14 +30,9 @@ export const desktopProductIdentities = Object.freeze({
   preview: PREVIEW_IDENTITY,
 });
 
-function normalizeDesktopZCodeEnv(env) {
-  return env.ZCODE_ENV?.trim().toLowerCase() === "production" ? "production" : "test";
-}
-
 /**
- * 开关只有一种开启拼写 `1`（`0` / 空 = 关闭），与 CI workflow 规则和 release 门的
- * `$ZCODE_PREVIEW_IDENTITY == "1"` 精确比较保持同一套语义。其它拼写在构建期直接失败，
- * 避免 `true` 之类在 YAML 路由层漏匹配、却在脚本层被当成开启，把 Preview 包打进生产验收目录。
+ * 开关只有一种开启拼写 `1`（`0` / 空 = 关闭），与工作流条件和精确比较保持同一套语义。
+ * 其它拼写在构建期直接失败，避免 `true` 之类在配置层漏匹配、却在脚本层被当成开启。
  */
 export function isPreviewIdentityRequested(env = process.env) {
   const value = env[ZCODE_PREVIEW_IDENTITY_ENV]?.trim() ?? "";
@@ -54,15 +49,11 @@ export function isPreviewIdentityRequested(env = process.env) {
 
 /**
  * 产品身份（flavor）与后端环境（`ZCODE_ENV`）是两个轴：
- * - `ZCODE_ENV=test` 一律是 Preview，测试后端不能顶着正式 `ZCode` 身份覆盖用户的正式安装；
- * - `ZCODE_ENV=production` 默认是正式身份，显式 `ZCODE_PREVIEW_IDENTITY=1` 时改用 Preview 身份。
- * 未知 `ZCODE_ENV` 继续按 test 处理，和共享层 normalizeZCodeEnv 的 fail-safe 默认值一致。
+ * - 默认所有打包构建统一使用正式 `Harnex` 身份；
+ * - 仅在显式设置 `ZCODE_PREVIEW_IDENTITY=1` 时使用可并排安装的 `Harnex Preview` 身份。
  */
 export function resolveDesktopProductFlavor(env = process.env) {
-  if (isPreviewIdentityRequested(env)) {
-    return "preview";
-  }
-  return normalizeDesktopZCodeEnv(env) === "production" ? "production" : "preview";
+  return isPreviewIdentityRequested(env) ? "preview" : "production";
 }
 
 export function resolveDesktopProductIdentity(env = process.env) {
@@ -70,11 +61,11 @@ export function resolveDesktopProductIdentity(env = process.env) {
 }
 
 /**
- * 产物文件名后缀标记的是后端环境而不是身份：`_TEST` 只出现在测试后端的安装包上。
- * 生产后端的 Preview 包靠 productName（`Harnex Preview-<version>-...`）与正式包区分。
+ * 产物文件名后缀仅在显式 `ZCODE_ENV=test` 时追加 `_TEST`，未设或 `production` 均返回空串。
+ * Preview 包靠 productName（`Harnex Preview-<version>-...`）与正式包区分。
  */
 export function resolveDesktopArtifactSuffix(env = process.env) {
-  return normalizeDesktopZCodeEnv(env) === "test" ? "_TEST" : "";
+  return env.ZCODE_ENV?.trim().toLowerCase() === "test" ? "_TEST" : "";
 }
 
 /**

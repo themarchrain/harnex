@@ -122,7 +122,7 @@ describe("desktop renderer Vite dependency aliases", () => {
 
     expect(result?.config.define).toMatchObject({
       __ZCODE_ENV__: JSON.stringify("test"),
-      __ZCODE_PRODUCT_FLAVOR__: JSON.stringify("preview"),
+      __ZCODE_PRODUCT_FLAVOR__: JSON.stringify("production"),
       "import.meta.env.VITE_ZCODE_E2E_STORE_BRIDGE": JSON.stringify("1"),
     });
   });
