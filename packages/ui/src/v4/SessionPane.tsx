@@ -186,7 +186,12 @@ import {
 } from "@/v4/pluginReferenceIconProjection.js";
 import { shouldResyncForStaleAuthority } from "@/v4/staleAuthorityRecovery.js";
 import { createCommandEnvelope } from "@/v4/commandFactory.js";
-import { ForkDestinationContext, useTaskWorktreePlacement } from "@/managed-worktrees/index.js";
+import {
+  ForkConfirmationDialog,
+  ForkDestinationContext,
+  useForkConfirmation,
+  useTaskWorktreePlacement,
+} from "@/managed-worktrees/index.js";
 import { useWorktreeSupport } from "@/managed-worktrees/index.js";
 import { useSelectionCommentSupport } from "@/selection-comment/index.js";
 import { formatManagedWorktreeError } from "@/managed-worktrees/index.js";
@@ -3056,7 +3061,7 @@ export function SessionPane({
   const handleComposerTextChange = useCallback((text: string) => {
     composerTextRef.current = text;
   }, []);
-  const handleFork = useCallback(
+  const executeFork = useCallback(
     (target: ConversationRowTarget) => {
       const current = snapshotRef.current;
       if (!sessionId || current === null) return;
@@ -3092,7 +3097,7 @@ export function SessionPane({
     },
     [dispatchCommand, intl, onSessionCreated, sessionId],
   );
-  const handleForkToWorktree = useCallback(
+  const executeForkToWorktree = useCallback(
     (target: ConversationRowTarget) => {
       const current = snapshotRef.current;
       const service = baseWorkspaceServices.managedWorktreeService;
@@ -3136,6 +3141,18 @@ export function SessionPane({
       workspacePath,
     ],
   );
+  const {
+    pendingFork,
+    requestForkHere: handleFork,
+    requestForkToWorktree: handleForkToWorktree,
+    cancelFork: handleCancelFork,
+    confirmFork: handleConfirmFork,
+  } = useForkConfirmation({
+    inWorktree: Boolean(sessionWorktreeRoot),
+    sessionId,
+    onForkHere: executeFork,
+    onForkToWorktree: executeForkToWorktree,
+  });
 
   const handleEdit = useCallback(
     async (
@@ -4934,6 +4951,11 @@ export function SessionPane({
                           }
                         : undefined
                     }
+                  />
+                  <ForkConfirmationDialog
+                    request={pendingFork}
+                    onCancel={handleCancelFork}
+                    onConfirm={handleConfirmFork}
                   />
                 </ForkDestinationContext.Provider>
               </BotGroupDeliveryProvider>

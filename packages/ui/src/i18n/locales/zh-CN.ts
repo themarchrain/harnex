@@ -509,6 +509,17 @@ const zhCN: Record<string, string> = {
   "chat.message.fork.toWorktree": "在新 worktree 中分叉",
   "chat.message.fork.toWorktreeHint": "带上未提交的改动",
   "chat.message.fork.worktreeUnsupported": "当前 Agent 版本不支持",
+  "chat.message.fork.confirm.hereTitle": "确认在当前目录分叉会话？",
+  "chat.message.fork.confirm.hereDescription":
+    "将基于当前消息节点在当前工作目录创建一条新的分叉会话，原会话记录不受影响。",
+  "chat.message.fork.confirm.hereWorktreeTitle": "确认在当前 worktree 中分叉会话？",
+  "chat.message.fork.confirm.hereWorktreeDescription":
+    "将基于当前消息节点在当前 worktree 中创建一条新的分叉会话，原会话记录不受影响。",
+  "chat.message.fork.confirm.worktreeTitle": "确认在新 Worktree 中分叉会话？",
+  "chat.message.fork.confirm.worktreeDescription":
+    "将基于当前消息节点创建独立 Git worktree（携带未提交改动）与新的分叉会话，原会话不受影响。",
+  "chat.message.fork.confirm.dontAskAgain": "不再提示",
+  "chat.message.fork.confirm.action": "确认分叉",
   "taskList.managedWorktreeLabel": "Worktree 任务",
   "project.edit": "编辑项目",
   "project.deviceSettings": "远程设备设置",

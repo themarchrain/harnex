@@ -1,4 +1,13 @@
 export type * from "./contract.js";
+export {
+  ForkConfirmationDialog,
+  SKIP_FORK_CONFIRMATION_STORAGE_KEY,
+  setSkipForkConfirmation,
+  shouldSkipForkConfirmation,
+  useForkConfirmation,
+  type ForkConfirmationKind,
+  type PendingForkRequest,
+} from "./ForkConfirmationDialog.js";
 export { ForkDestinationMenu } from "./ForkDestinationMenu.js";
 export { ManagedWorktreeCreationView } from "./ManagedWorktreeCreationView.js";
 export { WorktreeBranchPicker, WorktreeToggle } from "./WorktreeComposerControls.js";

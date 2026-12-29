@@ -8,6 +8,7 @@
 - `ManagedWorktreeCreationView`：发送后、会话创建前的用户消息与进度卡片，以及失败时的重试 / 不使用 worktree / 放弃。操作经 base router 按记录所属设备转发。创建成功后由 session store 的 `worktreeHandoff` 盖在会话上，直到会话时间线出现内容或订阅出错。
 - `WorktreeCreatedMarker`：会话历史中的"已创建 worktree"项（CLI 写入的 timeline 标记）。
 - `ForkDestinationMenu` + `ForkDestinationContext`：assistant 行分叉的两项菜单；父任务在 worktree 中时第一项为"在当前 worktree 中分叉"。`SessionPane` 提供 memo 后的 context 值。
+- `ForkConfirmationDialog`：分叉会话前的统一二次确认弹窗，区分当前目录、当前 worktree 与新 worktree，提供「不再提示」复选框并将跳过偏好写入独立 `localStorage` 键（`harnex:skip-fork-confirmation`）。
 - `useTaskWorktreePlacement`：会话的 cwd、worktree 根与可用性，只读 Host tasks-index 任务元数据（`useWorkspaceActiveTaskState.ts` 的 `useIndexedTaskMeta`，与会话头部同一数据源），不读 renderer 任务列表缓存。远程任务读所在设备 Core 的 tasks-index，可用性经 router 问所在设备。
 - `getWorktreeId` / `formatWorktreeLabel`：只读任务的 worktreeRoot，从受管目录布局提取 bucket；顶部和目录组共用 ID，不读分支或附加目录猜测身份。
 - `WorktreesSettingsSection`：设置 › Worktrees 分区（§3.10、§3.11）。设备选择复用 `settings-scope`（与记忆页相同，只选设备）；列表与删除状态只读 inventory 服务，占用空间逐个请求，列表变化事件触发重新读取。远端设备的 inventory 返回 `MANAGED_WORKTREE_UNSUPPORTED_DEVICE_ERROR` 时显示"该设备的版本不支持"。

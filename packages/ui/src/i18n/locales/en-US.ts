@@ -614,6 +614,17 @@ const enUS: Record<string, string> = {
   "chat.message.fork.toWorktree": "Fork into a new worktree",
   "chat.message.fork.toWorktreeHint": "Includes uncommitted changes",
   "chat.message.fork.worktreeUnsupported": "Not supported by this Agent version",
+  "chat.message.fork.confirm.hereTitle": "Fork session in the current folder?",
+  "chat.message.fork.confirm.hereDescription":
+    "Creates a new forked session in the current working directory from this message. The original conversation will not be modified.",
+  "chat.message.fork.confirm.hereWorktreeTitle": "Fork session in the current worktree?",
+  "chat.message.fork.confirm.hereWorktreeDescription":
+    "Creates a new forked session in the current worktree from this message. The original conversation will not be modified.",
+  "chat.message.fork.confirm.worktreeTitle": "Fork session into a new worktree?",
+  "chat.message.fork.confirm.worktreeDescription":
+    "Creates an isolated Git worktree (including uncommitted changes) and a new forked session from this message. The original conversation will not be modified.",
+  "chat.message.fork.confirm.dontAskAgain": "Don't ask again",
+  "chat.message.fork.confirm.action": "Confirm fork",
   "taskList.managedWorktreeLabel": "Worktree task",
   "project.edit": "Edit project",
   "project.deviceSettings": "Remote device settings",
