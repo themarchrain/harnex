@@ -114,3 +114,34 @@ export function reconcileResponseSpacerOnViewportResize({
   });
   return Math.min(safeSpacerHeight, maxSpacerHeight);
 }
+
+/**
+ * 判定本次提交类型是否会向当前时间线追加可置顶的新轮次。
+ * 仅普通消息（sendText）与新目标命令（sendGoalCommand）登记置顶意图；
+ * 旁路会话、压缩、恢复目标及无效命令等控制路径不得登记令牌。
+ */
+export function shouldArmTopAnchorForSubmissionKind(kind: string): boolean {
+  return kind === "sendText" || kind === "sendGoalCommand";
+}
+
+/**
+ * 命令确认非 accepted（含 noop 与 rejected）时撤销已登记的待置顶令牌，避免挂起泄漏。
+ */
+export function shouldCancelTopAnchorAfterCommandAck(status: string): boolean {
+  return status !== "accepted";
+}
+
+/**
+ * 判定编辑重发返回值是否属于不会替换当前时间线轮次的分支，命中时必须撤销待置顶令牌。
+ */
+export function shouldCancelTopAnchorForEditResult(result?: {
+  type?: string;
+  replacementKind?: string | null;
+}): boolean {
+  if (!result) return false;
+  if (result.type === "createSelectionSideSession") return true;
+  if (result.type === "editUserQuery" && result.replacementKind) {
+    return !shouldArmTopAnchorForSubmissionKind(result.replacementKind);
+  }
+  return false;
+}

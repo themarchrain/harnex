@@ -25,6 +25,11 @@ import {
   ConversationTimeline,
   type SubmittedTurnTopAnchorHandle,
 } from "@/v4/ConversationTimeline.js";
+import {
+  shouldArmTopAnchorForSubmissionKind,
+  shouldCancelTopAnchorAfterCommandAck,
+  shouldCancelTopAnchorForEditResult,
+} from "@/v4/timelineResponseSpacer.js";
 import type { ConversationRowRenderContext } from "@/v4/conversationRowContext.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -120,7 +125,12 @@ function flushAnimationFrames() {
   }
 }
 
-function makeTurnRows(turnIndex: number, startRowId: number, text: string): ConversationRow[] {
+function makeTurnRows(
+  turnIndex: number,
+  startRowId: number,
+  text: string,
+  options: { completed?: boolean } = {},
+): ConversationRow[] {
   const turnId = `turn-${turnIndex}`;
   const createdAt = 1_700_000_000_000 + turnIndex * 1_000;
   const base = { turnId, createdAt, createdAtSeq: turnIndex };
@@ -130,8 +140,9 @@ function makeTurnRows(turnIndex: number, startRowId: number, text: string): Conv
       rowId: startRowId,
       kind: "turnHeader",
       origin: "userInput",
-      state: "running",
+      state: options.completed ? "completedSuccess" : "running",
       startedAt: createdAt,
+      ...(options.completed ? { endedAt: createdAt + 500 } : {}),
     } as ConversationRow,
     {
       ...base,
@@ -147,7 +158,7 @@ function makeTurnRows(turnIndex: number, startRowId: number, text: string): Conv
       rowId: startRowId + 2,
       kind: "assistantText",
       entityId: `assistant-${turnIndex}`,
-      state: "streaming",
+      state: options.completed ? "complete" : "streaming",
       text: `回复 ${turnIndex}`,
     } as ConversationRow,
   ];
@@ -756,5 +767,346 @@ describe("ConversationTimeline response spacer integration", () => {
     expect(getSpacerHeightPx()).toBe(0);
     // Still scrolls to keep the top of the tall message visible near 20px inset.
     expect(state.scrollTop).toBe(580);
+  });
+
+  it("clears orphaned spacer when an unanchored turn advances and resumes stick-to-bottom", async () => {
+    const turn1 = makeTurnRows(1, 1, "历史");
+    const turn2 = makeTurnRows(2, 4, "手动发送");
+    const turn3 = makeTurnRows(3, 7, "队列自动出队轮次");
+    const topAnchorRef = { current: null as SubmittedTurnTopAnchorHandle | null };
+    const state: LayoutState = {
+      viewportHeight: 600,
+      dockHeight: 100,
+      historyHeight: 900,
+      liveTailHeight: 80,
+      headerHeight: 0,
+      scrollTop: 0,
+    };
+
+    await renderTimeline({
+      rows: turn1,
+      totalCount: turn1.length,
+      sessionKey: "session-orphan",
+      scrollMemoryKey: "ws::session:session-orphan",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    const scrollEl = document.querySelector(`[data-testid="${TID_V4_TIMELINE}"]`) as HTMLElement;
+    installLayoutMetrics(
+      scrollEl,
+      () => document.querySelector('[data-v4-response-spacer="true"]') as HTMLElement | null,
+      state,
+    );
+
+    topAnchorRef.current?.arm({ isDraft: false });
+    await renderTimeline({
+      rows: [...turn1, ...turn2],
+      totalCount: turn1.length + turn2.length,
+      sessionKey: "session-orphan",
+      scrollMemoryKey: "ws::session:session-orphan",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    expect(getSpacerHeightPx()).toBe(400);
+
+    // Next turn arrives without calling arm() (e.g. queue auto-drain or remote update).
+    state.historyHeight = 1000;
+    state.liveTailHeight = 120;
+    await renderTimeline({
+      rows: [...turn1, ...turn2, ...turn3],
+      totalCount: turn1.length + turn2.length + turn3.length,
+      sessionKey: "session-orphan",
+      scrollMemoryKey: "ws::session:session-orphan",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    expect(getSpacerHeightPx()).toBe(0);
+
+    // Streaming growth on the new turn sticks directly to bottom.
+    const liveTailEl = document.querySelector('[data-v4-live-tail="true"]') as HTMLElement;
+    state.liveTailHeight = 260;
+    await act(async () => {
+      triggerResize(liveTailEl, 260);
+    });
+    // max scrollTop = (1000 + 260 + 0 + 100) - 600 = 760
+    expect(state.scrollTop).toBe(760);
+  });
+
+  it("anchors a completed first turn synchronously during same-commit draft promotion", async () => {
+    const topAnchorRef = { current: null as SubmittedTurnTopAnchorHandle | null };
+    const state: LayoutState = {
+      viewportHeight: 600,
+      dockHeight: 100,
+      historyHeight: 0,
+      liveTailHeight: 80,
+      headerHeight: 0,
+      scrollTop: 0,
+    };
+
+    await renderTimeline({
+      rows: [],
+      totalCount: 0,
+      sessionKey: "draft",
+      scrollMemoryKey: null,
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    const scrollEl = document.querySelector(`[data-testid="${TID_V4_TIMELINE}"]`) as HTMLElement;
+    installLayoutMetrics(
+      scrollEl,
+      () => document.querySelector('[data-v4-response-spacer="true"]') as HTMLElement | null,
+      state,
+    );
+
+    const token = topAnchorRef.current?.arm({ isDraft: true }) ?? 0;
+    topAnchorRef.current?.expectDraftPromotion(token, "session-draft-done");
+
+    const completedFirstTurn = makeTurnRows(1, 1, "草稿已完成首轮", { completed: true });
+    await renderTimeline({
+      rows: completedFirstTurn,
+      totalCount: completedFirstTurn.length,
+      sessionKey: "session-draft-done",
+      scrollMemoryKey: "ws::session:session-draft-done",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+
+    // No animation frames or running timer needed: anchored synchronously in the same commit.
+    expect(getSpacerHeightPx()).toBe(400);
+    expect(state.scrollTop).toBe(0);
+    expect(scrollEl.getAttribute("data-following")).toBe("true");
+  });
+
+  it("does not consume editUserQuery top-anchor token on intermediate truncation snapshot", async () => {
+    const turn1 = makeTurnRows(1, 1, "原始问题 1");
+    const turn2 = makeTurnRows(2, 4, "原始问题 2");
+    const turn2Edited = makeTurnRows(2, 10, "编辑后的问题 2");
+    const topAnchorRef = { current: null as SubmittedTurnTopAnchorHandle | null };
+    const state: LayoutState = {
+      viewportHeight: 600,
+      dockHeight: 100,
+      historyHeight: 800,
+      liveTailHeight: 80,
+      headerHeight: 0,
+      scrollTop: 0,
+    };
+
+    await renderTimeline({
+      rows: [...turn1, ...turn2],
+      totalCount: turn1.length + turn2.length,
+      sessionKey: "session-edit",
+      scrollMemoryKey: "ws::session:session-edit",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    const scrollEl = document.querySelector(`[data-testid="${TID_V4_TIMELINE}"]`) as HTMLElement;
+    installLayoutMetrics(
+      scrollEl,
+      () => document.querySelector('[data-v4-response-spacer="true"]') as HTMLElement | null,
+      state,
+    );
+
+    const token = topAnchorRef.current?.arm({ matchUserInputChange: true }) ?? 0;
+    expect(token).toBeGreaterThan(0);
+
+    // Intermediate branch-cut snapshot retains only Turn 1 -> must not consume token or reserve space.
+    state.historyHeight = 0;
+    await renderTimeline({
+      rows: turn1,
+      totalCount: turn1.length,
+      sessionKey: "session-edit",
+      scrollMemoryKey: "ws::session:session-edit",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    expect(getSpacerHeightPx()).toBe(0);
+
+    // Replaced Turn 2' arrives (same turnId key, new userInput rowId=11) -> consumes token and anchors.
+    state.historyHeight = 800;
+    await renderTimeline({
+      rows: [...turn1, ...turn2Edited],
+      totalCount: turn1.length + turn2Edited.length,
+      sessionKey: "session-edit",
+      scrollMemoryKey: "ws::session:session-edit",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    expect(getSpacerHeightPx()).toBe(400);
+    expect(state.scrollTop).toBe(780);
+  });
+
+  it("handles negative liveTail delta without breaking stick-to-bottom and recycles spacer behind sticky dock", async () => {
+    const turn1 = makeTurnRows(1, 1, "历史");
+    const turn2 = makeTurnRows(2, 4, "可收缩轮次");
+    const topAnchorRef = { current: null as SubmittedTurnTopAnchorHandle | null };
+    const state: LayoutState = {
+      viewportHeight: 600,
+      dockHeight: 100,
+      historyHeight: 900,
+      liveTailHeight: 140,
+      headerHeight: 0,
+      scrollTop: 0,
+    };
+
+    await renderTimeline({
+      rows: turn1,
+      totalCount: turn1.length,
+      sessionKey: "session-delta",
+      scrollMemoryKey: "ws::session:session-delta",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    const scrollEl = document.querySelector(`[data-testid="${TID_V4_TIMELINE}"]`) as HTMLElement;
+    installLayoutMetrics(
+      scrollEl,
+      () => document.querySelector('[data-v4-response-spacer="true"]') as HTMLElement | null,
+      state,
+    );
+
+    topAnchorRef.current?.arm({ isDraft: false });
+    await renderTimeline({
+      rows: [...turn1, ...turn2],
+      totalCount: turn1.length + turn2.length,
+      sessionKey: "session-delta",
+      scrollMemoryKey: "ws::session:session-delta",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    // usable = 600 - 100 = 500; liveTail = 140; inset = 20 -> spacer = 340
+    expect(getSpacerHeightPx()).toBe(340);
+
+    // Negative delta shrinks liveTail (e.g. collapsed block): spacer does not re-inflate,
+    // scrollTop stays tracked so subsequent exhaustion still sticks to bottom.
+    const liveTailEl = document.querySelector('[data-v4-live-tail="true"]') as HTMLElement;
+    state.liveTailHeight = 80;
+    await act(async () => {
+      triggerResize(liveTailEl, 80);
+    });
+    expect(getSpacerHeightPx()).toBe(340);
+
+    // Grow past remaining 340px spacer -> exhausts to 0 and resumes stick-to-bottom.
+    state.liveTailHeight = 520;
+    await act(async () => {
+      triggerResize(liveTailEl, 520);
+    });
+    expect(getSpacerHeightPx()).toBe(0);
+    // max scrollTop = (900 + 520 + 0 + 100) - 600 = 920
+    expect(state.scrollTop).toBe(920);
+
+    // Re-anchor Turn 3, then scroll up so liveTail.top=520 is behind sticky dock (usableBottom=500 < 520 < viewportBottom=600).
+    const turn3 = makeTurnRows(3, 7, "被底部 dock 遮挡的置顶消息");
+    state.historyHeight = 1000;
+    state.liveTailHeight = 80;
+    topAnchorRef.current?.arm({ isDraft: false });
+    await renderTimeline({
+      rows: [...turn1, ...turn2, ...turn3],
+      totalCount: turn1.length + turn2.length + turn3.length,
+      sessionKey: "session-delta",
+      scrollMemoryKey: "ws::session:session-delta",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    expect(getSpacerHeightPx()).toBe(400);
+
+    await act(async () => {
+      scrollEl.dispatchEvent(new WheelEvent("wheel", { deltaY: -400, bubbles: true }));
+    });
+    state.scrollTop = 480; // liveTail.top = 1000 - 480 = 520 >= usableBottom(500) && < viewportBottom(600)
+    await act(async () => {
+      scrollEl.dispatchEvent(new Event("scroll", { bubbles: true }));
+    });
+    expect(getSpacerHeightPx()).toBe(0);
+    expect(state.scrollTop).toBe(480);
+  });
+
+  it("leaves no pending anchor token after rejected, noop, or non-turn dispatch outcomes", async () => {
+    const turn1 = makeTurnRows(1, 1, "历史");
+    const turn2 = makeTurnRows(2, 4, "无置顶意图的新轮次");
+    const topAnchorRef = { current: null as SubmittedTurnTopAnchorHandle | null };
+    const state: LayoutState = {
+      viewportHeight: 600,
+      dockHeight: 100,
+      historyHeight: 900,
+      liveTailHeight: 80,
+      headerHeight: 0,
+      scrollTop: 0,
+    };
+
+    await renderTimeline({
+      rows: turn1,
+      totalCount: turn1.length,
+      sessionKey: "session-cancel",
+      scrollMemoryKey: "ws::session:session-cancel",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    const scrollEl = document.querySelector(`[data-testid="${TID_V4_TIMELINE}"]`) as HTMLElement;
+    installLayoutMetrics(
+      scrollEl,
+      () => document.querySelector('[data-v4-response-spacer="true"]') as HTMLElement | null,
+      state,
+    );
+
+    const handle = topAnchorRef.current!;
+    const simulateSend = (kind: string, ackStatus: string) => {
+      const token = shouldArmTopAnchorForSubmissionKind(kind) ? handle.arm({ isDraft: false }) : 0;
+      if (token > 0 && shouldCancelTopAnchorAfterCommandAck(ackStatus)) {
+        handle.cancel(token);
+      }
+      return token;
+    };
+
+    // Non-turn paths never arm a token.
+    expect(simulateSend("createSelectionSideSession", "accepted")).toBe(0);
+    expect(simulateSend("compact", "accepted")).toBe(0);
+    expect(simulateSend("resumeGoal", "accepted")).toBe(0);
+
+    // sendGoalCommand rejected and sendQueuedNow noop cancel their armed tokens.
+    expect(simulateSend("sendGoalCommand", "rejected")).toBeGreaterThan(0);
+    expect(simulateSend("sendText", "noop")).toBeGreaterThan(0);
+
+    // Edit resuming goal cancels its armed token.
+    const editToken = handle.arm({ matchUserInputChange: true });
+    expect(
+      shouldCancelTopAnchorForEditResult({ type: "editUserQuery", replacementKind: "resumeGoal" }),
+    ).toBe(true);
+    handle.cancel(editToken);
+
+    // An unrelated Turn 2 arriving afterward must NOT be anchored or open spacer.
+    await renderTimeline({
+      rows: [...turn1, ...turn2],
+      totalCount: turn1.length + turn2.length,
+      sessionKey: "session-cancel",
+      scrollMemoryKey: "ws::session:session-cancel",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    expect(getSpacerHeightPx()).toBe(0);
   });
 });

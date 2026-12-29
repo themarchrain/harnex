@@ -146,6 +146,11 @@ import {
   ConversationTimeline,
   type SubmittedTurnTopAnchorHandle,
 } from "@/v4/ConversationTimeline.js";
+import {
+  shouldArmTopAnchorForSubmissionKind,
+  shouldCancelTopAnchorAfterCommandAck,
+  shouldCancelTopAnchorForEditResult,
+} from "@/v4/timelineResponseSpacer.js";
 import type { ConversationLatestTurnSummary } from "@/v4/conversationTimelineLiveTail.js";
 import { ConversationBottomDockTransition } from "@/v4/ConversationBottomDockTransition.js";
 import { SessionPluginReferenceIconBoundary } from "@/v4/SessionPluginReferenceIconProvider.js";
@@ -780,6 +785,20 @@ export function SessionPane({
   const timelineScrollToBottomRef = useRef<(() => void) | null>(null);
   const timelineTopAnchorRef = useRef<SubmittedTurnTopAnchorHandle | null>(null);
   const pendingDraftPromotionAnchorTokenRef = useRef<number | null>(null);
+  const armTopAnchorForTurn = useCallback((isDraft: boolean): number => {
+    const token = timelineTopAnchorRef.current?.arm({ isDraft }) ?? 0;
+    if (isDraft && token > 0) {
+      pendingDraftPromotionAnchorTokenRef.current = token;
+    }
+    return token;
+  }, []);
+  const cancelTopAnchorToken = useCallback((token: number) => {
+    if (token <= 0) return;
+    if (pendingDraftPromotionAnchorTokenRef.current === token) {
+      pendingDraftPromotionAnchorTokenRef.current = null;
+    }
+    timelineTopAnchorRef.current?.cancel(token);
+  }, []);
   const timelineScrollToQueryRef = useRef<
     ((target: { unitIndex: number; rowId: number }) => void) | null
   >(null);
@@ -2632,6 +2651,7 @@ export function SessionPane({
       heldQueueDisposition: "clearQueueAndSend" | "keepQueueAndSend" | undefined,
       expectedHeldQueueItemIds?: readonly string[],
       submission?: ComposerSubmissionConfig,
+      topAnchor?: { shouldArm: boolean; isDraft: boolean; token: number },
     ): Promise<boolean | "confirmationRequired"> => {
       let type: CommandType | null = null;
       let payload: Record<string, unknown> = {};
@@ -2679,12 +2699,30 @@ export function SessionPane({
         logger.warn(`[v4-pane] slash ${command.kind} 缺少 baseRevision`);
         return true;
       }
-      const ack = await dispatchCommand(
-        type,
-        payload,
-        targetSessionId,
-        withBaseRevision ? baseRevision : undefined,
-      );
+      const anchorToken =
+        topAnchor?.shouldArm && shouldArmTopAnchorForSubmissionKind(command.kind)
+          ? armTopAnchorForTurn(topAnchor.isDraft)
+          : 0;
+      if (topAnchor) {
+        topAnchor.token = anchorToken;
+      }
+      let ack: Awaited<ReturnType<typeof dispatchCommand>>;
+      try {
+        ack = await dispatchCommand(
+          type,
+          payload,
+          targetSessionId,
+          withBaseRevision ? baseRevision : undefined,
+        );
+      } catch (error) {
+        cancelTopAnchorToken(anchorToken);
+        if (topAnchor) topAnchor.token = 0;
+        throw error;
+      }
+      if (shouldCancelTopAnchorAfterCommandAck(ack.status)) {
+        cancelTopAnchorToken(anchorToken);
+        if (topAnchor) topAnchor.token = 0;
+      }
       if (ack.reasonCode === "guard.heldQueueConfirmationStale") {
         return "confirmationRequired";
       }
@@ -2705,7 +2743,7 @@ export function SessionPane({
       }
       return true;
     },
-    [dispatchCommand, intl, settleCurrentQueueInputs],
+    [armTopAnchorForTurn, cancelTopAnchorToken, dispatchCommand, intl, settleCurrentQueueInputs],
   );
 
   const dispatchSendTextAfterConfig = useCallback(
@@ -2714,6 +2752,7 @@ export function SessionPane({
       options: ConversationComposerSendOptions | undefined,
       createSourceAtSend: SessionCreateSource,
       taskGroupIdAtSend?: string | null,
+      shouldArmTopAnchor = false,
     ) => {
       const dispatchSubmissionCommand = async (...args: Parameters<typeof dispatchCommand>) => {
         args[7] = createSourceAtSend;
@@ -2871,6 +2910,11 @@ export function SessionPane({
           heldQueueDisposition,
           expectedHeldQueueItemIds,
           submission,
+          {
+            shouldArm: shouldArmTopAnchor && shouldArmTopAnchorForSubmissionKind(slashCommand.kind),
+            isDraft: false,
+            token: 0,
+          },
         );
         if (consumed === "confirmationRequired") return consumed;
         if (consumed) {
@@ -2890,6 +2934,12 @@ export function SessionPane({
       }
       const targetSessionId = sessionId ?? draftBinding!.sessionId;
       if (draftBinding && draftSlashCommand) {
+        const slashTopAnchor = {
+          shouldArm:
+            shouldArmTopAnchor && shouldArmTopAnchorForSubmissionKind(draftSlashCommand.kind),
+          isDraft: true,
+          token: 0,
+        };
         const consumed = await dispatchSlashCommand(
           draftSlashCommand,
           targetSessionId,
@@ -2897,49 +2947,69 @@ export function SessionPane({
           heldQueueDisposition,
           expectedHeldQueueItemIds,
           submission,
+          slashTopAnchor,
         );
         if (consumed === "confirmationRequired") return consumed;
         if (consumed) {
           draftBinding.promote();
           await handleDraftSessionCreated(targetSessionId, undefined, taskGroupIdAtSend);
+          if (
+            slashTopAnchor.token > 0 &&
+            pendingDraftPromotionAnchorTokenRef.current === slashTopAnchor.token
+          ) {
+            cancelTopAnchorToken(slashTopAnchor.token);
+          }
           return;
         }
       }
       // admission 写出后的失败或 transport error 不能证明 CLI 没有执行；保留原 binding
       // 的 pending 生命周期，交给 Composer 保留输入，禁止自动换会话/command 重发。
-      const ack = await dispatchSubmissionCommand(
-        "sendText",
-        {
-          text,
-          ...submission,
-          ...(options?.requestedDelivery ? { requestedDelivery: options.requestedDelivery } : {}),
-          conversationQuotes: options?.conversationQuotes,
-          ...(readyAttachments.length > 0 ? { attachments: readyAttachments } : {}),
-          ...(sessionId && options?.requestedDelivery
-            ? {
-                // Bug 根因：立即发送曾先投影 QueueItem，再等待二次
-                // sendQueuedNow，导致队列中间态外泄且输入框延迟清空。现在由
-                // CLI 原子 stop + start，accepted ACK 即是 Composer 清空边界。
-                requestedDelivery: options.requestedDelivery,
+      const anchorToken =
+        shouldArmTopAnchor && shouldArmTopAnchorForSubmissionKind("sendText")
+          ? armTopAnchorForTurn(draftBinding !== null)
+          : 0;
+      let ack: Awaited<ReturnType<typeof dispatchSubmissionCommand>>;
+      try {
+        ack = await dispatchSubmissionCommand(
+          "sendText",
+          {
+            text,
+            ...submission,
+            ...(options?.requestedDelivery ? { requestedDelivery: options.requestedDelivery } : {}),
+            conversationQuotes: options?.conversationQuotes,
+            ...(readyAttachments.length > 0 ? { attachments: readyAttachments } : {}),
+            ...(sessionId && options?.requestedDelivery
+              ? {
+                  // Bug 根因：立即发送曾先投影 QueueItem，再等待二次
+                  // sendQueuedNow，导致队列中间态外泄且输入框延迟清空。现在由
+                  // CLI 原子 stop + start，accepted ACK 即是 Composer 清空边界。
+                  requestedDelivery: options.requestedDelivery,
+                }
+              : {}),
+            ...(heldQueueDisposition ? { heldQueueDisposition } : {}),
+            ...(expectedHeldQueueItemIds ? { expectedHeldQueueItemIds } : {}),
+            ...(sharedContextRefs?.length ? { context_refs: sharedContextRefs } : {}),
+            ...(options?.source ? { source: options.source } : {}),
+          },
+          targetSessionId,
+          undefined,
+          undefined,
+          options?.onCommandCreated
+            ? (envelope) => {
+                if (envelope.type === "sendText") options.onCommandCreated?.(envelope.commandId);
               }
-            : {}),
-          ...(heldQueueDisposition ? { heldQueueDisposition } : {}),
-          ...(expectedHeldQueueItemIds ? { expectedHeldQueueItemIds } : {}),
-          ...(sharedContextRefs?.length ? { context_refs: sharedContextRefs } : {}),
-          ...(options?.source ? { source: options.source } : {}),
-        },
-        targetSessionId,
-        undefined,
-        undefined,
-        options?.onCommandCreated
-          ? (envelope) => {
-              if (envelope.type === "sendText") options.onCommandCreated?.(envelope.commandId);
-            }
-          : undefined,
-        undefined,
-        undefined,
-        submission,
-      );
+            : undefined,
+          undefined,
+          undefined,
+          submission,
+        );
+      } catch (error) {
+        cancelTopAnchorToken(anchorToken);
+        throw error;
+      }
+      if (shouldCancelTopAnchorAfterCommandAck(ack.status)) {
+        cancelTopAnchorToken(anchorToken);
+      }
       if (ack.reasonCode === "guard.heldQueueConfirmationStale") {
         return "confirmationRequired" as const;
       }
@@ -2950,11 +3020,16 @@ export function SessionPane({
         // 合并后普通首发漏传 commandId；只在 accepted 边界统计，避免预热空创建重复计数。
         draftBinding.promote();
         await handleDraftSessionCreated(targetSessionId, ack.commandId, taskGroupIdAtSend);
+        if (anchorToken > 0 && pendingDraftPromotionAnchorTokenRef.current === anchorToken) {
+          cancelTopAnchorToken(anchorToken);
+        }
       } else if (heldQueueDisposition === "clearQueueAndSend") {
         settleCurrentQueueInputs(targetSessionId);
       }
     },
     [
+      armTopAnchorForTurn,
+      cancelTopAnchorToken,
       dispatchCommand,
       baseWorkspaceServices,
       captureAcceptedModelSelection,
@@ -2974,7 +3049,7 @@ export function SessionPane({
   );
 
   const dispatchSendText = useCallback(
-    (text: string, options?: ConversationComposerSendOptions) => {
+    (text: string, options?: ConversationComposerSendOptions, shouldArmTopAnchor = false) => {
       const createSource = useZCodeSessionStore
         .getState()
         .getWorkspaceState(workspacePath, workspaceIdentity).draftCreateSource;
@@ -2997,6 +3072,7 @@ export function SessionPane({
             submissionOptions,
             createSource,
             taskGroupId,
+            shouldArmTopAnchor,
           );
         } catch (error) {
           if (sessionId === null && isProviderNotReadyError(error)) {
@@ -3036,36 +3112,18 @@ export function SessionPane({
         inputRoutingMode: snapshotRef.current?.inputRouting.mode ?? null,
         heldQueueDisposition: options?.heldQueueDisposition,
       });
-      const anchorToken =
-        shouldFocusLatest && scrollSentMessageToTopEnabled
-          ? (timelineTopAnchorRef.current?.arm({ isDraft: sessionId === null }) ?? 0)
-          : 0;
-      if (sessionId === null && anchorToken > 0) {
-        pendingDraftPromotionAnchorTokenRef.current = anchorToken;
-      }
+      const shouldArmTopAnchor = shouldFocusLatest && scrollSentMessageToTopEnabled;
       try {
-        const sendResult = await dispatchSendText(text, options);
+        const sendResult = await dispatchSendText(text, options, shouldArmTopAnchor);
         if (sendResult === "blocked" || sendResult === "confirmationRequired") {
-          if (anchorToken > 0) {
-            if (pendingDraftPromotionAnchorTokenRef.current === anchorToken) {
-              pendingDraftPromotionAnchorTokenRef.current = null;
-            }
-            timelineTopAnchorRef.current?.cancel(anchorToken);
-          }
           return sendResult;
         }
         setSendSubmissionError(null);
-        if (shouldFocusLatest && anchorToken === 0) {
+        if (shouldFocusLatest && !shouldArmTopAnchor) {
           focusTimelineToLatest();
         }
         return "sent";
       } catch (error) {
-        if (anchorToken > 0) {
-          if (pendingDraftPromotionAnchorTokenRef.current === anchorToken) {
-            pendingDraftPromotionAnchorTokenRef.current = null;
-          }
-          timelineTopAnchorRef.current?.cancel(anchorToken);
-        }
         const detail = error instanceof Error ? error.message : String(error);
         const runtimeModelUnavailable = detail.includes("provider.notInRegistry");
         // 首发前 switchModelConfig 失败只会抛回 Composer；Composer 为了保留草稿
@@ -3413,17 +3471,15 @@ export function SessionPane({
             childSessionId: result.result.sessionId,
           });
         } else {
+          const shouldCancelEditAnchor = shouldCancelTopAnchorForEditResult(result.result);
+          if (anchorToken > 0 && shouldCancelEditAnchor) {
+            timelineTopAnchorRef.current?.cancel(anchorToken);
+          }
           // 编辑态在 composer 结算（附件 adopt）后由 onSubmissionSettled 退出。
-          if (anchorToken === 0) {
+          if (anchorToken === 0 && !shouldCancelEditAnchor) {
             focusTimelineToLatest();
           }
-          if (
-            submission &&
-            (result.result?.type !== "editUserQuery" ||
-              !result.result.replacementKind ||
-              result.result.replacementKind === "sendText" ||
-              result.result.replacementKind === "sendGoalCommand")
-          ) {
+          if (submission && !shouldCancelEditAnchor) {
             promptApplyEditConfigToQueue(submission);
           }
         }
@@ -3626,11 +3682,13 @@ export function SessionPane({
       }
       const ack = dispatchCommand("sendQueuedNow", { queueItemId }, sessionId, current.revision);
       void ack.then((result) => {
-        if (result.status !== "accepted" && result.status !== "noop") {
+        if (shouldCancelTopAnchorAfterCommandAck(result.status)) {
           if (anchorToken > 0) timelineTopAnchorRef.current?.cancel(anchorToken);
-          logger.warn(
-            `[v4-pane] sendQueuedNow 被拒绝: ${result.status} ${result.reasonCode ?? ""}`,
-          );
+          if (result.status !== "noop") {
+            logger.warn(
+              `[v4-pane] sendQueuedNow 被拒绝: ${result.status} ${result.reasonCode ?? ""}`,
+            );
+          }
         }
       });
     },

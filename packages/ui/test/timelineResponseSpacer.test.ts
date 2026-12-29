@@ -5,6 +5,9 @@ import {
   computeUsableViewportHeight,
   consumeResponseSpacerGrowth,
   reconcileResponseSpacerOnViewportResize,
+  shouldArmTopAnchorForSubmissionKind,
+  shouldCancelTopAnchorAfterCommandAck,
+  shouldCancelTopAnchorForEditResult,
 } from "@/v4/timelineResponseSpacer.js";
 
 describe("timelineResponseSpacer", () => {
@@ -231,6 +234,55 @@ describe("timelineResponseSpacer", () => {
           liveUnitHeight: 100,
         }),
       ).toBe(0);
+    });
+  });
+
+  describe("submitted turn top-anchor dispatch guards", () => {
+    it("arms only for sendText and sendGoalCommand", () => {
+      expect(shouldArmTopAnchorForSubmissionKind("sendText")).toBe(true);
+      expect(shouldArmTopAnchorForSubmissionKind("sendGoalCommand")).toBe(true);
+      expect(shouldArmTopAnchorForSubmissionKind("createSelectionSideSession")).toBe(false);
+      expect(shouldArmTopAnchorForSubmissionKind("compact")).toBe(false);
+      expect(shouldArmTopAnchorForSubmissionKind("resumeGoal")).toBe(false);
+      expect(shouldArmTopAnchorForSubmissionKind("emptyGoal")).toBe(false);
+      expect(shouldArmTopAnchorForSubmissionKind("unsupportedGoal")).toBe(false);
+    });
+
+    it("cancels pending tokens whenever ack status is not accepted", () => {
+      expect(shouldCancelTopAnchorAfterCommandAck("accepted")).toBe(false);
+      expect(shouldCancelTopAnchorAfterCommandAck("noop")).toBe(true);
+      expect(shouldCancelTopAnchorAfterCommandAck("rejected")).toBe(true);
+      expect(shouldCancelTopAnchorAfterCommandAck("failed")).toBe(true);
+    });
+
+    it("cancels edit top-anchor tokens for side chat and non-turn replacement commands", () => {
+      expect(shouldCancelTopAnchorForEditResult({ type: "createSelectionSideSession" })).toBe(true);
+      expect(
+        shouldCancelTopAnchorForEditResult({
+          type: "editUserQuery",
+          replacementKind: "resumeGoal",
+        }),
+      ).toBe(true);
+      expect(
+        shouldCancelTopAnchorForEditResult({
+          type: "editUserQuery",
+          replacementKind: "compact",
+        }),
+      ).toBe(true);
+      expect(
+        shouldCancelTopAnchorForEditResult({
+          type: "editUserQuery",
+          replacementKind: "sendText",
+        }),
+      ).toBe(false);
+      expect(
+        shouldCancelTopAnchorForEditResult({
+          type: "editUserQuery",
+          replacementKind: "sendGoalCommand",
+        }),
+      ).toBe(false);
+      expect(shouldCancelTopAnchorForEditResult({ type: "editUserQuery" })).toBe(false);
+      expect(shouldCancelTopAnchorForEditResult(undefined)).toBe(false);
     });
   });
 });
