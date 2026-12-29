@@ -36,6 +36,7 @@ export function useMinimumRefreshFeedback(
   } = {},
 ): {
   refreshing: boolean;
+  manualRefreshing: boolean;
   startRefresh: (action?: () => unknown) => void;
 } {
   const { active = false, minDurationMs = MINIMUM_REFRESH_FEEDBACK_MS } = options;
@@ -123,6 +124,7 @@ export function useMinimumRefreshFeedback(
 
   return {
     refreshing: active || holding,
+    manualRefreshing: holding,
     startRefresh,
   };
 }

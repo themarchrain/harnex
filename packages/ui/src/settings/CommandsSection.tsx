@@ -461,7 +461,7 @@ export function CommandsSection({
 
       {!listServiceResolution.rpcReady ? (
         <PluginLoadingState label={intl.formatMessage({ id: "common.connecting" })} />
-      ) : (loading && !refreshFeedback.refreshing) || !projectionMatchesTarget ? (
+      ) : (loading && !refreshFeedback.manualRefreshing) || !projectionMatchesTarget ? (
         <PluginLoadingState label={intl.formatMessage({ id: "common.loading" })} />
       ) : hasEmptySearchResult ? (
         <PluginSearchEmptyState

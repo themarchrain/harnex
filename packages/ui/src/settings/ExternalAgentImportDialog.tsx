@@ -499,7 +499,6 @@ function ExternalAgentImportDialog({
   onImported,
 }: CategorizedExternalAgentImportDialogProps) {
   const { intl } = useZCodeIntl();
-  const rescanFeedback = useMinimumRefreshFeedback();
   const [step, setStep] = useState<ImportStep>("selection");
   const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<SettingsSyncImportResult | null>(null);
@@ -523,6 +522,7 @@ function ExternalAgentImportDialog({
     selectedKeys,
     totalImportableCount,
   } = importState;
+  const rescanFeedback = useMinimumRefreshFeedback({ active: loading });
 
   const importProgress = step === "complete" ? 100 : importing ? 62 : 0;
   const importedResults = useMemo(() => getImportResults(result, category), [category, result]);
@@ -613,9 +613,9 @@ function ExternalAgentImportDialog({
                         size="icon-sm"
                         aria-label={intl.formatMessage({ id: "settingsSync.action.rescan" })}
                         onClick={() => rescanFeedback.startRefresh(importState.loadDiscovery)}
-                        disabled={loading || rescanFeedback.refreshing}
+                        disabled={rescanFeedback.refreshing}
                       >
-                        {loading || rescanFeedback.refreshing ? (
+                        {rescanFeedback.refreshing ? (
                           <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />
                         ) : (
                           <RefreshCw className="size-3" aria-hidden="true" />

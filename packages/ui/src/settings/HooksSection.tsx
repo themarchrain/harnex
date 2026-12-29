@@ -641,7 +641,7 @@ export function HooksSection({
         <SettingsScopeBlockedNotice state={scopeBlocked} device={scope.device} />
       ) : !targetServiceResolution.rpcReady ? (
         <PluginLoadingState label={intl.formatMessage({ id: "common.connecting" })} />
-      ) : loading && totalCount === 0 && !refreshFeedback.refreshing ? (
+      ) : loading && totalCount === 0 && !refreshFeedback.manualRefreshing ? (
         <PluginLoadingState label={intl.formatMessage({ id: "common.loading" })} />
       ) : hasSearchResultEmpty ? (
         <PluginSearchEmptyState label={intl.formatMessage({ id: "settings.hooks.searchEmpty" })} />

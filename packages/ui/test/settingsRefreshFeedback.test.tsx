@@ -179,12 +179,13 @@ afterEach(async () => {
 
 describe("useMinimumRefreshFeedback", () => {
   function Harness({ active = false, onAction }: { active?: boolean; onAction?: () => unknown }) {
-    const { refreshing, startRefresh } = useMinimumRefreshFeedback({ active });
+    const { refreshing, manualRefreshing, startRefresh } = useMinimumRefreshFeedback({ active });
     return (
       <button
         type="button"
         data-testid="refresh-trigger"
         data-refreshing={String(refreshing)}
+        data-manual-refreshing={String(manualRefreshing)}
         disabled={refreshing}
         onClick={() => startRefresh(onAction)}
       >
@@ -292,6 +293,79 @@ describe("useMinimumRefreshFeedback", () => {
     mounted = null;
     expect(clearSpy).toHaveBeenCalled();
     clearSpy.mockRestore();
+  });
+
+  it("distinguishes external initial loading from manual refresh holding window", async () => {
+    const fastAction = vi.fn(async () => {});
+    const slowDeferred = createDeferred();
+
+    await mountElement(<Harness active onAction={fastAction} />);
+    const button = mounted!.container.querySelector(
+      '[data-testid="refresh-trigger"]',
+    ) as HTMLButtonElement;
+
+    expect(button.getAttribute("data-refreshing")).toBe("true");
+    expect(button.getAttribute("data-manual-refreshing")).toBe("false");
+    expect(button.disabled).toBe(true);
+
+    await act(async () => {
+      button.click();
+    });
+    expect(fastAction).not.toHaveBeenCalled();
+    expect(button.getAttribute("data-manual-refreshing")).toBe("false");
+
+    await act(async () => {
+      mounted!.root.render(
+        <TooltipProvider>
+          <ZCodeIntlProvider initialLocale="zh-CN">
+            <Harness active={false} onAction={fastAction} />
+          </ZCodeIntlProvider>
+        </TooltipProvider>,
+      );
+    });
+    expect(button.getAttribute("data-refreshing")).toBe("false");
+    expect(button.getAttribute("data-manual-refreshing")).toBe("false");
+
+    await act(async () => {
+      button.click();
+      await Promise.resolve();
+    });
+    expect(fastAction).toHaveBeenCalledTimes(1);
+    expect(button.getAttribute("data-refreshing")).toBe("true");
+    expect(button.getAttribute("data-manual-refreshing")).toBe("true");
+
+    await act(async () => {
+      vi.advanceTimersByTime(MINIMUM_REFRESH_FEEDBACK_MS - 1);
+    });
+    expect(button.getAttribute("data-manual-refreshing")).toBe("true");
+
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(button.getAttribute("data-refreshing")).toBe("false");
+    expect(button.getAttribute("data-manual-refreshing")).toBe("false");
+
+    await act(async () => {
+      mounted!.root.render(
+        <TooltipProvider>
+          <ZCodeIntlProvider initialLocale="zh-CN">
+            <Harness active={false} onAction={() => slowDeferred.promise} />
+          </ZCodeIntlProvider>
+        </TooltipProvider>,
+      );
+    });
+    await act(async () => {
+      button.click();
+      vi.advanceTimersByTime(MINIMUM_REFRESH_FEEDBACK_MS + 100);
+    });
+    expect(button.getAttribute("data-manual-refreshing")).toBe("true");
+
+    await act(async () => {
+      slowDeferred.resolve();
+      await Promise.resolve();
+    });
+    expect(button.getAttribute("data-refreshing")).toBe("false");
+    expect(button.getAttribute("data-manual-refreshing")).toBe("false");
   });
 });
 
@@ -448,6 +522,84 @@ describe("Settings refresh buttons alignment", () => {
 
     await act(async () => {
       vi.advanceTimersByTime(MINIMUM_REFRESH_FEEDBACK_MS);
+    });
+    expect(button.disabled).toBe(false);
+    expect(button.querySelector("svg.animate-spin")).toBeNull();
+  });
+
+  it("keeps loading fallback on initial load while preserving header during manual refresh", async () => {
+    function GateHarness({
+      loading,
+      onRefresh,
+    }: {
+      loading: boolean;
+      onRefresh: () => Promise<void>;
+    }) {
+      const refreshFeedback = useMinimumRefreshFeedback({ active: loading });
+      return loading && !refreshFeedback.manualRefreshing ? (
+        <div data-testid="initial-loading">loading</div>
+      ) : (
+        <SettingsResourceHeaderActions
+          refreshTestId="gate-refresh"
+          refreshing={refreshFeedback.refreshing}
+          onRefresh={() => refreshFeedback.startRefresh(onRefresh)}
+        />
+      );
+    }
+
+    const deferred = createDeferred();
+
+    await mountElement(<GateHarness loading onRefresh={() => deferred.promise} />);
+    expect(mounted!.container.querySelector('[data-testid="initial-loading"]')).not.toBeNull();
+    expect(mounted!.container.querySelector('[data-testid="gate-refresh"]')).toBeNull();
+
+    await act(async () => {
+      mounted!.root.render(
+        <TooltipProvider>
+          <ZCodeIntlProvider initialLocale="zh-CN">
+            <GateHarness loading={false} onRefresh={() => deferred.promise} />
+          </ZCodeIntlProvider>
+        </TooltipProvider>,
+      );
+    });
+    const button = mounted!.container.querySelector(
+      '[data-testid="gate-refresh"]',
+    ) as HTMLButtonElement;
+    expect(button).not.toBeNull();
+
+    await act(async () => {
+      button.click();
+    });
+    await act(async () => {
+      mounted!.root.render(
+        <TooltipProvider>
+          <ZCodeIntlProvider initialLocale="zh-CN">
+            <GateHarness loading onRefresh={() => deferred.promise} />
+          </ZCodeIntlProvider>
+        </TooltipProvider>,
+      );
+    });
+    expect(mounted!.container.querySelector('[data-testid="initial-loading"]')).toBeNull();
+    expect(mounted!.container.querySelector('[data-testid="gate-refresh"]')).not.toBeNull();
+    expect(button.disabled).toBe(true);
+    expect(button.querySelector("svg.animate-spin")).not.toBeNull();
+
+    await act(async () => {
+      vi.advanceTimersByTime(MINIMUM_REFRESH_FEEDBACK_MS + 50);
+    });
+    expect(mounted!.container.querySelector('[data-testid="initial-loading"]')).toBeNull();
+    expect(button.disabled).toBe(true);
+
+    await act(async () => {
+      deferred.resolve();
+      await Promise.resolve();
+      mounted!.root.render(
+        <TooltipProvider>
+          <ZCodeIntlProvider initialLocale="zh-CN">
+            <GateHarness loading={false} onRefresh={() => deferred.promise} />
+          </ZCodeIntlProvider>
+        </TooltipProvider>,
+      );
     });
     expect(button.disabled).toBe(false);
     expect(button.querySelector("svg.animate-spin")).toBeNull();
