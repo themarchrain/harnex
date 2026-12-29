@@ -35,7 +35,6 @@ export { shouldAutoScanOnboardingSessions } from "@/onboarding/useOnboardingMigr
 
 const ONBOARDING_STEP_ORDER: OnboardingWizardStep[] = [
   "session",
-  "skills-import",
   "mcp-import",
   // 插件导入步骤未启用。
   // "plugins-import",
@@ -70,13 +69,6 @@ export function OnboardingDialog(props: {
   // 引导阶段没有 Scope 选择，target 恒为当前上下文 workspace，直接注入其 service。
   const { settingsSyncService } = useServices();
 
-  const skillsImportState = useExternalAgentImportCategoryState({
-    category: "skills",
-    enabled: wizardStep === "skills-import",
-    settingsSyncService,
-    workspacePath: props.workspacePath,
-    workspaceIdentity: props.workspaceIdentity,
-  });
   const mcpImportState = useExternalAgentImportCategoryState({
     category: "mcpServers",
     enabled: wizardStep === "mcp-import",
@@ -128,17 +120,11 @@ export function OnboardingDialog(props: {
   }, [sessionMigration.candidates]);
 
   const externalImportSelections = useMemo(
-    () => [
-      ...skillsImportState.selections,
-      ...mcpImportState.selections,
-      ...commandsImportState.selections,
-    ],
-    [commandsImportState.selections, mcpImportState.selections, skillsImportState.selections],
+    () => [...mcpImportState.selections, ...commandsImportState.selections],
+    [commandsImportState.selections, mcpImportState.selections],
   );
   const totalExternalImportSelectedCount =
-    skillsImportState.selectedCount +
-    mcpImportState.selectedCount +
-    commandsImportState.selectedCount;
+    mcpImportState.selectedCount + commandsImportState.selectedCount;
   const { finishExecution, resetFinishExecution } = useOnboardingMigration(
     wizardStep,
     selectedWorkspacePaths,
@@ -392,14 +378,6 @@ export function OnboardingDialog(props: {
             onToggleWorkspace={toggleWorkspaceSelection}
             onSelectAll={selectAllWorkspaces}
             onClearSelection={clearWorkspaceSelection}
-          />
-        );
-      case "skills-import":
-        return (
-          <OnboardingExternalAgentImportStep
-            category="skills"
-            state={skillsImportState}
-            workspacePath={props.workspacePath}
           />
         );
       case "mcp-import":

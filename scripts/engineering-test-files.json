@@ -213,5 +213,6 @@
   "packages/ui/test/startupProviderRefreshIsolation.test.ts",
   "packages/ui/test/timelineResponseSpacer.test.ts",
   "packages/ui/test/timelineResponseSpacerIntegration.test.tsx",
-  "packages/services/test/dataPortabilityCore.test.ts"
+  "packages/services/test/dataPortabilityCore.test.ts",
+  "packages/ui/test/externalMigrationCleanup.test.tsx"
 ]

@@ -330,9 +330,8 @@ export function SettingsPage({
     SettingsModelProviderTarget | undefined
   >(() => initialModelProviderTarget);
   const setNewUserOnboardingOpen = useZCodeStore((state) => state.setNewUserOnboardingOpen);
-  // 「通用」页「打开引导」打开职业引导；迁移向导只从数据同步页「迁移」进入。
+  // 「通用」页「打开引导」打开职业引导。
   const openOccupationOnboarding = () => setNewUserOnboardingOpen(true);
-  const requestMigrationDialog = useZCodeStore((state) => state.requestOnboardingDialog);
   const setActiveSettingsSection = useCallback(
     (section: SettingsSectionId, fallbackSection: SettingsSectionId = activeSection) => {
       const resolvedSection = resolveSettingsSection(section, fallbackSection);
@@ -1233,7 +1232,6 @@ export function SettingsPage({
                                 snapshot={sourceManagementSnapshot}
                                 deviceSyncStateService={localHostServices.deviceSyncStateService}
                                 onOpenRemoteConnection={onOpenRemoteWorkspace}
-                                onOpenMigration={requestMigrationDialog}
                               />
                             ) : null
                           ) : activeSection === "remoteDevices" ? (
