@@ -24,17 +24,17 @@ describe("runtime Memory Extraction drain", () => {
 
   it("preserves the default bounded drain used by session close", async () => {
     vi.useFakeTimers();
-    let finished = false;
     const draining = AgentRuntime.prototype.drainMemoryExtractions
       .call({ memoryExtractionScheduler: { drain: () => new Promise<void>(() => {}) } } as never)
-      .then(() => {
-        finished = true;
-      });
+      .then(
+        () => "resolved",
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
     await vi.advanceTimersByTimeAsync(59_999);
-    expect(finished).toBe(false);
+    expect(vi.getTimerCount()).toBe(1);
     await vi.advanceTimersByTimeAsync(1);
-    await draining;
-    expect(finished).toBe(true);
+    expect(await draining).toBe("Memory extraction drain timed out");
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("returns immediately when there is no scheduled work", async () => {

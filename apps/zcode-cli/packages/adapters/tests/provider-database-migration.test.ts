@@ -185,6 +185,7 @@ describe("DB109 会话库正式数据迁移", () => {
     expect(raw("part", "body")).toEqual(parts[0]!.value);
     expect(db.prepare("SELECT * FROM session").get()).toEqual({
       ...sessionBefore,
+      owner_project_path: null,
       time_deleted: null,
       last_outcome: null,
     });

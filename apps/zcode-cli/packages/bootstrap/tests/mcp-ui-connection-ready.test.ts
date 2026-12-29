@@ -28,6 +28,7 @@ describe("MCP App connection readiness", () => {
           },
           onMcpAppConnectionInvalidated: () => () => {},
           unsubscribeMcpResourcesForUi: async () => {},
+          reconnectMcpAppConnection: async () => {},
         },
       };
       const sessions = new Map([[binding.sessionId, record]]);
@@ -36,6 +37,7 @@ describe("MCP App connection readiness", () => {
         hasRuntime: (id) => sessions.has(id),
         activate: async () => {},
         assertCanStop: () => {},
+        validateActivation: async () => {},
         release: async () => {},
       });
       const context = { sessions, sessionLifecycle } as unknown as Parameters<
@@ -78,6 +80,7 @@ describe("MCP App connection readiness", () => {
           waitForMcpAppConnection: vi.fn(async () => source),
           onMcpAppConnectionInvalidated: () => () => {},
           unsubscribeMcpResourcesForUi: async () => {},
+          reconnectMcpAppConnection: async () => {},
         },
       };
       const sessions = new Map<string, typeof record>();
@@ -91,6 +94,7 @@ describe("MCP App connection readiness", () => {
         hasRuntime: (id) => sessions.has(id),
         activate,
         assertCanStop: () => {},
+        validateActivation: async () => {},
         release: async () => {
           sessions.clear();
         },

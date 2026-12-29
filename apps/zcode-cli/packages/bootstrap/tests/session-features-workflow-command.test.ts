@@ -75,7 +75,13 @@ describe("`/workflow` 展开时打 workflow_cmd", () => {
       await app.submitPrompt("use a workflow to ship it");
       await app.submitPrompt("/workflow ship it");
       await app.submitPrompt("thanks");
-      expect(seen).toEqual([undefined, undefined, ["workflow_cmd"], ["workflow_cmd"]]);
+      expect(seen).toEqual([
+        undefined,
+        undefined,
+        ["workflow_cmd"],
+        ["workflow_cmd"],
+        ["workflow_cmd"],
+      ]);
       expect(await featureEntries(sessionStore, app.sessionId)).toEqual([
         { features: ["workflow_cmd"] },
       ]);

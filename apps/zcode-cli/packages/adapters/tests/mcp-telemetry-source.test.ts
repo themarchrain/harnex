@@ -91,6 +91,7 @@ async function discoverPluginMcp(channel: "builtin" | "official-cdn" | "inline")
       dirs: channel === "inline" ? [pluginRoot] : [],
       enabled: true,
       enabledPlugins: { [pluginId]: true },
+      modeEnabledPlugins: { coding: { [pluginId]: true } },
       options: {},
       suppressedBuiltins: [],
     },

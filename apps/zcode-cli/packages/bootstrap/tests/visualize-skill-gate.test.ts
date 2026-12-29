@@ -46,9 +46,9 @@ describe("visualize protocol-only skill discovery", () => {
     "loads skills with a read-only project config directory",
     async () => {
       const directory = join(root, ".agents");
-      const configPath = join(directory, "config.json");
+      const configPath = join(directory, "settings.json");
       const original = JSON.stringify({
-        plugins: { enabledPlugins: { [VISUALIZE_PLUGIN_ID]: true } },
+        plugins: { enabledPlugins: { [VISUALIZE_PLUGIN_ID]: false } },
       });
       await mkdir(directory);
       await writeFile(configPath, original);
@@ -61,7 +61,7 @@ describe("visualize protocol-only skill discovery", () => {
           workingDirectory: root,
         });
         expect(result.skills.some((skill) => skill.pluginId === VISUALIZE_PLUGIN_ID)).toBe(false);
-        expect(result.skills.some((skill) => skill.name === "pdf")).toBe(true);
+        expect(result.skills.some((skill) => skill.name === "skill-creator")).toBe(true);
         expect(await readFile(configPath, "utf8")).toBe(original);
       } finally {
         await chmod(directory, 0o700);
@@ -78,7 +78,7 @@ describe("visualize protocol-only skill discovery", () => {
         JSON.stringify({
           plugins: {
             visualizeDefaultOffMigrated: true,
-            enabledPlugins: { [VISUALIZE_PLUGIN_ID]: true },
+            modeEnabledPlugins: { coding: { [VISUALIZE_PLUGIN_ID]: true } },
           },
         }),
       );
@@ -87,7 +87,7 @@ describe("visualize protocol-only skill discovery", () => {
       expect(outcome.skills.some((skill) => skill.pluginId === VISUALIZE_PLUGIN_ID)).toBe(
         includeVisualize === true,
       );
-      expect(outcome.skills.some((skill) => skill.name === "pdf")).toBe(true);
+      expect(outcome.skills.some((skill) => skill.name === "skill-creator")).toBe(true);
       for (const name of ["visualize", VISUALIZE_SKILL]) {
         if (includeVisualize) {
           const result = await inspectZCodeSkill({ ...options, name });
@@ -107,7 +107,9 @@ describe("visualize protocol-only skill discovery", () => {
         env,
         skipUserConfig: true,
         workingDirectory: root,
-        cliOverrides: { plugins: { enabledPlugins: { [VISUALIZE_PLUGIN_ID]: true } } },
+        cliOverrides: {
+          plugins: { modeEnabledPlugins: { coding: { [VISUALIZE_PLUGIN_ID]: true } } },
+        },
       });
       const appOptions = { includeVisualize } as ZCodeAppOptions;
       const plugins = await resolveStartupPlugins({
@@ -129,7 +131,7 @@ describe("visualize protocol-only skill discovery", () => {
         expect(outcome.skills.some((skill) => skill.pluginId === VISUALIZE_PLUGIN_ID)).toBe(
           includeVisualize === true,
         );
-        expect(outcome.skills.some((skill) => skill.name === "pdf")).toBe(true);
+        expect(outcome.skills.some((skill) => skill.name === "skill-creator")).toBe(true);
       }
     },
   );
@@ -155,7 +157,9 @@ describe("visualize protocol-only skill discovery", () => {
     const configPath = join(root, "config.json");
     await writeFile(
       configPath,
-      JSON.stringify({ plugins: { enabledPlugins: { [VISUALIZE_PLUGIN_ID]: false } } }),
+      JSON.stringify({
+        plugins: { modeEnabledPlugins: { coding: { [VISUALIZE_PLUGIN_ID]: false } } },
+      }),
     );
     const options = {
       env,
@@ -181,13 +185,13 @@ describe("visualize protocol-only skill discovery", () => {
       name: "explicitly enabled",
       plugins: {
         visualizeDefaultOffMigrated: true,
-        enabledPlugins: { [VISUALIZE_PLUGIN_ID]: true },
+        modeEnabledPlugins: { coding: { [VISUALIZE_PLUGIN_ID]: true } },
       },
       expected: true,
     },
     {
       name: "disabled",
-      plugins: { enabledPlugins: { [VISUALIZE_PLUGIN_ID]: false } },
+      plugins: { modeEnabledPlugins: { coding: { [VISUALIZE_PLUGIN_ID]: false } } },
       expected: false,
     },
     {
@@ -263,7 +267,7 @@ describe("visualize protocol-only skill discovery", () => {
     }
     expect(JSON.parse(await readFile(userConfigPath, "utf8")).plugins).toMatchObject({
       visualizeDefaultOffMigrated: true,
-      enabledPlugins: { [VISUALIZE_PLUGIN_ID]: true },
+      modeEnabledPlugins: { coding: { [VISUALIZE_PLUGIN_ID]: true } },
     });
   });
 

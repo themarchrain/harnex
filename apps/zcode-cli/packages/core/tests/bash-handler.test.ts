@@ -372,6 +372,7 @@ describe("bashHandler", () => {
         CLAUDE_CODE_SESSION_ID: "sess_test",
         CLAUDE_PROJECT_DIR: projectRoot,
         CLAUDE_SESSION_ID: "sess_test",
+        HARNEX_PROJECT_DIR: projectRoot,
         ZCODE_PROJECT_DIR: projectRoot,
         ZCODE_SESSION_ID: "sess_test",
       },

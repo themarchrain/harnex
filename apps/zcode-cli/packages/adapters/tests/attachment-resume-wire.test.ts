@@ -249,7 +249,13 @@ describe("attachment history across durable cold resume", () => {
       await f.runtime.persistUserPrompt(createMessageId("path-text"), "Inspect.", [attachment], {
         traceId: "fixture",
       });
-      expect((await f.cold()).history.toRuntimeEntries()).toEqual(f.history.toRuntimeEntries());
+      const restored = (await f.cold()).history.toRuntimeEntries();
+      const expected = f.history.toRuntimeEntries();
+      expect(restored).toHaveLength(expected.length);
+      expect(restored.at(-1)?.time).toEqual(expect.any(Number));
+      expect(
+        restored.map((entry) => ({ message: entry.message, metadata: entry.metadata })),
+      ).toEqual(expected.map((entry) => ({ message: entry.message, metadata: entry.metadata })));
     } finally {
       await f.close();
     }

@@ -67,7 +67,11 @@ describe("Published MCS and search final Anthropic wire", () => {
       parseProviderConfig({
         group: "standard-personal",
         access: { type: "api-key", apiKey: "fixture-not-a-real-key" },
-        api: { type: "anthropic-messages", baseUrl },
+        // 官方平台出站由 proxy-fetch 默认阻断；本用例验证模型规则与 wire 映射，传输固定打到本地测试域名。
+        api: {
+          type: "anthropic-messages",
+          baseUrl: baseUrl.replace("https://zcode.z.ai", "https://mcs-wire.fixture"),
+        },
       }),
     );
     if (!modelConfig.ok || !providerConfig.ok) throw new Error("Incomplete fixture");
@@ -77,7 +81,9 @@ describe("Published MCS and search final Anthropic wire", () => {
     }> = [];
     vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(url, init);
-      expect(request.url).toBe(`${baseUrl}${baseUrl.endsWith("/v1") ? "" : "/v1"}/messages`);
+      expect(request.url).toBe(
+        `${baseUrl.replace("https://zcode.z.ai", "https://mcs-wire.fixture")}${baseUrl.endsWith("/v1") ? "" : "/v1"}/messages`,
+      );
       bodies.push(await request.json());
       return Response.json({
         id: "fixture",

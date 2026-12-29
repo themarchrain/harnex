@@ -305,10 +305,12 @@ it("runs all eight session tools in a standalone CLI process and reopens its SQL
     handler: async ({ body }: { body: unknown }) => {
       try {
         const request = requestSchema.parse(body);
-        const text = request.messages
-          .filter((message) => message.role === "user")
-          .map((message) => JSON.stringify(message.content))
-          .join("\n");
+        const text =
+          [...request.messages]
+            .reverse()
+            .filter((message) => message.role === "user")
+            .map((message) => JSON.stringify(message.content))
+            .find((content) => content.includes("SCT_")) ?? "";
         // 标题 sidecar 也只访问本地 provider，不推进业务场景。
         if (!request.tools?.length) return response(request, "SCT fixture title");
         if (text.includes(ACTOR)) {
@@ -566,6 +568,7 @@ it("runs all eight session tools in a standalone CLI process and reopens its SQL
 }, 90_000);
 
 async function writeConfig(directory: string, baseUrl: string) {
+  await mkdir(join(directory, ".harnex", "cli"), { recursive: true });
   await Promise.all([
     writeFile(
       join(directory, "builtin.json"),
@@ -635,7 +638,7 @@ async function writeConfig(directory: string, baseUrl: string) {
       }),
     ),
     writeFile(
-      join(directory, ".zcode", "cli", "config.json"),
+      join(directory, ".harnex", "cli", "config.json"),
       JSON.stringify({
         features: { memory: false, mcp: false, subagent: false, skill: false },
         plugins: { enabled: false },

@@ -197,7 +197,7 @@ describe("session persistence", () => {
       });
 
       const messages = await store.messages({ sessionID: sessionId });
-      // 首条 prompt 之前是内置 design 插件 SessionStart hook 的隐藏提醒，要找的是用户输入行。
+      // 首条 prompt 之前是环境/模型等隐藏提醒，要找的是用户输入行。
       const userMessage = messages.find(
         (message) =>
           message.info.role === "user" && message.info.semantics?.kind !== "system_reminder",
@@ -2015,18 +2015,18 @@ describe("session persistence", () => {
       const assistantMessages = messages.filter((message) => message.info.role === "assistant");
       const toolParts = parts.filter((part) => part.type === "tool");
 
-      // 公告是 model-only 的 user 消息，各占一条消息和一个 part：首轮输入之前内置 design 插件
-      // SessionStart hook 的上下文，首轮输入附件 environment、model 与 Plan 完整提醒，随后请求前公告 date；
+      // 公告是 model-only 的 user 消息，各占一条消息和一个 part：首轮输入附件 environment、model
+      // 与 Plan 完整提醒，随后请求前公告 date；
       // 第 6 轮的 Plan 精简提醒。
       expect(
         announcements.map((message) => {
           const part = message.parts[0];
           return part?.type === "text" ? part.metadata?.runtimeMessage?.source : undefined;
         }),
-      ).toEqual(["hook_context", "environment", "model", "runtime_mode", "date", "runtime_mode"]);
+      ).toEqual(["environment", "model", "runtime_mode", "date", "runtime_mode"]);
       expect(counts.sessions).toBe(1);
-      expect(counts.messages).toBe(36);
-      expect(counts.parts).toBe(86);
+      expect(counts.messages).toBe(35);
+      expect(counts.parts).toBe(85);
       expect(userMessages).toHaveLength(10);
       expect(assistantMessages).toHaveLength(20);
       expect(toolParts).toHaveLength(10);
@@ -2543,8 +2543,7 @@ describe("session persistence", () => {
 
       expect(result.response).toBe("second answer");
       // 首轮的公告与 agent 列表增量都是持久化的模型可见提醒；恢复后沿用、不重复写入，
-      // 也不展示为用户正文。内置插件的 SessionStart 上下文写在首个 prompt 之前；
-      // 恢复时 hook 输出不变，不再写入第二份。
+      // 也不展示为用户正文。
       expect(
         storedMessages.map((message) => {
           const part = message.parts[0];
@@ -2552,7 +2551,6 @@ describe("session persistence", () => {
           return source ?? message.info.role;
         }),
       ).toEqual([
-        "hook_context",
         "user",
         "environment",
         "model",
@@ -2563,7 +2561,7 @@ describe("session persistence", () => {
         "user",
         "assistant",
       ]);
-      expect(storedMessages[4]?.info.semantics).toMatchObject({
+      expect(storedMessages[3]?.info.semantics).toMatchObject({
         source: "agent_listing_delta",
         transcriptVisibility: "hidden",
         providerVisibility: "visible",
@@ -2578,7 +2576,6 @@ describe("session persistence", () => {
         "user",
         "user",
         "user",
-        "user",
         "assistant",
         "user",
       ]);
@@ -2586,8 +2583,7 @@ describe("session persistence", () => {
         expect.stringContaining("You are ZCode"),
         expect.stringContaining("# Harness"),
         // 环境、模型与日期是历史中的动态公告，按宣告顺序排在首个 prompt 之前。
-        expect.stringContaining("# Context management"),
-        expect.stringContaining("SessionStart hook additional context: "),
+        expect.stringContaining("Write code that reads"),
         expect.stringContaining("# Environment"),
         expect.stringContaining("You are powered by the model named"),
         expect.stringContaining("Available agent types for the Agent tool:"),
@@ -2674,16 +2670,14 @@ describe("session persistence", () => {
       });
       const result = await secondApp.submitPrompt("second prompt");
 
-      // 除两条对话正文外，还恢复首轮持久化的 SessionStart 上下文与 environment、model、
-      // agent 列表、skills、date 公告。
-      expect(resume.messageCount).toBe(8);
-      expect(resume.appliedMessageCount).toBe(8);
+      // 除两条对话正文外，还恢复首轮持久化的 environment、model、agent 列表、skills、date 公告。
+      expect(resume.messageCount).toBe(7);
+      expect(resume.appliedMessageCount).toBe(7);
       expect(result.response).toBe("second answer");
       expect(capturedMessages.map((message) => message.content)).toEqual([
         expect.stringContaining("You are ZCode"),
         expect.stringContaining("# Harness"),
         expect.stringContaining("# Context management"),
-        expect.stringContaining("SessionStart hook additional context: "),
         expect.stringContaining("# Environment"),
         expect.stringContaining("You are powered by the model named"),
         expect.stringContaining("Available agent types for the Agent tool:"),
@@ -2698,6 +2692,7 @@ describe("session persistence", () => {
       expect(liveEventTypes).toEqual([
         SessionEventType.SessionTitleUpdated,
         SessionEventType.SessionResumed,
+        SessionEventType.WorkspaceMcpAdmissionUpdated,
       ]);
     } finally {
       store.close();

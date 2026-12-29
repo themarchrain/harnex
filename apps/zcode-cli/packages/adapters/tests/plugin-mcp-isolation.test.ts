@@ -45,8 +45,9 @@ describe.each([
         config: {
           dirs: official ? [] : [pluginRoot],
           enabled: true,
-          enabledPlugins: official
-            ? { [`${PLUGIN_NAME}@${ZCODE_OFFICIAL_PLUGIN_MARKETPLACE}`]: true }
+          enabledPlugins: {},
+          modeEnabledPlugins: official
+            ? { coding: { [`${PLUGIN_NAME}@${ZCODE_OFFICIAL_PLUGIN_MARKETPLACE}`]: true } }
             : {},
           options: {},
           suppressedBuiltins: [],

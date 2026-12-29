@@ -853,7 +853,7 @@ describe("runtime context announcements", () => {
       // 用户输入里的 $& / $' 不能被当成 String.replace 的替换模式展开。
       [
         "Español $& $'",
-        "- Write the title in Español $&amp; $'. Keep technical terms and code identifiers in their original form.",
+        "- Write the title in Español $& $'. Keep technical terms and code identifiers in their original form.",
       ],
       [null, "- Use the user's primary language."],
     ] as const)(
@@ -863,7 +863,6 @@ describe("runtime context announcements", () => {
           {
             now,
             skillPort,
-            readReplyLanguage: async () => language,
             // Host 端口在场时标题推迟到首轮结束，这时历史里已有语言公告。
             providerRuntimeHeadersPort: {
               shouldRefreshBeforeModelRequest: () => true,
@@ -871,6 +870,12 @@ describe("runtime context announcements", () => {
             },
           },
           { ...config, titleGeneration: { enabled: true } },
+        );
+        const internal = runtime as unknown as AgentRuntimeInternal;
+        internal.messageHistory.addEntries(
+          language === null
+            ? [systemReminderAttachmentEntry("language", languageCleared)]
+            : [systemReminderAttachmentEntry("language", languageBody(language))],
         );
         await runtime.executeTurn("please fix the mobile login button");
         const titleSystem = () =>

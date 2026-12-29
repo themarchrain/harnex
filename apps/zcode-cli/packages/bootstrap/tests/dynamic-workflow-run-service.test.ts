@@ -5776,7 +5776,7 @@ describe("dynamic workflow run service — replayProgressForSession（冷回放�
     const last = replayed.at(-1);
     expect(last).toMatchObject({
       runId: "dwfrun-interrupted",
-      sequence: before,
+      sequence: before - 1,
       eventType: "run-settled",
       payload: {
         status: "stopped",

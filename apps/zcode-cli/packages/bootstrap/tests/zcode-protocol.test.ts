@@ -4488,6 +4488,7 @@ describe("ZCodeProtocolAgentServer", () => {
     });
 
     expect(createdAppOptions[0]?.runtimeConfig?.bashShellSelection).toBeUndefined();
+    await vi.waitFor(() => expect(shellInitializations).toHaveLength(1));
     expect(shellInitializations[0]).toMatchObject({
       source: expect.not.stringMatching(/^user-config$/u),
     });

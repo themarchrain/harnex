@@ -411,7 +411,7 @@ async function nextTask(): Promise<void> {
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
 }
 
-it("timeout reports failure but retains store until the actual owner drain completes", async () => {
+it("retains store until the actual owner drain completes and memoizes close", async () => {
   vi.useFakeTimers();
   const drain = deferred<void>();
   const closeStore = vi.fn();
@@ -431,16 +431,15 @@ it("timeout reports failure but retains store until the actual owner drain compl
   } as never);
   try {
     const closing = facade.close!();
-    const failed = expect(closing).rejects.toThrow();
     await vi.advanceTimersByTimeAsync(6001);
-    await failed;
     expect(closeStore).not.toHaveBeenCalled();
     expect(closeExecution).not.toHaveBeenCalled();
     drain.resolve();
-    await vi.runAllTimersAsync();
+    await closing;
     expect(closeStore).toHaveBeenCalledOnce();
     expect(closeExecution).toHaveBeenCalledOnce();
-    await expect(facade.close!()).rejects.toThrow();
+    await facade.close!();
+    expect(closeStore).toHaveBeenCalledOnce();
   } finally {
     drain.resolve();
     vi.useRealTimers();

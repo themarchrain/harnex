@@ -263,7 +263,13 @@ describe("plugin sensitive option storage", () => {
     const workspace = { workspacePath: root, workspaceKey: root };
     try {
       await writePluginManifest(pluginRoot);
-      await writeTestFile(userConfigPath, JSON.stringify({ plugins: { dirs: [pluginRoot] } }));
+      await writeTestFile(
+        userConfigPath,
+        JSON.stringify({
+          plugins: { dirs: [pluginRoot] },
+          storage: { dir: join(FAKE_HOME, ".harnex", "cli") },
+        }),
+      );
 
       await configurePlugin(context, {
         workspace,

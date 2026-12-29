@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@zcode/adapters/config", () => ({
   createConfig: mocks.config,
+  createConfigWithPluginMigrations: async (options: unknown) => mocks.config(options),
   resolvePath: (path: string) => path,
 }));
 vi.mock("../src/plugins.js", () => ({

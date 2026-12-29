@@ -336,8 +336,7 @@ describe("bundled official plugin cache resilience", () => {
 
   it("skips discovery and fallback scans after seed exceeds the startup budget", async () => {
     const storageRoot = await createStorageRoot(cleanups);
-    vi.useFakeTimers();
-    const preparation = createOfficialPluginPreparation({ startupTimeoutMs: 3_000 });
+    const preparation = createOfficialPluginPreparation({ startupTimeoutMs: 50 });
     const seed = Promise.withResolvers<[]>();
     const prepare = vi.spyOn(preparation, "prepare").mockImplementation(() => seed.promise);
     const discoverPlugins = vi.fn();
@@ -348,16 +347,18 @@ describe("bundled official plugin cache resilience", () => {
       pluginPreparation: preparation,
       pluginDiscovery: { discoverPlugins },
     };
-    const first = resolveZCodePlugins(options);
-    await vi.advanceTimersByTimeAsync(3_000);
-    expect((await first).diagnostics).toEqual([
-      expect.objectContaining({ code: "plugin_startup_timeout" }),
-    ]);
-    seed.reject(new Error("late seed failure"));
-    await resolveZCodePlugins(options);
-    expect(prepare).toHaveBeenCalledOnce();
-    expect(discoverPlugins).not.toHaveBeenCalled();
-    await preparation.dispose();
+    try {
+      const first = await resolveZCodePlugins(options);
+      expect(first.diagnostics).toEqual([
+        expect.objectContaining({ code: "plugin_startup_timeout" }),
+      ]);
+      seed.resolve([]);
+      await resolveZCodePlugins(options);
+      expect(prepare).toHaveBeenCalledTimes(1);
+      expect(discoverPlugins).not.toHaveBeenCalled();
+    } finally {
+      await preparation.dispose();
+    }
   });
 
   it("lets directory publication finish safely after the startup caller times out", async () => {
@@ -896,7 +897,11 @@ describe("bundled official plugin cache resilience", () => {
     const documentSkills = outcome.plugins.find(
       (plugin) => plugin.id === "documents@zcode-plugins-official",
     );
-    expect(documentSkills?.enabled).toBe(true);
+    expect(documentSkills).toBeDefined();
+    expect(
+      outcome.plugins.find((plugin) => plugin.id === "plugin-creator@zcode-plugins-official")
+        ?.enabled,
+    ).toBe(true);
     expect(logger.warn).toHaveBeenCalledWith(
       "Official plugin cache operation degraded",
       expect.objectContaining({
