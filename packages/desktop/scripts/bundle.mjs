@@ -286,6 +286,7 @@ function printHelp() {
   --arch, -a <x64|arm64>       目标 CPU 架构，默认 arm64
   --skip-prepare               跳过 prepare:runtime-assets
   --skip-build                 跳过 pnpm build
+  --publish <policy>           透传 electron-builder publish 策略 (onTag|onTagOrDraft|always|never)
   --dry-run                    只打印最终命令，不执行打包
   -h, --help                   查看帮助
 
@@ -311,12 +312,15 @@ function normalizeArch(rawArch) {
   return normalizedArch;
 }
 
+const validPublishPolicies = new Set(["onTag", "onTagOrDraft", "always", "never"]);
+
 function parseArgs(argv) {
   const options = {
     os: process.env.ZCODE_TARGET_OS ?? null,
     arch: process.env.ZCODE_TARGET_ARCH ?? null,
     skipPrepare: process.env.ZCODE_SKIP_PREPARE === "1",
     skipBuild: process.env.ZCODE_SKIP_BUILD === "1",
+    publish: null,
     dryRun: false,
     positionals: [],
   };
@@ -345,6 +349,17 @@ function parseArgs(argv) {
 
     if (arg === "--skip-build") {
       options.skipBuild = true;
+      continue;
+    }
+
+    if (arg === "--publish") {
+      options.publish = argv[index + 1] ?? null;
+      index += 1;
+      continue;
+    }
+
+    if (arg.startsWith("--publish=")) {
+      options.publish = arg.slice("--publish=".length);
       continue;
     }
 
@@ -387,11 +402,16 @@ function parseArgs(argv) {
   const resolvedOs = normalizeOs(options.os ?? positionalOs ?? DEFAULT_TARGET_OS);
   const resolvedArch = normalizeArch(options.arch ?? positionalArch ?? DEFAULT_TARGET_ARCH);
 
+  if (options.publish !== null && !validPublishPolicies.has(options.publish)) {
+    throw new Error(`不支持的 publish 策略: ${options.publish}`);
+  }
+
   return {
     os: resolvedOs,
     arch: resolvedArch,
     skipPrepare: options.skipPrepare,
     skipBuild: options.skipBuild,
+    publish: options.publish,
     dryRun: options.dryRun,
   };
 }
@@ -732,7 +752,7 @@ function verifyPackagedRuntimeDependencies(os, arch) {
 }
 
 async function main() {
-  const { os, arch, skipPrepare, skipBuild, dryRun } = parseArgs(process.argv.slice(2));
+  const { os, arch, skipPrepare, skipBuild, publish, dryRun } = parseArgs(process.argv.slice(2));
   const buildArgs = [
     "exec",
     "electron-builder",
@@ -740,6 +760,7 @@ async function main() {
     "electron-builder.config.js",
     osBuilderFlagMap[os],
     archBuilderFlagMap[arch],
+    ...(publish ? ["--publish", publish] : []),
   ];
 
   console.log(`[bundle] target=${os}/${arch}`);

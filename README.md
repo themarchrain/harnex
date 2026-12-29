@@ -153,6 +153,18 @@ pnpm bundle:desktop -- --help
 sudo xattr -rd com.apple.quarantine /Applications/Harnex.app
 ```
 
+### Windows Release 与自动更新
+
+仓库通过 [release-windows.yml](.github/workflows/release-windows.yml) 在推送版本标签（或手动触发 `workflow_dispatch` 并传入 `tag`）时构建并发布 Windows x64 安装包到 [GitHub Releases](https://github.com/themarchrain/harnex/releases)；该工作流不监听 `main` 分支推送或 Pull Request：
+
+- 正式版标签：`vX.Y.Z`（例如 `v0.0.1`），生成正式 Release 与 `Harnex-X.Y.Z-win-x64.exe`、`.blockmap`、`latest.yml`、`SHA256SUMS.txt`。
+- 预发布标签：`vX.Y.Z-beta.N` 等带 `-` 后缀的 semver 标签，自动附加 `--prerelease` 标记。
+
+打包版桌面应用默认连接 `https://github.com/themarchrain/harnex` Releases 检查和下载更新，不发送设备标识或账号凭据：
+
+- 设置页「接受提前收到预览版更新」关闭（默认）时仅检查 `/releases/latest` 正式版本；开启后包含 GitHub Pre-release 预发布版本并兼容回退读取 `latest.yml`。
+- 当前开源 Windows 安装包未附带商业代码签名证书，更新完整性依赖 HTTPS 传输与 `latest.yml` SHA512 校验；若安装包的 `resources/app-update.yml` 声明了非空 `publisherName`，安装前仍会强制执行 Authenticode 验签并校验签名主体。
+
 ### Harnex 命令行版
 
 构建入口为 `pnpm build:zcode`。脚本会依次构建 CLI/TUI、后端和 Web，收集 TUI 的原生库、worker 与运行时依赖，再组装发行包；运行发行包仍需要 Node.js，版本以 `mise.toml` 为准。
