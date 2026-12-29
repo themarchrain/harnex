@@ -23,6 +23,14 @@ const mockWindows: Array<{
 }> = [];
 const dialogShowMessageBoxMock = vi.fn(async () => ({ response: 0 }));
 
+function createMockNetworkSession() {
+  return {
+    setProxy: vi.fn(async (_config: unknown) => {}),
+    closeAllConnections: vi.fn(async () => {}),
+    setCertificateVerifyProc: vi.fn(),
+  };
+}
+
 class FakeNsisUpdater extends EventEmitter {
   autoDownload = true;
   autoInstallOnAppQuit = true;
@@ -32,6 +40,7 @@ class FakeNsisUpdater extends EventEmitter {
   forceDevUpdateConfig = false;
   updateConfigPath: string | null = null;
   installerPath: string | null = null;
+  netSession = createMockNetworkSession();
   verifyUpdateCodeSignature:
     | ((publisherNames: string[], path: string) => Promise<string | null>)
     | null = null;
@@ -110,6 +119,10 @@ vi.mock("../src/main/logger.js", () => ({
 vi.mock("../scripts/powershell-command.mjs", () => ({
   readWindowsAuthenticodeSignature: (...args: unknown[]) =>
     readWindowsAuthenticodeSignatureMock(...args),
+}));
+
+vi.mock("../src/main/browserDataManager.js", () => ({
+  EMBEDDED_BROWSER_PARTITION: "persist:zcode-embedded-browser",
 }));
 
 const realPlatformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
@@ -506,5 +519,83 @@ describe("GitHub Releases auto-update contract", () => {
     });
     expect(requirement).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("desktopNetworkPolicy auto-updater proxy", () => {
+  it("设置页代理留空时 auto-updater 与 embedded-browser 跟随 system，default-session 保持 direct", async () => {
+    const defaultSession = createMockNetworkSession();
+    const embeddedBrowserSession = createMockNetworkSession();
+    const fromPartition = vi.fn(() => embeddedBrowserSession);
+    const networkLogger = { info: vi.fn(), warn: vi.fn() };
+    const { applyDesktopChromiumNetworkPolicies } =
+      await import("../src/main/desktopNetworkPolicy.js");
+
+    for (const settings of [{}, { httpProxy: "   " }]) {
+      defaultSession.setProxy.mockClear();
+      fakeAutoUpdater.netSession.setProxy.mockClear();
+      embeddedBrowserSession.setProxy.mockClear();
+      defaultSession.closeAllConnections.mockClear();
+      fakeAutoUpdater.netSession.closeAllConnections.mockClear();
+      embeddedBrowserSession.closeAllConnections.mockClear();
+      fromPartition.mockClear();
+      networkLogger.info.mockClear();
+      networkLogger.warn.mockClear();
+
+      await applyDesktopChromiumNetworkPolicies(
+        { defaultSession, fromPartition } as never,
+        settings,
+        networkLogger,
+      );
+
+      expect(fromPartition).toHaveBeenCalledWith("persist:zcode-embedded-browser");
+      expect(defaultSession.setProxy).toHaveBeenCalledWith({ mode: "direct" });
+      expect(fakeAutoUpdater.netSession.setProxy).toHaveBeenCalledWith({ mode: "system" });
+      expect(embeddedBrowserSession.setProxy).toHaveBeenCalledWith({ mode: "system" });
+      expect(defaultSession.closeAllConnections).toHaveBeenCalledTimes(1);
+      expect(fakeAutoUpdater.netSession.closeAllConnections).toHaveBeenCalledTimes(1);
+      expect(embeddedBrowserSession.closeAllConnections).toHaveBeenCalledTimes(1);
+      expect(networkLogger.warn).not.toHaveBeenCalled();
+      expect(networkLogger.info).toHaveBeenCalledWith(
+        expect.stringContaining("[desktop-network] auto-updater proxy mode=system"),
+      );
+      expect(networkLogger.info).toHaveBeenCalledWith(
+        expect.stringContaining("[desktop-network] default-session proxy mode=direct"),
+      );
+      expect(networkLogger.info).toHaveBeenCalledWith(
+        expect.stringContaining("[desktop-network] embedded-browser proxy mode=system"),
+      );
+    }
+  });
+
+  it("设置页显式配置代理时 auto-updater 优先使用 fixed_servers", async () => {
+    const defaultSession = createMockNetworkSession();
+    const embeddedBrowserSession = createMockNetworkSession();
+    const fromPartition = vi.fn(() => embeddedBrowserSession);
+    const networkLogger = { info: vi.fn(), warn: vi.fn() };
+    const { applyDesktopChromiumNetworkPolicies } =
+      await import("../src/main/desktopNetworkPolicy.js");
+
+    await applyDesktopChromiumNetworkPolicies(
+      { defaultSession, fromPartition } as never,
+      {
+        httpProxy: "http://127.0.0.1:7890",
+        httpProxyNoProxy: "localhost, 127.0.0.1",
+      },
+      networkLogger,
+    );
+
+    const expected = {
+      mode: "fixed_servers",
+      proxyRules: "http://127.0.0.1:7890",
+      proxyBypassRules: "localhost,127.0.0.1",
+    };
+    expect(fakeAutoUpdater.netSession.setProxy).toHaveBeenCalledWith(expected);
+    expect(defaultSession.setProxy).toHaveBeenCalledWith(expected);
+    expect(embeddedBrowserSession.setProxy).toHaveBeenCalledWith(expected);
+    expect(networkLogger.warn).not.toHaveBeenCalled();
+    expect(networkLogger.info).toHaveBeenCalledWith(
+      expect.stringContaining("[desktop-network] auto-updater proxy mode=fixed_servers"),
+    );
   });
 });

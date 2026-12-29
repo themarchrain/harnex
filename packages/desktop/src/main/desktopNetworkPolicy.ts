@@ -84,7 +84,8 @@ export async function applyDesktopChromiumNetworkPolicies(
       // 从公开入口取得实际传输 Session，避免复制 electron-updater 内部的 partition 名称。
       session: autoUpdater.netSession,
       allowInsecure: false,
-      fallbackProxyMode: "direct" as const,
+      // 更新源为 GitHub Releases；设置页显式代理优先，留空时跟随 OS 系统代理，且不继承 shell 环境变量。
+      fallbackProxyMode: "system" as const,
     },
     {
       name: "embedded-browser",
