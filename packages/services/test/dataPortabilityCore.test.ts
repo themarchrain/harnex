@@ -1,0 +1,1050 @@
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { crc32, deflateRawSync } from "node:zlib";
+import {
+  BACKUP_INVALID_ARCHIVE,
+  BACKUP_INVALID_PASSWORD,
+  BACKUP_PASSWORD_REQUIRED,
+  DATA_PORTABILITY_UNSAFE_PATH,
+  normalizeDataPortabilitySelection,
+} from "@zcode/shared";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  BACKUP_ENVELOPE_MAGIC,
+  CLI_DB_MERGE_OPTIONS,
+  TASKS_INDEX_MERGE_OPTIONS,
+  applyCliConfigMerge,
+  applyDirectoryAssetsMerge,
+  applySqliteMerge,
+  createConsistentSqliteSnapshot,
+  createDataPathsFromRoot,
+  createPreImportLocalSnapshot,
+  decryptArchiveBuffer,
+  encryptArchiveBuffer,
+  extractZipEntriesSafe,
+  inspectZipEntries,
+  isEncryptedArchiveEnvelope,
+  isPortableProviderApiKeyCredentialKey,
+  mergeProviderConfigObjects,
+  mergeSettingsObject,
+  packEntriesToZipBuffer,
+  packEntriesToZipFile,
+  previewCliConfigMerge,
+  previewDirectoryAssetsMerge,
+  previewProviderConfigMerge,
+  previewSettingsMerge,
+  previewSqliteMerge,
+  readZipEntryBuffer,
+} from "../src/data-portability/node.js";
+
+const tempDirs: string[] = [];
+
+async function makeTempDir(prefix = "harnex-portability-test-"): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    // Ensure read-only test directories can be deleted cleanly.
+    await chmod(dir, 0o700).catch(() => undefined);
+    await chmod(join(dir, "ro-source"), 0o700).catch(() => undefined);
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+interface RawZipEntrySpec {
+  name: string;
+  data: Buffer;
+  mode?: number;
+  versionMadeBy?: number;
+  compress?: boolean;
+  declaredUncompressedSize?: number;
+}
+
+/**
+ * 构造原始 ZIP 二进制载荷，用于验证路径穿越、绝对路径、盘符、空字节、符号链接
+ * 以及伪造解压大小的压缩炸弹拦截。
+ */
+function buildRawZip(entries: readonly RawZipEntrySpec[]): Buffer {
+  const localParts: Buffer[] = [];
+  const centralParts: Buffer[] = [];
+  let offset = 0;
+
+  for (const entry of entries) {
+    const nameBuf = Buffer.from(entry.name, "utf-8");
+    const checksum = crc32(entry.data) >>> 0;
+    const compress = Boolean(entry.compress);
+    const payload = compress ? deflateRawSync(entry.data) : entry.data;
+    const method = compress ? 8 : 0;
+    const uncompressedSize = entry.declaredUncompressedSize ?? entry.data.byteLength;
+    const versionMadeBy = entry.versionMadeBy ?? (3 << 8) | 20;
+    const externalAttrs = ((entry.mode ?? 0o100644) << 16) >>> 0;
+
+    const localHeader = Buffer.alloc(30);
+    localHeader.writeUInt32LE(0x04034b50, 0);
+    localHeader.writeUInt16LE(20, 4);
+    localHeader.writeUInt16LE(0, 6);
+    localHeader.writeUInt16LE(method, 8);
+    localHeader.writeUInt16LE(0, 10);
+    localHeader.writeUInt16LE(0, 12);
+    localHeader.writeUInt32LE(checksum, 14);
+    localHeader.writeUInt32LE(payload.byteLength, 18);
+    localHeader.writeUInt32LE(uncompressedSize, 22);
+    localHeader.writeUInt16LE(nameBuf.byteLength, 26);
+    localHeader.writeUInt16LE(0, 28);
+
+    const centralHeader = Buffer.alloc(46);
+    centralHeader.writeUInt32LE(0x02014b50, 0);
+    centralHeader.writeUInt16LE(versionMadeBy, 4);
+    centralHeader.writeUInt16LE(20, 6);
+    centralHeader.writeUInt16LE(0, 8);
+    centralHeader.writeUInt16LE(method, 10);
+    centralHeader.writeUInt16LE(0, 12);
+    centralHeader.writeUInt16LE(0, 14);
+    centralHeader.writeUInt32LE(checksum, 16);
+    centralHeader.writeUInt32LE(payload.byteLength, 20);
+    centralHeader.writeUInt32LE(uncompressedSize, 24);
+    centralHeader.writeUInt16LE(nameBuf.byteLength, 28);
+    centralHeader.writeUInt16LE(0, 30);
+    centralHeader.writeUInt16LE(0, 32);
+    centralHeader.writeUInt16LE(0, 34);
+    centralHeader.writeUInt16LE(0, 36);
+    centralHeader.writeUInt32LE(externalAttrs, 38);
+    centralHeader.writeUInt32LE(offset, 42);
+
+    localParts.push(localHeader, nameBuf, payload);
+    centralParts.push(centralHeader, nameBuf);
+    offset += localHeader.byteLength + nameBuf.byteLength + payload.byteLength;
+  }
+
+  const centralDir = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(centralDir.byteLength, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+
+  return Buffer.concat([...localParts, centralDir, eocd]);
+}
+
+function initTasksIndexDb(
+  dbPath: string,
+  options?: { includeExtraTargetColumn?: boolean; includePurgeTable?: boolean },
+): DatabaseSync {
+  const db = new DatabaseSync(dbPath);
+  db.exec(`
+    PRAGMA foreign_keys = ON;
+    CREATE TABLE hosts (
+      host_id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL
+    );
+    CREATE TABLE projects (
+      project_id TEXT PRIMARY KEY,
+      host_id TEXT NOT NULL REFERENCES hosts(host_id),
+      name TEXT NOT NULL
+    );
+    CREATE TABLE project_roots (
+      project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+      root_path TEXT NOT NULL,
+      PRIMARY KEY (project_id, root_path)
+    );
+    CREATE TABLE task_groups (
+      group_id TEXT PRIMARY KEY,
+      title TEXT NOT NULL
+    );
+    CREATE TABLE tasks (
+      workspace_key TEXT NOT NULL,
+      task_id TEXT NOT NULL,
+      title TEXT NOT NULL
+      ${options?.includeExtraTargetColumn ? ", extra_target_note TEXT DEFAULT 'local-default'" : ""},
+      PRIMARY KEY (workspace_key, task_id)
+    );
+    CREATE TABLE task_group_members (
+      group_id TEXT NOT NULL REFERENCES task_groups(group_id) ON DELETE CASCADE,
+      workspace_key TEXT NOT NULL,
+      task_id TEXT NOT NULL,
+      PRIMARY KEY (workspace_key, task_id)
+    );
+    CREATE TABLE off_peak_tasks (
+      off_peak_task_id TEXT PRIMARY KEY,
+      title TEXT NOT NULL
+    );
+    CREATE TABLE tasks_schema_migration (
+      id TEXT PRIMARY KEY,
+      checksum TEXT NOT NULL
+    );
+    CREATE TABLE schema_migration (
+      id TEXT PRIMARY KEY,
+      checksum TEXT NOT NULL
+    );
+  `);
+  if (options?.includePurgeTable) {
+    db.exec(`
+      CREATE TABLE task_purge (
+        workspace_key TEXT NOT NULL,
+        task_id TEXT NOT NULL,
+        state TEXT NOT NULL CHECK(state IN ('pending', 'deleted')),
+        PRIMARY KEY (workspace_key, task_id)
+      );
+      CREATE TRIGGER task_purge_insert_guard BEFORE INSERT ON tasks
+      WHEN EXISTS(SELECT 1 FROM task_purge WHERE workspace_key=new.workspace_key AND task_id=new.task_id AND state='deleted')
+      BEGIN SELECT RAISE(ABORT, 'task.permanently-deleted'); END;
+    `);
+  }
+  return db;
+}
+
+function initCliDb(
+  dbPath: string,
+  options?: { includeLegacySourceColumn?: boolean },
+): DatabaseSync {
+  const db = new DatabaseSync(dbPath);
+  db.exec(`
+    PRAGMA foreign_keys = ON;
+    CREATE TABLE session (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      title TEXT NOT NULL
+      ${options?.includeLegacySourceColumn ? ", legacy_only_col TEXT" : ""}
+    );
+    CREATE TABLE message (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
+      data TEXT NOT NULL
+    );
+    CREATE TABLE part (
+      id TEXT PRIMARY KEY,
+      message_id TEXT NOT NULL REFERENCES message(id) ON DELETE CASCADE,
+      session_id TEXT NOT NULL,
+      data TEXT NOT NULL
+    );
+    CREATE TABLE todo (
+      session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
+      position INTEGER NOT NULL,
+      content TEXT NOT NULL,
+      PRIMARY KEY (session_id, position)
+    );
+    CREATE TABLE schema_migration (
+      id TEXT PRIMARY KEY,
+      checksum TEXT NOT NULL
+    );
+  `);
+  return db;
+}
+
+describe("data portability shared selection normalization", () => {
+  it("forces includeApiKeys to false when providers is unchecked", () => {
+    expect(
+      normalizeDataPortabilitySelection({
+        sessions: true,
+        settings: false,
+        providers: false,
+        includeApiKeys: true,
+        agentAssets: true,
+        memories: false,
+      }),
+    ).toEqual({
+      sessions: true,
+      settings: false,
+      providers: false,
+      includeApiKeys: false,
+      agentAssets: true,
+      memories: false,
+    });
+  });
+});
+
+describe("archiveCrypto", () => {
+  it("round-trips encrypted payload and detects magic header", () => {
+    const plain = Buffer.from("synthetic-zip-payload-1234567890", "utf-8");
+    const envelope = encryptArchiveBuffer(plain, "s3cr3t-pass!");
+    expect(isEncryptedArchiveEnvelope(envelope)).toBe(true);
+    expect(envelope.subarray(0, BACKUP_ENVELOPE_MAGIC.byteLength)).toEqual(BACKUP_ENVELOPE_MAGIC);
+    expect(isEncryptedArchiveEnvelope(plain)).toBe(false);
+    expect(decryptArchiveBuffer(envelope, "s3cr3t-pass!")).toEqual(plain);
+  });
+
+  it("rejects short password, wrong password, invalid archive, and tampered bytes", () => {
+    const plain = Buffer.from("payload", "utf-8");
+    expect(() => encryptArchiveBuffer(plain, "short7")).toThrowError(
+      expect.objectContaining({ code: BACKUP_PASSWORD_REQUIRED }),
+    );
+    expect(() => encryptArchiveBuffer(plain, "        ")).toThrowError(
+      expect.objectContaining({ code: BACKUP_PASSWORD_REQUIRED }),
+    );
+
+    const envelope = encryptArchiveBuffer(plain, "correct-horse");
+    expect(() => decryptArchiveBuffer(envelope, "1234567")).toThrowError(
+      expect.objectContaining({ code: BACKUP_PASSWORD_REQUIRED }),
+    );
+    expect(() => decryptArchiveBuffer(envelope, "wrong-password")).toThrowError(
+      expect.objectContaining({ code: BACKUP_INVALID_PASSWORD }),
+    );
+
+    // Tamper header (salt/iv bound by AAD), authTag, and ciphertext.
+    const tamperedHeader = Buffer.from(envelope);
+    tamperedHeader[BACKUP_ENVELOPE_MAGIC.byteLength] ^= 0xff;
+    expect(() => decryptArchiveBuffer(tamperedHeader, "correct-horse")).toThrowError(
+      expect.objectContaining({ code: BACKUP_INVALID_PASSWORD }),
+    );
+
+    const tamperedTag = Buffer.from(envelope);
+    tamperedTag[BACKUP_ENVELOPE_MAGIC.byteLength + 32 + 12] ^= 0x01;
+    expect(() => decryptArchiveBuffer(tamperedTag, "correct-horse")).toThrowError(
+      expect.objectContaining({ code: BACKUP_INVALID_PASSWORD }),
+    );
+
+    const tamperedCipher = Buffer.from(envelope);
+    tamperedCipher[tamperedCipher.byteLength - 1] ^= 0x01;
+    expect(() => decryptArchiveBuffer(tamperedCipher, "correct-horse")).toThrowError(
+      expect.objectContaining({ code: BACKUP_INVALID_PASSWORD }),
+    );
+
+    expect(() => decryptArchiveBuffer(Buffer.from("not-an-archive"), "correct-horse")).toThrowError(
+      expect.objectContaining({ code: BACKUP_INVALID_ARCHIVE }),
+    );
+    expect(() =>
+      decryptArchiveBuffer(
+        BACKUP_ENVELOPE_MAGIC.subarray(0, BACKUP_ENVELOPE_MAGIC.byteLength),
+        "correct-horse",
+      ),
+    ).toThrowError(expect.objectContaining({ code: BACKUP_INVALID_ARCHIVE }));
+  });
+});
+
+describe("zipArchive", () => {
+  it("packs and safely extracts multi-file archives via buffer and file", async () => {
+    const root = await makeTempDir();
+    const srcFile = join(root, "source.txt");
+    await writeFile(srcFile, "from-disk-content", "utf-8");
+
+    const zipPath = join(root, "archive.zip");
+    await packEntriesToZipFile(
+      [
+        { archivePath: "manifest.json", content: JSON.stringify({ formatVersion: 1 }) },
+        { archivePath: "nested/source.txt", filePath: srcFile },
+      ],
+      zipPath,
+    );
+
+    const entries = await inspectZipEntries(zipPath);
+    expect(entries.map((item) => item.path)).toEqual(["manifest.json", "nested/source.txt"]);
+    const manifestBuf = await readZipEntryBuffer(zipPath, "manifest.json");
+    expect(manifestBuf?.toString("utf-8")).toBe(JSON.stringify({ formatVersion: 1 }));
+
+    const extractDir = join(root, "extracted");
+    const result = await extractZipEntriesSafe(zipPath, extractDir);
+    expect(result.fileCount).toBe(2);
+    expect(await readFile(join(extractDir, "nested", "source.txt"), "utf-8")).toBe(
+      "from-disk-content",
+    );
+
+    const zipBuffer = await packEntriesToZipBuffer([{ archivePath: "a/b.txt", content: "ok" }]);
+    const bufExtractDir = join(root, "extracted-buf");
+    await extractZipEntriesSafe(zipBuffer, bufExtractDir);
+    expect(await readFile(join(bufExtractDir, "a", "b.txt"), "utf-8")).toBe("ok");
+  });
+
+  it("rejects zip-slip, absolute paths, drive prefixes, null bytes, symlinks, and over-limit bombs", async () => {
+    const root = await makeTempDir();
+    const outDir = join(root, "out");
+
+    const unsafePayloads = [
+      buildRawZip([{ name: "../escape.txt", data: Buffer.from("x") }]),
+      buildRawZip([{ name: "/etc/passwd", data: Buffer.from("x") }]),
+      buildRawZip([{ name: "C:/Windows/win.ini", data: Buffer.from("x") }]),
+      buildRawZip([{ name: "dir\\escape.txt", data: Buffer.from("x") }]),
+      buildRawZip([{ name: "bad\0name.txt", data: Buffer.from("x") }]),
+      buildRawZip([
+        {
+          name: "evil-link",
+          data: Buffer.from("/etc/hosts"),
+          mode: 0o120777,
+          versionMadeBy: (3 << 8) | 20,
+        },
+      ]),
+    ];
+
+    for (const payload of unsafePayloads) {
+      await expect(extractZipEntriesSafe(payload, outDir)).rejects.toMatchObject({
+        code: DATA_PORTABILITY_UNSAFE_PATH,
+      });
+    }
+
+    // Forged header uncompressedSize smaller than real deflated payload.
+    const bigPayload = Buffer.alloc(4096, 0x41);
+    const bombZip = buildRawZip([
+      {
+        name: "bomb.txt",
+        data: bigPayload,
+        compress: true,
+        declaredUncompressedSize: 1,
+      },
+    ]);
+    await expect(
+      extractZipEntriesSafe(bombZip, outDir, { maxTotalBytes: 256, maxSingleFileBytes: 256 }),
+    ).rejects.toMatchObject({ code: BACKUP_INVALID_ARCHIVE });
+
+    const manyEntriesZip = buildRawZip([
+      { name: "f1.txt", data: Buffer.from("1") },
+      { name: "f2.txt", data: Buffer.from("2") },
+      { name: "f3.txt", data: Buffer.from("3") },
+    ]);
+    await expect(
+      extractZipEntriesSafe(manyEntriesZip, outDir, { maxEntries: 2 }),
+    ).rejects.toMatchObject({ code: BACKUP_INVALID_ARCHIVE });
+  });
+});
+
+describe("sqliteMerge", () => {
+  it("snapshots WAL databases from writable and read-only directories without mutating source", async () => {
+    const root = await makeTempDir();
+    const roDir = join(root, "ro-source");
+    await mkdir(roDir, { recursive: true });
+    const sourcePath = join(roDir, "tasks-index.sqlite");
+    const db = initTasksIndexDb(sourcePath);
+    db.exec("PRAGMA journal_mode = WAL;");
+    db.exec("PRAGMA wal_autocheckpoint = 0;");
+    db.prepare("INSERT INTO hosts (host_id, kind) VALUES (?, ?)").run("h1", "local");
+    db.prepare("INSERT INTO projects (project_id, host_id, name) VALUES (?, ?, ?)").run(
+      "p1",
+      "h1",
+      "Project One",
+    );
+    db.prepare("INSERT INTO tasks (workspace_key, task_id, title) VALUES (?, ?, ?)").run(
+      "/ws/1",
+      "t-wal",
+      "WAL Task",
+    );
+    // Keep WAL file active without closing/checkpointing yet.
+    const beforeMainStat = await stat(sourcePath);
+    const snapshotWritable = join(root, "snap-writable.sqlite");
+    await createConsistentSqliteSnapshot(sourcePath, snapshotWritable);
+    db.close();
+
+    // Test read-only directory fallback with sidecar WAL present.
+    const roDb = new DatabaseSync(sourcePath);
+    roDb.exec("PRAGMA wal_autocheckpoint = 0;");
+    roDb
+      .prepare("INSERT INTO tasks (workspace_key, task_id, title) VALUES (?, ?, ?)")
+      .run("/ws/1", "t-ro", "RO WAL Task");
+    // Leave the WAL file in place while making the source directory read-only.
+    await chmod(roDir, 0o555);
+    const snapshotRo = join(root, "snap-ro.sqlite");
+    try {
+      await createConsistentSqliteSnapshot(sourcePath, snapshotRo);
+    } finally {
+      roDb.close();
+      await chmod(roDir, 0o700);
+    }
+
+    const checkWritable = new DatabaseSync(snapshotWritable, { readOnly: true });
+    expect(checkWritable.prepare("SELECT task_id FROM tasks ORDER BY task_id").all()).toEqual([
+      { task_id: "t-wal" },
+    ]);
+    checkWritable.close();
+
+    const checkRo = new DatabaseSync(snapshotRo, { readOnly: true });
+    expect(checkRo.prepare("SELECT task_id FROM tasks ORDER BY task_id").all()).toEqual([
+      { task_id: "t-ro" },
+      { task_id: "t-wal" },
+    ]);
+    checkRo.close();
+
+    const afterMainStat = await stat(sourcePath);
+    expect(afterMainStat.size).toBe(beforeMainStat.size);
+  });
+
+  it("merges tasks-index.sqlite with FK order, column intersection, purge guard, idempotency, and zero-write dry run", async () => {
+    const root = await makeTempDir();
+    const sourcePath = join(root, "src-tasks.sqlite");
+    const targetPath = join(root, "dst-tasks.sqlite");
+
+    const src = initTasksIndexDb(sourcePath);
+    src.prepare("INSERT INTO hosts (host_id, kind) VALUES (?, ?)").run("h1", "local");
+    src
+      .prepare("INSERT INTO projects (project_id, host_id, name) VALUES (?, ?, ?)")
+      .run("p1", "h1", "Source Project");
+    src
+      .prepare("INSERT INTO project_roots (project_id, root_path) VALUES (?, ?)")
+      .run("p1", "/ws/src");
+    src.prepare("INSERT INTO task_groups (group_id, title) VALUES (?, ?)").run("g1", "Group 1");
+    src
+      .prepare("INSERT INTO tasks (workspace_key, task_id, title) VALUES (?, ?, ?)")
+      .run("/ws/src", "t-shared", "Source Title Should Not Overwrite");
+    src
+      .prepare("INSERT INTO tasks (workspace_key, task_id, title) VALUES (?, ?, ?)")
+      .run("/ws/src", "t-new", "New Source Task");
+    src
+      .prepare("INSERT INTO tasks (workspace_key, task_id, title) VALUES (?, ?, ?)")
+      .run("/ws/src", "t-purged", "Purged Task Should Stay Deleted");
+    src
+      .prepare("INSERT INTO task_group_members (group_id, workspace_key, task_id) VALUES (?, ?, ?)")
+      .run("g1", "/ws/src", "t-new");
+    src
+      .prepare("INSERT INTO off_peak_tasks (off_peak_task_id, title) VALUES (?, ?)")
+      .run("op-1", "Skip Me");
+    src
+      .prepare("INSERT INTO tasks_schema_migration (id, checksum) VALUES (?, ?)")
+      .run("0001", "src-checksum");
+    src
+      .prepare("INSERT INTO schema_migration (id, checksum) VALUES (?, ?)")
+      .run("0001", "src-schema");
+    src.close();
+
+    const dst = initTasksIndexDb(targetPath, {
+      includeExtraTargetColumn: true,
+      includePurgeTable: true,
+    });
+    dst
+      .prepare("INSERT INTO tasks (workspace_key, task_id, title) VALUES (?, ?, ?)")
+      .run("/ws/src", "t-shared", "Existing Local Title");
+    dst
+      .prepare("INSERT INTO tasks (workspace_key, task_id, title) VALUES (?, ?, ?)")
+      .run("/ws/local", "t-local", "Local Only Task");
+    dst
+      .prepare("INSERT INTO task_purge (workspace_key, task_id, state) VALUES (?, ?, ?)")
+      .run("/ws/src", "t-purged", "deleted");
+    dst.close();
+
+    const beforeBytes = await readFile(targetPath);
+    const preview = await previewSqliteMerge(sourcePath, targetPath, TASKS_INDEX_MERGE_OPTIONS);
+    const afterPreviewBytes = await readFile(targetPath);
+    expect(afterPreviewBytes.equals(beforeBytes)).toBe(true);
+
+    const tasksPreview = preview.tables.find((row) => row.table === "tasks");
+    expect(tasksPreview).toEqual({
+      table: "tasks",
+      sourceRows: 3,
+      willAdd: 1,
+      willSkip: 2,
+    });
+    expect(preview.tables.some((row) => row.table === "off_peak_tasks")).toBe(false);
+    expect(preview.tables.some((row) => row.table === "tasks_schema_migration")).toBe(false);
+    expect(preview.tables.some((row) => row.table === "schema_migration")).toBe(false);
+
+    const firstApply = await applySqliteMerge(sourcePath, targetPath, TASKS_INDEX_MERGE_OPTIONS);
+    expect(firstApply.tables.find((row) => row.table === "tasks")?.willAdd).toBe(1);
+    expect(firstApply.tables.find((row) => row.table === "tasks")?.willSkip).toBe(2);
+
+    // Repeating the merge must be strictly idempotent.
+    const secondApply = await applySqliteMerge(sourcePath, targetPath, TASKS_INDEX_MERGE_OPTIONS);
+    expect(secondApply.totalWillAdd).toBe(0);
+
+    const verify = new DatabaseSync(targetPath, { readOnly: true });
+    expect(
+      verify.prepare("SELECT task_id, title, extra_target_note FROM tasks ORDER BY task_id").all(),
+    ).toEqual([
+      { task_id: "t-local", title: "Local Only Task", extra_target_note: "local-default" },
+      { task_id: "t-new", title: "New Source Task", extra_target_note: "local-default" },
+      {
+        task_id: "t-shared",
+        title: "Existing Local Title",
+        extra_target_note: "local-default",
+      },
+    ]);
+    expect(verify.prepare("SELECT COUNT(*) AS count FROM off_peak_tasks").get()).toEqual({
+      count: 0,
+    });
+    expect(verify.prepare("SELECT COUNT(*) AS count FROM tasks_schema_migration").get()).toEqual({
+      count: 0,
+    });
+    verify.close();
+  });
+
+  it("merges cli/db/db.sqlite with FK order and column differences while skipping schema_migration", async () => {
+    const root = await makeTempDir();
+    const sourcePath = join(root, "src-cli.sqlite");
+    const targetPath = join(root, "dst-cli.sqlite");
+
+    const src = initCliDb(sourcePath, { includeLegacySourceColumn: true });
+    src
+      .prepare("INSERT INTO session (id, project_id, title, legacy_only_col) VALUES (?, ?, ?, ?)")
+      .run("s1", "proj", "Shared Source", "legacy");
+    src
+      .prepare("INSERT INTO session (id, project_id, title, legacy_only_col) VALUES (?, ?, ?, ?)")
+      .run("s2", "proj", "New Session", "legacy");
+    src
+      .prepare("INSERT INTO message (id, session_id, data) VALUES (?, ?, ?)")
+      .run("m1", "s2", "{}");
+    src
+      .prepare("INSERT INTO part (id, message_id, session_id, data) VALUES (?, ?, ?, ?)")
+      .run("pt1", "m1", "s2", "{}");
+    src
+      .prepare("INSERT INTO todo (session_id, position, content) VALUES (?, ?, ?)")
+      .run("s2", 0, "do thing");
+    src.prepare("INSERT INTO schema_migration (id, checksum) VALUES (?, ?)").run("0001", "skip-me");
+    src.close();
+
+    const dst = initCliDb(targetPath);
+    dst
+      .prepare("INSERT INTO session (id, project_id, title) VALUES (?, ?, ?)")
+      .run("s1", "proj", "Existing Local Session");
+    dst.close();
+
+    const preview = await previewSqliteMerge(sourcePath, targetPath, CLI_DB_MERGE_OPTIONS);
+    expect(preview.tables.find((row) => row.table === "session")).toEqual({
+      table: "session",
+      sourceRows: 2,
+      willAdd: 1,
+      willSkip: 1,
+    });
+
+    const applied = await applySqliteMerge(sourcePath, targetPath, CLI_DB_MERGE_OPTIONS);
+    expect(applied.totalWillAdd).toBe(4);
+    expect(applied.tables.some((row) => row.table === "schema_migration")).toBe(false);
+
+    const repeat = await applySqliteMerge(sourcePath, targetPath, CLI_DB_MERGE_OPTIONS);
+    expect(repeat.totalWillAdd).toBe(0);
+
+    const verify = new DatabaseSync(targetPath, { readOnly: true });
+    expect(verify.prepare("SELECT id, title FROM session ORDER BY id").all()).toEqual([
+      { id: "s1", title: "Existing Local Session" },
+      { id: "s2", title: "New Session" },
+    ]);
+    expect(verify.prepare("SELECT COUNT(*) AS count FROM schema_migration").get()).toEqual({
+      count: 0,
+    });
+    verify.close();
+  });
+});
+
+describe("settingsWhitelist and providerConfigPortability", () => {
+  it("filters forbidden fields and preserves target dataBaseDir in merge and overwrite modes", () => {
+    const sourceRaw = {
+      locale: "en-US",
+      scrollSentMessageToTopEnabled: false,
+      messageStreamShowTodos: true,
+      dataBaseDir: "/old/machine/home",
+      accountConnections: { active: true },
+      activeAccountId: "acct-1",
+      providerFamilyConnections: { bigmodel: true },
+      providerFamilyDomain: "bigmodel",
+      bigmodelToken: "should-drop",
+      zaiState: "should-drop",
+      codingPlanActive: true,
+      telemetryEnabled: true,
+      armsRumId: "should-drop",
+      "zcode-site-enabled": true,
+      "image-search-setting": true,
+    };
+    const targetRaw = {
+      locale: "zh-CN",
+      dataBaseDir: "/new/machine/home",
+      memoryEnabled: true,
+    };
+
+    const previewMerge = previewSettingsMerge(sourceRaw, targetRaw, "merge");
+    expect(previewMerge.willAdd).toBe(2);
+    expect(previewMerge.willSkip).toBe(1);
+    expect(previewMerge.willOverwrite).toBe(0);
+    expect(previewMerge.filteredOutKeys).toContain("dataBaseDir");
+    expect(previewMerge.filteredOutKeys).toContain("accountConnections");
+    expect(previewMerge.filteredOutKeys).toContain("telemetryEnabled");
+
+    const merged = mergeSettingsObject(sourceRaw, targetRaw, "merge");
+    expect(merged.merged).toEqual({
+      locale: "zh-CN",
+      dataBaseDir: "/new/machine/home",
+      memoryEnabled: true,
+      scrollSentMessageToTopEnabled: false,
+      messageStreamShowTodos: true,
+    });
+
+    const overwritten = mergeSettingsObject(sourceRaw, targetRaw, "overwrite");
+    expect(overwritten.willOverwrite).toBe(1);
+    expect(overwritten.merged).toEqual({
+      locale: "en-US",
+      dataBaseDir: "/new/machine/home",
+      memoryEnabled: true,
+      scrollSentMessageToTopEnabled: false,
+      messageStreamShowTodos: true,
+    });
+  });
+
+  it("filters provider config account entries, honors includeApiKeys, and classifies credential keys", () => {
+    const sourceProviderConfig = {
+      schemaVersion: 1,
+      config: {
+        providerOrder: ["account:bigmodel", "custom-openai", "custom-anthropic"],
+        providerConfigRules: {
+          providerRules: [
+            {
+              providerId: "account:bigmodel",
+              config: {
+                access: { type: "zhipu-account", accountType: "bigmodel", mode: "start-plan" },
+              },
+            },
+            {
+              providerId: "custom-openai",
+              providerName: "Source OpenAI",
+              config: {
+                access: { type: "api-key", apiKey: "sk-synth-openai-src" },
+                api: { type: "openai-chat-completions", baseUrl: "https://example.invalid/v1" },
+              },
+            },
+            {
+              providerId: "custom-anthropic",
+              providerName: "Custom Anthropic",
+              config: {
+                access: { type: "api-key", apiKey: "sk-synth-anthropic-src" },
+                api: { type: "anthropic-messages", baseUrl: "https://example.invalid" },
+              },
+            },
+          ],
+        },
+        modelConfigRules: {
+          providerModelRules: [
+            { providerId: "account:bigmodel", modelId: "glm-x", config: {} },
+            { providerId: "custom-anthropic", modelId: "claude-x", config: {} },
+          ],
+          manualProviderModelRules: [],
+        },
+        defaultModelSelection: { providerId: "account:bigmodel", modelId: "glm-x" },
+      },
+    };
+    const targetProviderConfig = {
+      schemaVersion: 1,
+      config: {
+        providerOrder: ["custom-openai"],
+        providerConfigRules: {
+          providerRules: [
+            {
+              providerId: "custom-openai",
+              providerName: "Target OpenAI",
+              config: {
+                access: { type: "api-key", apiKey: "sk-synth-openai-target" },
+                api: { type: "openai-chat-completions", baseUrl: "https://local.invalid/v1" },
+              },
+            },
+          ],
+        },
+        modelConfigRules: { providerModelRules: [], manualProviderModelRules: [] },
+      },
+    };
+
+    const preview = previewProviderConfigMerge(
+      sourceProviderConfig,
+      targetProviderConfig,
+      "merge",
+      { includeApiKeys: false },
+    );
+    expect(preview.removedProviderIds).toEqual(["account:bigmodel"]);
+    expect(preview.apiKeyAddCount).toBe(0);
+
+    const mergedWithoutKeys = mergeProviderConfigObjects(
+      sourceProviderConfig,
+      targetProviderConfig,
+      "merge",
+      { includeApiKeys: false },
+    );
+    const mergedRules = (
+      (mergedWithoutKeys.merged.config as Record<string, unknown>).providerConfigRules as Record<
+        string,
+        unknown
+      >
+    ).providerRules as Array<Record<string, unknown>>;
+    expect(mergedRules.map((item) => item.providerId)).toEqual([
+      "custom-openai",
+      "custom-anthropic",
+    ]);
+    const addedAnthropicAccess = (mergedRules[1]!.config as Record<string, unknown>)
+      .access as Record<string, unknown>;
+    expect(addedAnthropicAccess.apiKey).toBeUndefined();
+
+    const overwrittenWithoutKeys = mergeProviderConfigObjects(
+      sourceProviderConfig,
+      targetProviderConfig,
+      "overwrite",
+      { includeApiKeys: false },
+    );
+    const overwrittenRules = (
+      (overwrittenWithoutKeys.merged.config as Record<string, unknown>)
+        .providerConfigRules as Record<string, unknown>
+    ).providerRules as Array<Record<string, unknown>>;
+    expect(
+      ((overwrittenRules[0]!.config as Record<string, unknown>).access as Record<string, unknown>)
+        .apiKey,
+    ).toBe("sk-synth-openai-target");
+
+    const overwrittenWithKeys = mergeProviderConfigObjects(
+      sourceProviderConfig,
+      targetProviderConfig,
+      "overwrite",
+      { includeApiKeys: true },
+    );
+    expect(overwrittenWithKeys.apiKeyOverwriteCount).toBe(1);
+    expect(overwrittenWithKeys.apiKeyAddCount).toBe(1);
+
+    // Allowed portable provider API key credential keys.
+    expect(isPortableProviderApiKeyCredentialKey("provider:openai:api-key")).toBe(true);
+    expect(isPortableProviderApiKeyCredentialKey("provider:custom-llm:api_key")).toBe(true);
+    expect(isPortableProviderApiKeyCredentialKey("provider-api-key:anthropic")).toBe(true);
+    expect(isPortableProviderApiKeyCredentialKey("model-provider:openrouter:apiKey")).toBe(true);
+    expect(isPortableProviderApiKeyCredentialKey("api-key:gemini")).toBe(true);
+
+    // Rejected non-portable credential keys.
+    expect(isPortableProviderApiKeyCredentialKey("oauth:bigmodel:access_token")).toBe(false);
+    expect(isPortableProviderApiKeyCredentialKey("oauth:active_provider")).toBe(false);
+    expect(isPortableProviderApiKeyCredentialKey("zcodejwttoken")).toBe(false);
+    expect(
+      isPortableProviderApiKeyCredentialKey(
+        "account-provider:coding-plan:bigmodel:account:user1:api-key",
+      ),
+    ).toBe(false);
+    expect(isPortableProviderApiKeyCredentialKey("provider:account:foo:api-key")).toBe(false);
+    expect(isPortableProviderApiKeyCredentialKey("connection-profile:p1:password")).toBe(false);
+    expect(
+      isPortableProviderApiKeyCredentialKey("connection-profile:p1:private-key-passphrase"),
+    ).toBe(false);
+    expect(isPortableProviderApiKeyCredentialKey("remote-server:s1:token")).toBe(false);
+    expect(isPortableProviderApiKeyCredentialKey("ssh:host:key")).toBe(false);
+    expect(isPortableProviderApiKeyCredentialKey("server:srv1:token")).toBe(false);
+    expect(isPortableProviderApiKeyCredentialKey("device:d1:token")).toBe(false);
+    expect(isPortableProviderApiKeyCredentialKey("relay:c1:token")).toBe(false);
+    expect(isPortableProviderApiKeyCredentialKey("mcp:oauth:abc123")).toBe(false);
+    expect(isPortableProviderApiKeyCredentialKey("bot:b1:credential")).toBe(false);
+    expect(isPortableProviderApiKeyCredentialKey("bot:b1:webhook-secret")).toBe(false);
+    expect(isPortableProviderApiKeyCredentialKey("unknown-secret-key")).toBe(false);
+  });
+});
+
+describe("agentAssetsAndMemories", () => {
+  it("excludes plugins/*/data and cache, handles merge vs overwrite, and rejects symlinks", async () => {
+    const root = await makeTempDir();
+    const srcRoot = join(root, "src-data");
+    const dstRoot = join(root, "dst-data");
+
+    await mkdir(join(srcRoot, "skills", "s1"), { recursive: true });
+    await mkdir(join(srcRoot, "commands"), { recursive: true });
+    await mkdir(join(srcRoot, "agents"), { recursive: true });
+    await mkdir(join(srcRoot, "cli", "plugins", "my-plugin", "data"), { recursive: true });
+    await mkdir(join(srcRoot, "cli", "plugins", "my-plugin", "cache"), { recursive: true });
+    await mkdir(join(srcRoot, "cli", "memories", "projects", "demo-0123456789abcdef", "memory"), {
+      recursive: true,
+    });
+    await writeFile(join(srcRoot, "AGENTS.md"), "source-agents-md", "utf-8");
+    await writeFile(join(srcRoot, "skills", "s1", "SKILL.md"), "skill-src", "utf-8");
+    await writeFile(join(srcRoot, "commands", "c1.md"), "cmd-src", "utf-8");
+    await writeFile(join(srcRoot, "agents", "a1.md"), "agent-src", "utf-8");
+    await writeFile(join(srcRoot, "cli", "plugins", "my-plugin", "plugin.json"), "{}", "utf-8");
+    await writeFile(
+      join(srcRoot, "cli", "plugins", "my-plugin", "data", "runtime.json"),
+      "skip",
+      "utf-8",
+    );
+    await writeFile(
+      join(srcRoot, "cli", "plugins", "my-plugin", "cache", "tmp.bin"),
+      "skip",
+      "utf-8",
+    );
+    await writeFile(
+      join(srcRoot, "cli", "memories", "projects", "demo-0123456789abcdef", "MEMORY.md"),
+      "mem-index",
+      "utf-8",
+    );
+    await writeFile(
+      join(srcRoot, "cli", "memories", "projects", "demo-0123456789abcdef", "memory", "note.md"),
+      "mem-note",
+      "utf-8",
+    );
+
+    await mkdir(dstRoot, { recursive: true });
+    await writeFile(join(dstRoot, "AGENTS.md"), "target-agents-md", "utf-8");
+
+    const previewMerge = await previewDirectoryAssetsMerge(
+      srcRoot,
+      dstRoot,
+      "agentAssets",
+      "merge",
+    );
+    expect(previewMerge.addedPaths).toEqual([
+      "agents/a1.md",
+      "cli/plugins/my-plugin/plugin.json",
+      "commands/c1.md",
+      "skills/s1/SKILL.md",
+    ]);
+    expect(previewMerge.skippedPaths).toEqual(["AGENTS.md"]);
+
+    await applyDirectoryAssetsMerge(srcRoot, dstRoot, "agentAssets", "merge");
+    expect(await readFile(join(dstRoot, "AGENTS.md"), "utf-8")).toBe("target-agents-md");
+    await expect(
+      lstat(join(dstRoot, "cli", "plugins", "my-plugin", "data", "runtime.json")),
+    ).rejects.toThrow();
+    await expect(
+      lstat(join(dstRoot, "cli", "plugins", "my-plugin", "cache", "tmp.bin")),
+    ).rejects.toThrow();
+
+    await applyDirectoryAssetsMerge(srcRoot, dstRoot, "agentAssets", "overwrite");
+    expect(await readFile(join(dstRoot, "AGENTS.md"), "utf-8")).toBe("source-agents-md");
+
+    await applyDirectoryAssetsMerge(srcRoot, dstRoot, "memories", "merge");
+    expect(
+      await readFile(
+        join(dstRoot, "cli", "memories", "projects", "demo-0123456789abcdef", "memory", "note.md"),
+        "utf-8",
+      ),
+    ).toBe("mem-note");
+
+    // Symlinks must fail closed.
+    const outsideFile = join(root, "outside.txt");
+    await writeFile(outsideFile, "secret", "utf-8");
+    await symlink(outsideFile, join(srcRoot, "skills", "s1", "escape-link.md"));
+    await expect(
+      previewDirectoryAssetsMerge(srcRoot, dstRoot, "agentAssets", "merge"),
+    ).rejects.toMatchObject({ code: DATA_PORTABILITY_UNSAFE_PATH });
+  });
+
+  it("filters zcode-site and image-search plugin toggles and preserves unrelated cli/config.json keys", async () => {
+    const root = await makeTempDir();
+    const srcConfig = join(root, "src-config.json");
+    const dstConfig = join(root, "dst-config.json");
+    await writeFile(
+      srcConfig,
+      JSON.stringify({
+        mcp: { servers: { shared: { command: "src-cmd" }, added: { command: "new-cmd" } } },
+        hooks: {
+          enabled: true,
+          events: { PreToolUse: [{ hooks: [{ type: "command", command: "echo hi" }] }] },
+        },
+        plugins: {
+          enabledPlugins: {
+            "my-plugin@inline": true,
+            "zcode-site@zcode-plugins-official": true,
+            "image-search-plugin@zcode-plugins-official": true,
+          },
+        },
+        unrelatedSourceKey: "should-not-copy",
+      }),
+      "utf-8",
+    );
+    await writeFile(
+      dstConfig,
+      JSON.stringify({
+        mcp: { servers: { shared: { command: "dst-cmd" } } },
+        unrelatedTargetKey: "keep-me",
+      }),
+      "utf-8",
+    );
+
+    const preview = await previewCliConfigMerge(srcConfig, dstConfig, "merge");
+    expect(preview.filteredPluginIds).toEqual([
+      "image-search-plugin@zcode-plugins-official",
+      "zcode-site@zcode-plugins-official",
+    ]);
+
+    await applyCliConfigMerge(srcConfig, dstConfig, "merge");
+    const merged = JSON.parse(await readFile(dstConfig, "utf-8")) as Record<string, unknown>;
+    expect(merged.unrelatedTargetKey).toBe("keep-me");
+    expect(merged.unrelatedSourceKey).toBeUndefined();
+    expect(
+      ((merged.mcp as Record<string, unknown>).servers as Record<string, Record<string, unknown>>)
+        .shared!.command,
+    ).toBe("dst-cmd");
+    expect(
+      ((merged.mcp as Record<string, unknown>).servers as Record<string, Record<string, unknown>>)
+        .added!.command,
+    ).toBe("new-cmd");
+    expect((merged.plugins as Record<string, unknown>).enabledPlugins).toEqual({
+      "my-plugin@inline": true,
+    });
+
+    await applyCliConfigMerge(srcConfig, dstConfig, "overwrite");
+    const overwritten = JSON.parse(await readFile(dstConfig, "utf-8")) as Record<string, unknown>;
+    expect(
+      (
+        (overwritten.mcp as Record<string, unknown>).servers as Record<
+          string,
+          Record<string, unknown>
+        >
+      ).shared!.command,
+    ).toBe("src-cmd");
+  });
+});
+
+describe("localSnapshot", () => {
+  it("creates timestamped pre-import snapshot containing consistent SQLite and config copies", async () => {
+    const root = await makeTempDir();
+    const dataRoot = join(root, ".harnex");
+    const paths = createDataPathsFromRoot(dataRoot);
+    await mkdir(join(dataRoot, "v2"), { recursive: true });
+    await mkdir(join(dataRoot, "cli", "db"), { recursive: true });
+
+    const tasksDb = initTasksIndexDb(paths.tasksIndexDbPath);
+    tasksDb.exec("PRAGMA journal_mode = WAL;");
+    tasksDb
+      .prepare("INSERT INTO tasks (workspace_key, task_id, title) VALUES (?, ?, ?)")
+      .run("/ws/a", "t1", "Snapshot Task");
+    tasksDb.close();
+
+    const cliDb = initCliDb(paths.cliDbPath);
+    cliDb.exec("PRAGMA journal_mode = WAL;");
+    cliDb
+      .prepare("INSERT INTO session (id, project_id, title) VALUES (?, ?, ?)")
+      .run("s1", "p1", "Snapshot Session");
+    cliDb.close();
+
+    await writeFile(paths.settingsFilePath, JSON.stringify({ locale: "zh-CN" }), "utf-8");
+    await writeFile(paths.providerConfigFilePath, JSON.stringify({ schemaVersion: 1 }), "utf-8");
+    await writeFile(paths.credentialsFilePath, JSON.stringify({}), "utf-8");
+
+    const snapshotDir = await createPreImportLocalSnapshot(
+      paths,
+      {
+        sessions: true,
+        settings: true,
+        providers: true,
+        includeApiKeys: true,
+        agentAssets: false,
+        memories: false,
+      },
+      new Date("2026-12-29T10:20:30.456Z"),
+    );
+
+    expect(snapshotDir).toBe(join(paths.backupRootDir, "pre-import-20261229-102030-456"));
+    expect(await readFile(join(snapshotDir, "v2", "setting.json"), "utf-8")).toContain("zh-CN");
+    const snapTasks = new DatabaseSync(join(snapshotDir, "v2", "tasks-index.sqlite"), {
+      readOnly: true,
+    });
+    expect(snapTasks.prepare("SELECT task_id FROM tasks").all()).toEqual([{ task_id: "t1" }]);
+    snapTasks.close();
+
+    const snapCli = new DatabaseSync(join(snapshotDir, "cli", "db", "db.sqlite"), {
+      readOnly: true,
+    });
+    expect(snapCli.prepare("SELECT id FROM session").all()).toEqual([{ id: "s1" }]);
+    snapCli.close();
+
+    const meta = JSON.parse(await readFile(join(snapshotDir, "snapshot-meta.json"), "utf-8")) as {
+      files: string[];
+      includesApiKeys: boolean;
+    };
+    expect(meta.includesApiKeys).toBe(true);
+    expect(meta.files).toEqual([
+      "cli/db/db.sqlite",
+      "v2/credentials.json",
+      "v2/provider_config.json",
+      "v2/setting.json",
+      "v2/tasks-index.sqlite",
+    ]);
+  });
+});

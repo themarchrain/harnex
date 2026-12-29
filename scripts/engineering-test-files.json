@@ -212,5 +212,6 @@
   "packages/desktop/test/desktopSchedulerOffPeakDisabled.test.ts",
   "packages/ui/test/startupProviderRefreshIsolation.test.ts",
   "packages/ui/test/timelineResponseSpacer.test.ts",
-  "packages/ui/test/timelineResponseSpacerIntegration.test.tsx"
+  "packages/ui/test/timelineResponseSpacerIntegration.test.tsx",
+  "packages/services/test/dataPortabilityCore.test.ts"
 ]
