@@ -2519,3 +2519,7 @@ exceptions:
     rule: unmanaged-new-file
     paths: [packages/desktop/src/main/desktopBootstrapHome.ts]
     reason: 桌面早期读取 setting.json 使用统一的数据根解析策略，由 dataBaseDir、语言与 Chromium 硬件加速 bootstrap 及主进程入口共用。该函数保持无状态，不新增 owner、协议或模块边界。
+  - id: timeline-response-spacer-pure-math
+    rule: unmanaged-new-file
+    paths: [packages/ui/src/v4/timelineResponseSpacer.ts]
+    reason: 发送后消息置顶与回复区留白需要一组无 DOM/React 依赖的纯高度计算函数，供 ConversationTimeline 复用并独立测试。不新增 owner、协议或模块边界，不接管整个 ui 未受管模块。

@@ -94,6 +94,13 @@ import {
   type PrependVirtualAnchor,
   type TimelineUserScrollIntent,
 } from "@/v4/timelineScrollAnchor.js";
+import {
+  RESPONSE_SPACER_TOP_INSET_PX,
+  computeTargetResponseSpacerHeight,
+  computeUsableViewportHeight,
+  consumeResponseSpacerGrowth,
+  reconcileResponseSpacerOnViewportResize,
+} from "@/v4/timelineResponseSpacer.js";
 import { useConversationTimelineFind } from "@/v4/useConversationTimelineFind.js";
 import { ConversationSelectionTooltip } from "@/v4/ConversationSelectionTooltip.js";
 import type {
@@ -258,6 +265,26 @@ function getUnitHeightCacheKey(unit: ConversationTurnRenderUnit | undefined): st
   return unit?.key;
 }
 
+export interface SubmittedTurnTopAnchorHandle {
+  /** 登记一次主动发送意图，返回令牌供失败/阻断时精确撤销。 */
+  arm: (options?: { isDraft?: boolean; matchUserInputChange?: boolean }) => number;
+  /** 草稿转正为真实 sessionId 时放行跨 sessionKey 的待置顶意图。 */
+  expectDraftPromotion: (token: number, createdSessionId: string) => void;
+  /** 发送被阻止、失败或改投旁路会话时撤销指定令牌对应的待置顶意图。 */
+  cancel: (token: number) => void;
+}
+
+interface PendingSubmittedTurnTopAnchor {
+  token: number;
+  originSessionKey: string;
+  targetSessionKey: string;
+  expectedPromotedSessionKey: string | null;
+  baselineTurnKey: string | null;
+  baselineTurnId: string | null;
+  baselineFirstUserRowId: number | null;
+  matchUserInputChange: boolean;
+}
+
 export interface ConversationTimelineProps {
   rows: readonly ConversationRow[];
   /** 手机远控窄屏允许整条会话 flex 链按抽屉宽度收缩；桌面布局保持原样。 */
@@ -330,6 +357,10 @@ export interface ConversationTimelineProps {
   sessionPhase?: SessionPhase;
   /** 宿主可调用的一次性“滚动到底部”动作；不持有 conversation 或跨 renderer 状态。 */
   scrollToBottomActionRef?: { current: (() => void) | null };
+  /** 宿主登记/放行/撤销“新提交轮次置顶”意图的句柄。 */
+  submittedTurnTopAnchorRef?: { current: SubmittedTurnTopAnchorHandle | null };
+  /** 发送新消息后是否将其置顶并预留 AI 回复空间；默认开启。 */
+  scrollSentMessageToTopEnabled?: boolean;
   /** 宿主可调用的一次性 query 定位动作；不改变分享面板 view。 */
   scrollToQueryActionRef?: {
     current: ((target: { unitIndex: number; rowId: number }) => void) | null;
@@ -391,6 +422,8 @@ function ConversationTimelineImpl({
   onSearchResultHighlightDone,
   sessionPhase,
   scrollToBottomActionRef,
+  submittedTurnTopAnchorRef,
+  scrollSentMessageToTopEnabled = true,
   scrollToQueryActionRef,
   selectionActions,
   hideTurnNavigator = false,
@@ -530,7 +563,51 @@ function ConversationTimelineImpl({
   const virtualizedUnitsRef = useRef(virtualizedUnits);
   virtualizedUnitsRef.current = virtualizedUnits;
   const liveTailRef = useRef<HTMLDivElement>(null);
+  const responseSpacerRef = useRef<HTMLDivElement>(null);
   const virtualHistoryRef = useRef<HTMLDivElement>(null);
+  const sessionKeyRef = useRef(sessionKey);
+  sessionKeyRef.current = sessionKey;
+  const liveUnitRef = useRef(liveUnit);
+  liveUnitRef.current = liveUnit;
+  const scrollSentMessageToTopEnabledRef = useRef(scrollSentMessageToTopEnabled);
+  scrollSentMessageToTopEnabledRef.current = scrollSentMessageToTopEnabled;
+  const [responseSpacerHeight, setResponseSpacerHeight] = useState(0);
+  const responseSpacerHeightRef = useRef(0);
+  const activeSpacerTurnKeyRef = useRef<string | null>(null);
+  const topAnchorTokenSeqRef = useRef(0);
+  const pendingTopAnchorRef = useRef<PendingSubmittedTurnTopAnchor | null>(null);
+  const suppressStickToBottomOnAnchorCommitRef = useRef(false);
+  const applyResponseSpacerHeight = useCallback(
+    (nextHeight: number, ownerTurnKey: string | null) => {
+      const normalized = Number.isFinite(nextHeight) ? Math.max(0, Math.round(nextHeight)) : 0;
+      const nextOwner = normalized > 0 ? ownerTurnKey : null;
+      const heightChanged = responseSpacerHeightRef.current !== normalized;
+      responseSpacerHeightRef.current = normalized;
+      activeSpacerTurnKeyRef.current = nextOwner;
+      if (responseSpacerRef.current) {
+        // 先直写 DOM 高度，确保同一帧 scrollTop 置位与总高度同步，避免跨帧抖动。
+        responseSpacerRef.current.style.height = `${normalized}px`;
+      }
+      if (heightChanged) {
+        setResponseSpacerHeight(normalized);
+      }
+    },
+    [],
+  );
+  const readUsableViewportHeight = useCallback(
+    (scrollElement: HTMLDivElement) => {
+      const stickyDockHeight =
+        !floatingComposerDock && composerDockRef.current
+          ? composerDockRef.current.getBoundingClientRect().height
+          : 0;
+      return computeUsableViewportHeight({
+        viewportHeight: scrollElement.clientHeight,
+        stickyDockHeight,
+        floatingComposerDock,
+      });
+    },
+    [floatingComposerDock],
+  );
   const stableContentWidthRef = useRef<number | null>(null);
   const contentWidthResizeActiveRef = useRef(false);
   const contentWidthResizeSettleTimerRef = useRef<number | null>(null);
@@ -922,19 +999,32 @@ function ConversationTimelineImpl({
 
   const buildCurrentScrollMemoryState = useCallback(
     (element: HTMLDivElement): ChatSessionScrollMemoryState => {
+      // 临时 spacer 只用于当次发送后的视口预留，不能污染持久化滚动记忆。
+      const activeSpacer = responseSpacerHeightRef.current;
+      const effectiveContentHeight = Math.max(0, element.scrollHeight - activeSpacer);
       const metrics = {
         scrollTop: element.scrollTop,
         viewportHeight: element.clientHeight,
-        contentHeight: element.scrollHeight,
+        contentHeight: effectiveContentHeight,
       };
-      const wasPinnedToBottom = reconcileFollowingForContentAnchor({
-        following: followingRef.current,
-        metrics,
-        lastObservedScrollTop: lastObservedScrollTopRef.current,
-      });
+      const wasPinnedToBottom =
+        activeSpacer > 0 && followingRef.current
+          ? true
+          : reconcileFollowingForContentAnchor({
+              following: followingRef.current,
+              metrics,
+              lastObservedScrollTop: lastObservedScrollTopRef.current,
+            });
+      const maxEffectiveScrollTop = Math.max(0, effectiveContentHeight - element.clientHeight);
+      const effectiveScrollTop =
+        activeSpacer > 0
+          ? wasPinnedToBottom
+            ? maxEffectiveScrollTop
+            : Math.min(element.scrollTop, maxEffectiveScrollTop)
+          : element.scrollTop;
       return {
-        scrollTop: element.scrollTop,
-        scrollHeight: element.scrollHeight,
+        scrollTop: effectiveScrollTop,
+        scrollHeight: effectiveContentHeight,
         clientHeight: element.clientHeight,
         wasPinnedToBottom,
         updatedAt: Date.now(),
@@ -1022,6 +1112,27 @@ function ConversationTimelineImpl({
       const nextWidth = contentColumn.clientWidth;
       const element = scrollRef.current;
       if (!element) return;
+      if (responseSpacerHeightRef.current > 0) {
+        const liveTailElement = liveTailRef.current;
+        if (liveTailElement) {
+          const reconciled = reconcileResponseSpacerOnViewportResize({
+            spacerHeight: responseSpacerHeightRef.current,
+            usableViewportHeight: readUsableViewportHeight(element),
+            liveUnitHeight: Math.round(liveTailElement.getBoundingClientRect().height),
+            topInsetPx: RESPONSE_SPACER_TOP_INSET_PX,
+          });
+          if (reconciled !== responseSpacerHeightRef.current) {
+            markLayoutScrollGuard();
+            applyResponseSpacerHeight(
+              reconciled,
+              reconciled > 0 ? activeSpacerTurnKeyRef.current : null,
+            );
+            lastObservedScrollTopRef.current = element.scrollTop;
+          }
+        } else {
+          applyResponseSpacerHeight(0, null);
+        }
+      }
       const viewportHeightChanged = observedViewportHeight !== element.clientHeight;
       observedViewportHeight = element.clientHeight;
       if (nextWidth === stableContentWidthRef.current && !viewportHeightChanged) return;
@@ -1091,8 +1202,13 @@ function ConversationTimelineImpl({
         if (disposed) return;
         stableContentWidthRef.current = contentColumn.clientWidth;
         contentWidthResizeActiveRef.current = false;
-        // 同步提交可能触发其他布局处理；用户上滚或定位始终优先。
-        if (followingRef.current && getActiveUserScrollIntent() !== "awayFromBottom")
+        // 同步提交可能触发其他布局处理；用户上滚、定位或回复留白激活期间不强制吸底。
+        if (
+          followingRef.current &&
+          getActiveUserScrollIntent() !== "awayFromBottom" &&
+          responseSpacerHeightRef.current === 0 &&
+          pendingTopAnchorRef.current === null
+        )
           scrollToBottom();
         return;
       }
@@ -1111,13 +1227,20 @@ function ConversationTimelineImpl({
         // 宽度校正期间禁用测高补偿；发布既有生命周期的结束，使待定位搜索此时接管。
         // 否则过早居中后，新挂载的上方缓冲行会把命中推离视口。
         commitMeasuredLayout((revision) => revision + 1);
-        if (followingRef.current) {
+        if (
+          followingRef.current &&
+          responseSpacerHeightRef.current === 0 &&
+          pendingTopAnchorRef.current === null
+        ) {
           scrollToBottom();
         }
       }, CONTENT_WIDTH_RESIZE_SETTLE_MS);
     });
     observer.observe(contentColumn);
     if (scrollRef.current) observer.observe(scrollRef.current);
+    if (!floatingComposerDock && composerDockRef.current) {
+      observer.observe(composerDockRef.current);
+    }
 
     return () => {
       disposed = true;
@@ -1130,13 +1253,89 @@ function ConversationTimelineImpl({
       contentWidthResizeActiveRef.current = false;
     };
   }, [
+    applyResponseSpacerHeight,
     commitFollowing,
+    floatingComposerDock,
     getActiveUserScrollIntent,
+    hasBottomDock,
     markLayoutScrollGuard,
     measureElement,
+    readUsableViewportHeight,
     renderUnitCount === 0,
     scrollToBottom,
     virtualizer,
+  ]);
+
+  useLayoutEffect(() => {
+    if (scrollSentMessageToTopEnabled) return;
+    pendingTopAnchorRef.current = null;
+    if (responseSpacerHeightRef.current > 0) {
+      applyResponseSpacerHeight(0, null);
+    }
+  }, [applyResponseSpacerHeight, scrollSentMessageToTopEnabled]);
+
+  useLayoutEffect(() => {
+    const pending = pendingTopAnchorRef.current;
+    if (!pending || pending.targetSessionKey !== sessionKey) return;
+    if (!scrollSentMessageToTopEnabled) {
+      pendingTopAnchorRef.current = null;
+      applyResponseSpacerHeight(0, null);
+      return;
+    }
+    const scrollElement = scrollRef.current;
+    const liveTailElement = liveTailRef.current;
+    if (!scrollElement || !liveTailElement || !liveUnit) return;
+
+    const firstUserRowId = liveUnit.visibleUserInputs[0]?.rowId ?? null;
+    const isNewSubmittedTurn =
+      liveUnit.key !== pending.baselineTurnKey ||
+      liveUnit.turnId !== pending.baselineTurnId ||
+      (pending.matchUserInputChange && firstUserRowId !== pending.baselineFirstUserRowId);
+    if (!isNewSubmittedTurn) return;
+
+    pendingTopAnchorRef.current = null;
+    const liveUnitHeight = Math.round(liveTailElement.getBoundingClientRect().height);
+    const targetSpacerHeight = computeTargetResponseSpacerHeight({
+      usableViewportHeight: readUsableViewportHeight(scrollElement),
+      liveUnitHeight,
+      topInsetPx: RESPONSE_SPACER_TOP_INSET_PX,
+    });
+    clearUserScrollIntent();
+    markLayoutScrollGuard();
+    markProgrammaticScroll();
+    applyResponseSpacerHeight(targetSpacerHeight, liveUnit.key);
+    // 超高消息的 spacer 为 0，仍须阻止同一 commit 的底部锚定 effect 立刻把消息顶部顶出视口。
+    suppressStickToBottomOnAnchorCommitRef.current = true;
+    const desiredScrollTop = Math.max(
+      0,
+      Math.round(
+        scrollElement.scrollTop +
+          liveTailElement.getBoundingClientRect().top -
+          scrollElement.getBoundingClientRect().top -
+          RESPONSE_SPACER_TOP_INSET_PX,
+      ),
+    );
+    followingRef.current = true;
+    setBackToBottomVisible(false);
+    scrollElement.scrollTop = desiredScrollTop;
+    lastObservedScrollTopRef.current = scrollElement.scrollTop;
+    syncTurnNavigatorViewport(scrollElement);
+    userAdjustedScrollSinceRestoreRef.current = false;
+    cacheCurrentScrollMemoryState(scrollElement);
+    notifyScrollObserversAfterCommit(scrollElement);
+  }, [
+    applyResponseSpacerHeight,
+    cacheCurrentScrollMemoryState,
+    clearUserScrollIntent,
+    liveUnit,
+    markLayoutScrollGuard,
+    markProgrammaticScroll,
+    notifyScrollObserversAfterCommit,
+    readUsableViewportHeight,
+    rows,
+    scrollSentMessageToTopEnabled,
+    sessionKey,
+    syncTurnNavigatorViewport,
   ]);
 
   useLayoutEffect(() => {
@@ -1158,12 +1357,32 @@ function ConversationTimelineImpl({
     // 用户已经上滚（包括 scroll event 尚未入账的竞态）则只缓存，不夺回阅读位置。
     const observer = new ResizeObserver((entries) => {
       const nextHeight = cacheHeight(entries[0]);
-      if (nextHeight === observedHeight) return;
+      const delta = nextHeight - observedHeight;
+      if (delta === 0) return;
       observedHeight = nextHeight;
 
       const scrollElement = scrollRef.current;
       if (!scrollElement) return;
       markLayoutScrollGuard();
+      const currentSpacerHeight = responseSpacerHeightRef.current;
+      if (currentSpacerHeight > 0 && activeSpacerTurnKeyRef.current === cacheKey) {
+        if (delta > 0) {
+          const { nextSpacerHeight, exhausted } = consumeResponseSpacerGrowth({
+            spacerHeight: currentSpacerHeight,
+            contentGrowthDeltaPx: delta,
+          });
+          applyResponseSpacerHeight(nextSpacerHeight, exhausted ? null : cacheKey);
+          if (!exhausted) {
+            // 内容增高与 spacer 收缩 1:1 抵消，保持上方已置顶的消息静止。
+            lastObservedScrollTopRef.current = scrollElement.scrollTop;
+            return;
+          }
+        } else {
+          // 内容因折叠或修订变矮时不主动撑回 spacer，避免视口反向跳动。
+          return;
+        }
+      }
+      if (pendingTopAnchorRef.current !== null) return;
       const following = reconcileFollowingForContentAnchor({
         following: followingRef.current,
         metrics: {
@@ -1182,6 +1401,7 @@ function ConversationTimelineImpl({
     observer.observe(element);
     return () => observer.disconnect();
   }, [
+    applyResponseSpacerHeight,
     commitFollowing,
     getActiveUserScrollIntent,
     isContentWidthChanging,
@@ -1265,6 +1485,22 @@ function ConversationTimelineImpl({
     if (scrollSource === "user") {
       pendingDetachedScrollRestoreRef.current = null;
       userAdjustedScrollSinceRestoreRef.current = true;
+      if (!following && responseSpacerHeightRef.current > 0) {
+        const liveTailElement = liveTailRef.current;
+        if (
+          !liveTailElement ||
+          !liveTailElement.isConnected ||
+          activeSpacerTurnKeyRef.current !== liveUnitRef.current?.key
+        ) {
+          applyResponseSpacerHeight(0, null);
+        } else {
+          const viewportRect = element.getBoundingClientRect();
+          const liveTailRect = liveTailElement.getBoundingClientRect();
+          if (viewportRect.height > 0 && liveTailRect.top >= viewportRect.bottom) {
+            applyResponseSpacerHeight(0, null);
+          }
+        }
+      }
       saveCurrentScrollMemory();
     }
     // 只在 64px 顶边才补页时，用户会先撞到窗口边界再看到内容跳入；提前两个
@@ -1280,6 +1516,9 @@ function ConversationTimelineImpl({
         triggerPx,
       })
     ) {
+      if (responseSpacerHeightRef.current > 0) {
+        applyResponseSpacerHeight(0, null);
+      }
       // 前插超过 viewport + overscan 后旧可见 turn 会被卸载，DOM 不能作为跨
       // commit 锚点；这里保存 virtualizer 按稳定 turn key 维护的 measurement 起点。
       const anchorMeasurement = virtualizer.getVirtualItemForOffset(element.scrollTop);
@@ -1301,6 +1540,7 @@ function ConversationTimelineImpl({
       loadOlder.onLoadOlder?.();
     }
   }, [
+    applyResponseSpacerHeight,
     commitFollowing,
     getActiveUserScrollIntent,
     saveCurrentScrollMemory,
@@ -1310,13 +1550,21 @@ function ConversationTimelineImpl({
 
   const handleBackToBottom = useCallback(() => {
     pendingDetachedScrollRestoreRef.current = null;
+    pendingTopAnchorRef.current = null;
+    applyResponseSpacerHeight(0, null);
     clearUserScrollIntent();
     commitFollowing(true);
     scrollToBottom();
     // scrollToBottom 只更新组件内 ref；若用户点击后立刻切任务，scope
     // cleanup/scroll 事件可能还没运行，旧 Map 会把下次恢复重新带回中部甚至顶部。
     saveCurrentScrollMemory();
-  }, [clearUserScrollIntent, commitFollowing, saveCurrentScrollMemory, scrollToBottom]);
+  }, [
+    applyResponseSpacerHeight,
+    clearUserScrollIntent,
+    commitFollowing,
+    saveCurrentScrollMemory,
+    scrollToBottom,
+  ]);
 
   useLayoutEffect(() => {
     if (!scrollToBottomActionRef) return;
@@ -1329,10 +1577,56 @@ function ConversationTimelineImpl({
     };
   }, [handleBackToBottom, scrollToBottomActionRef]);
 
+  useLayoutEffect(() => {
+    if (!submittedTurnTopAnchorRef) return;
+    const handle: SubmittedTurnTopAnchorHandle = {
+      arm: (options) => {
+        if (!scrollSentMessageToTopEnabledRef.current) return 0;
+        const currentSessionKey = sessionKeyRef.current;
+        const currentLiveUnit = liveUnitRef.current;
+        const token = ++topAnchorTokenSeqRef.current;
+        pendingTopAnchorRef.current = {
+          token,
+          originSessionKey: options?.isDraft ? "draft" : currentSessionKey,
+          targetSessionKey: currentSessionKey,
+          expectedPromotedSessionKey: null,
+          baselineTurnKey: currentLiveUnit?.key ?? null,
+          baselineTurnId: currentLiveUnit?.turnId ?? null,
+          baselineFirstUserRowId: currentLiveUnit?.visibleUserInputs[0]?.rowId ?? null,
+          matchUserInputChange: options?.matchUserInputChange === true,
+        };
+        return token;
+      },
+      expectDraftPromotion: (token, createdSessionId) => {
+        const pending = pendingTopAnchorRef.current;
+        if (!pending || pending.token !== token) return;
+        pendingTopAnchorRef.current = {
+          ...pending,
+          expectedPromotedSessionKey: createdSessionId,
+        };
+      },
+      cancel: (token) => {
+        if (pendingTopAnchorRef.current?.token === token) {
+          pendingTopAnchorRef.current = null;
+        }
+      },
+    };
+    submittedTurnTopAnchorRef.current = handle;
+    return () => {
+      if (submittedTurnTopAnchorRef.current === handle) {
+        submittedTurnTopAnchorRef.current = null;
+      }
+    };
+  }, [submittedTurnTopAnchorRef]);
+
   const scrollToQuery = useCallback(
     (target: { unitIndex: number; rowId: number }, behavior: ScrollBehavior = "auto") => {
       clearUserScrollIntent();
       commitFollowing(false);
+      if (target.unitIndex !== liveUnitIndex) {
+        pendingTopAnchorRef.current = null;
+        applyResponseSpacerHeight(0, null);
+      }
       if (turnNavigatorJumpFrameRef.current !== null) {
         window.cancelAnimationFrame(turnNavigatorJumpFrameRef.current);
         turnNavigatorJumpFrameRef.current = null;
@@ -1397,7 +1691,14 @@ function ConversationTimelineImpl({
       };
       turnNavigatorJumpFrameRef.current = window.requestAnimationFrame(alignMountedQuery);
     },
-    [clearUserScrollIntent, commitFollowing, liveUnitIndex, syncTurnNavigatorViewport, virtualizer],
+    [
+      applyResponseSpacerHeight,
+      clearUserScrollIntent,
+      commitFollowing,
+      liveUnitIndex,
+      syncTurnNavigatorViewport,
+      virtualizer,
+    ],
   );
 
   useLayoutEffect(() => {
@@ -1444,13 +1745,22 @@ function ConversationTimelineImpl({
         syncTurnNavigatorViewport(element);
         return;
       }
+      pendingTopAnchorRef.current = null;
+      applyResponseSpacerHeight(0, null);
       // Bug 根因：scrollToIndex 会持续校正 turn 起点，与随后命中 Range 的居中争夺滚动权；
       // 它还会在 scroll 的同步提交中逐行测高，造成错误窗口反复挂载。这里只写入粗定位，
       // 后续校正由 find 请求跟随已提交测量驱动，命中到位后结束。
       const offset = virtualizer.getOffsetForIndex(unitIndex, "start")?.[0];
       if (offset !== undefined) scrollRef.current?.scrollTo({ top: offset, behavior });
     },
-    [clearUserScrollIntent, commitFollowing, liveUnitIndex, syncTurnNavigatorViewport, virtualizer],
+    [
+      applyResponseSpacerHeight,
+      clearUserScrollIntent,
+      commitFollowing,
+      liveUnitIndex,
+      syncTurnNavigatorViewport,
+      virtualizer,
+    ],
   );
 
   const isMountedLayoutMeasured = useCallback(
@@ -1505,6 +1815,22 @@ function ConversationTimelineImpl({
     // prepend 锚定基线一并重置：rowId 跨会话可重复，禁止拿旧会话首行比较。
     prependAnchorRef.current = { firstRowId: null, totalSize: 0 };
     pendingPrependVirtualAnchorRef.current = null;
+    const pendingTopAnchor = pendingTopAnchorRef.current;
+    const isExpectedDraftPromotion =
+      pendingTopAnchor !== null &&
+      pendingTopAnchor.originSessionKey === "draft" &&
+      pendingTopAnchor.expectedPromotedSessionKey === sessionKey;
+    if (isExpectedDraftPromotion && pendingTopAnchor) {
+      pendingTopAnchorRef.current = {
+        ...pendingTopAnchor,
+        targetSessionKey: sessionKey,
+      };
+    } else if (pendingTopAnchor !== null && pendingTopAnchor.targetSessionKey !== sessionKey) {
+      pendingTopAnchorRef.current = null;
+    }
+    if (!isExpectedDraftPromotion) {
+      applyResponseSpacerHeight(0, null);
+    }
     // draft 默认吸底会留下旧 virtualizer.scrollOffset；在恢复写入派发 scroll 事件前，
     // 测高若继续按旧 offset 校正，会把刚恢复的历史位置重新推回 draft 的落点。
     suppressVirtualizerAdjustmentDuringRestoreRef.current = true;
@@ -1527,6 +1853,12 @@ function ConversationTimelineImpl({
           }
         : null;
     const restore = () => {
+      if (isExpectedDraftPromotion) {
+        suppressVirtualizerAdjustmentDuringRestoreRef.current = false;
+        followingRef.current = initialFollowing();
+        setBackToBottomVisible(false);
+        return;
+      }
       if (!restoredState || restoredState.wasPinnedToBottom === true) {
         suppressVirtualizerAdjustmentDuringRestoreRef.current = false;
         followingRef.current = initialFollowing();
@@ -1540,7 +1872,11 @@ function ConversationTimelineImpl({
     restore();
     let releaseGuardFrame: number | null = null;
     const correctionFrame = window.requestAnimationFrame(() => {
-      if (!userAdjustedScrollSinceRestoreRef.current) {
+      if (
+        !userAdjustedScrollSinceRestoreRef.current &&
+        pendingTopAnchorRef.current === null &&
+        responseSpacerHeightRef.current === 0
+      ) {
         restore();
       }
       releaseGuardFrame = window.requestAnimationFrame(() => {
@@ -1555,6 +1891,7 @@ function ConversationTimelineImpl({
       suppressVirtualizerAdjustmentDuringRestoreRef.current = false;
     };
   }, [
+    applyResponseSpacerHeight,
     clearUserScrollIntent,
     restoreScrollMemory,
     scrollMemoryKey,
@@ -1722,9 +2059,14 @@ function ConversationTimelineImpl({
       });
       commitFollowing(following);
     }
+    const suppressStickToBottomOnAnchorCommit = suppressStickToBottomOnAnchorCommitRef.current;
+    suppressStickToBottomOnAnchorCommitRef.current = false;
     if (
+      !suppressStickToBottomOnAnchorCommit &&
+      responseSpacerHeightRef.current === 0 &&
+      pendingTopAnchorRef.current === null &&
       anchorActionAfterContentChange(followingRef.current, isContentWidthChanging()) ===
-      "stickToBottom"
+        "stickToBottom"
     ) {
       scrollToBottom();
     }
@@ -1760,6 +2102,10 @@ function ConversationTimelineImpl({
   // 后续重新出现的行走上面的锚定 effect 贴底。
   useEffect(() => {
     if (rowCount === 0) {
+      suppressStickToBottomOnAnchorCommitRef.current = false;
+      if (responseSpacerHeightRef.current > 0) {
+        applyResponseSpacerHeight(0, null);
+      }
       if (pendingDetachedScrollRestoreRef.current?.key === scrollMemoryKey) {
         return;
       }
@@ -1768,7 +2114,7 @@ function ConversationTimelineImpl({
         setBackToBottomVisible(false);
       }
     }
-  }, [rowCount, backToBottomVisible, scrollMemoryKey]);
+  }, [applyResponseSpacerHeight, rowCount, backToBottomVisible, scrollMemoryKey]);
 
   useEffect(() => {
     return () => {
@@ -1993,6 +2339,13 @@ function ConversationTimelineImpl({
                   />
                 </div>
               ) : null}
+              <div
+                ref={responseSpacerRef}
+                aria-hidden="true"
+                data-v4-response-spacer="true"
+                className="w-full shrink-0 pointer-events-none"
+                style={{ height: responseSpacerHeight }}
+              />
             </div>
           )}
           {bottomDock ? (

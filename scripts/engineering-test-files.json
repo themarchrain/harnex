@@ -210,5 +210,7 @@
   "packages/services/test/offPeakTaskServiceLocalDisabled.test.ts",
   "packages/services/test/highspeedHttpTransportEgress.test.ts",
   "packages/desktop/test/desktopSchedulerOffPeakDisabled.test.ts",
-  "packages/ui/test/startupProviderRefreshIsolation.test.ts"
+  "packages/ui/test/startupProviderRefreshIsolation.test.ts",
+  "packages/ui/test/timelineResponseSpacer.test.ts",
+  "packages/ui/test/timelineResponseSpacerIntegration.test.tsx"
 ]

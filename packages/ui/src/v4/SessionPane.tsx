@@ -142,7 +142,10 @@ import { PendingCommandRecoveryBanner } from "@/v4/PendingCommandRecoveryBanner.
 import { AgentRuntimeExitBanner, useAgentRuntimeExitNotice } from "@/v4/AgentRuntimeExitBanner.js";
 import { ComposerStatusRow, ConversationStatusPanel } from "@/v4/ConversationStatusPanel.js";
 import { SessionSubscriptionErrorPanel } from "@/v4/SessionSubscriptionErrorPanel.js";
-import { ConversationTimeline } from "@/v4/ConversationTimeline.js";
+import {
+  ConversationTimeline,
+  type SubmittedTurnTopAnchorHandle,
+} from "@/v4/ConversationTimeline.js";
 import type { ConversationLatestTurnSummary } from "@/v4/conversationTimelineLiveTail.js";
 import { ConversationBottomDockTransition } from "@/v4/ConversationBottomDockTransition.js";
 import { SessionPluginReferenceIconBoundary } from "@/v4/SessionPluginReferenceIconProvider.js";
@@ -775,6 +778,8 @@ export function SessionPane({
   const composerTextRef = useRef("");
   const [composerEditSubmitRequest, setComposerEditSubmitRequest] = useState(0);
   const timelineScrollToBottomRef = useRef<(() => void) | null>(null);
+  const timelineTopAnchorRef = useRef<SubmittedTurnTopAnchorHandle | null>(null);
+  const pendingDraftPromotionAnchorTokenRef = useRef<number | null>(null);
   const timelineScrollToQueryRef = useRef<
     ((target: { unitIndex: number; rowId: number }) => void) | null
   >(null);
@@ -1083,6 +1088,12 @@ export function SessionPane({
     draftNavigation.controller = new AbortController();
     return () => draftNavigation.controller.abort();
   }, [draftNavigation]);
+  useEffect(() => {
+    if (sessionId !== null) {
+      pendingDraftPromotionAnchorTokenRef.current = null;
+    }
+  }, [sessionId]);
+
   const handleDraftSessionCreated = useCallback(
     async (createdSessionId: string, messageId?: string, taskGroupId?: string | null) => {
       let cancelGroupReveal: (() => void) | undefined;
@@ -1090,6 +1101,11 @@ export function SessionPane({
       const commit = () => {
         // 旧首发接纳不能抢回已经切走的页面；导航与草稿交接共用 owner 的代际判断。
         if (!promoteComposerDraft(createdSessionId)) return;
+        const promotionToken = pendingDraftPromotionAnchorTokenRef.current;
+        if (promotionToken !== null) {
+          pendingDraftPromotionAnchorTokenRef.current = null;
+          timelineTopAnchorRef.current?.expectDraftPromotion(promotionToken, createdSessionId);
+        }
         onSessionCreated?.(createdSessionId, "draft-promotion");
         cancelGroupReveal = revealTask?.(
           { taskId: createdSessionId, workspacePath, workspaceIdentity },
@@ -1167,6 +1183,7 @@ export function SessionPane({
   const appFollowupMode = resolveAppFollowupMode(sharedSettings);
   const messageStreamShowReasoning = sharedSettings?.messageStreamShowReasoning ?? true;
   const messageStreamShowTodos = sharedSettings?.messageStreamShowTodos ?? false;
+  const scrollSentMessageToTopEnabled = sharedSettings?.scrollSentMessageToTopEnabled !== false;
   const snapshotSessionId = snapshot?.sessionId ?? null;
   const snapshotFollowupMode = snapshot?.config.followupMode ?? null;
   const snapshotRevision = snapshot?.revision ?? null;
@@ -3019,17 +3036,36 @@ export function SessionPane({
         inputRoutingMode: snapshotRef.current?.inputRouting.mode ?? null,
         heldQueueDisposition: options?.heldQueueDisposition,
       });
+      const anchorToken =
+        shouldFocusLatest && scrollSentMessageToTopEnabled
+          ? (timelineTopAnchorRef.current?.arm({ isDraft: sessionId === null }) ?? 0)
+          : 0;
+      if (sessionId === null && anchorToken > 0) {
+        pendingDraftPromotionAnchorTokenRef.current = anchorToken;
+      }
       try {
         const sendResult = await dispatchSendText(text, options);
         if (sendResult === "blocked" || sendResult === "confirmationRequired") {
+          if (anchorToken > 0) {
+            if (pendingDraftPromotionAnchorTokenRef.current === anchorToken) {
+              pendingDraftPromotionAnchorTokenRef.current = null;
+            }
+            timelineTopAnchorRef.current?.cancel(anchorToken);
+          }
           return sendResult;
         }
         setSendSubmissionError(null);
-        if (shouldFocusLatest) {
+        if (shouldFocusLatest && anchorToken === 0) {
           focusTimelineToLatest();
         }
         return "sent";
       } catch (error) {
+        if (anchorToken > 0) {
+          if (pendingDraftPromotionAnchorTokenRef.current === anchorToken) {
+            pendingDraftPromotionAnchorTokenRef.current = null;
+          }
+          timelineTopAnchorRef.current?.cancel(anchorToken);
+        }
         const detail = error instanceof Error ? error.message : String(error);
         const runtimeModelUnavailable = detail.includes("provider.notInRegistry");
         // 首发前 switchModelConfig 失败只会抛回 Composer；Composer 为了保留草稿
@@ -3049,7 +3085,7 @@ export function SessionPane({
         throw error;
       }
     },
-    [dispatchSendText, focusTimelineToLatest, intl, sessionId],
+    [dispatchSendText, focusTimelineToLatest, intl, scrollSentMessageToTopEnabled, sessionId],
   );
 
   const handleComposerDraftStateChange = useCallback(
@@ -3325,20 +3361,33 @@ export function SessionPane({
       const attachments = options?.attachments ?? [];
       const editKey = composerEditSessionKey(workspaceKey, sessionId);
       if (editSession.target.kind === "userQuery") {
-        const result = await handleEdit(
-          { rowId: editSession.target.rowId, entityId: editSession.target.entityId },
-          text,
-          attachments,
-          editSession.rewindSelected && editSession.workspaceRewind?.enabled
-            ? "rewind"
-            : "preserve",
-          // 引用缺省会让 CLI 回退到原消息的引用；编辑态展示的是完整列表，必须显式提交。
-          options?.conversationQuotes ?? [],
-          submission,
-          options,
-        );
-        if (result === "blocked") return "blocked";
+        const anchorToken = scrollSentMessageToTopEnabled
+          ? (timelineTopAnchorRef.current?.arm({ matchUserInputChange: true }) ?? 0)
+          : 0;
+        let result: Awaited<ReturnType<typeof handleEdit>>;
+        try {
+          result = await handleEdit(
+            { rowId: editSession.target.rowId, entityId: editSession.target.entityId },
+            text,
+            attachments,
+            editSession.rewindSelected && editSession.workspaceRewind?.enabled
+              ? "rewind"
+              : "preserve",
+            // 引用缺省会让 CLI 回退到原消息的引用；编辑态展示的是完整列表，必须显式提交。
+            options?.conversationQuotes ?? [],
+            submission,
+            options,
+          );
+        } catch (error) {
+          if (anchorToken > 0) timelineTopAnchorRef.current?.cancel(anchorToken);
+          throw error;
+        }
+        if (result === "blocked") {
+          if (anchorToken > 0) timelineTopAnchorRef.current?.cancel(anchorToken);
+          return "blocked";
+        }
         if (result === false) {
+          if (anchorToken > 0) timelineTopAnchorRef.current?.cancel(anchorToken);
           toast(intl.formatMessage({ id: "chat.composerEdit.saveFailed" }));
           return "blocked";
         }
@@ -3347,15 +3396,15 @@ export function SessionPane({
           result.result.disposition === "blocked" &&
           result.result.preview
         ) {
+          if (anchorToken > 0) timelineTopAnchorRef.current?.cancel(anchorToken);
           // 文件回退被阻止：保持编辑态，由用户决定是否改为只重置对话。
           useComposerEditStore
             .getState()
             .update(editKey, { conflictPreview: result.result.preview });
           return "blocked";
         }
-        // 编辑态在 composer 结算（附件 adopt）后由 onSubmissionSettled 退出。
-        focusTimelineToLatest();
         if (result.result?.type === "createSelectionSideSession") {
+          if (anchorToken > 0) timelineTopAnchorRef.current?.cancel(anchorToken);
           onOpenSelectionSideChat?.({
             workspacePath,
             ...(workspaceIdentity ? { workspaceIdentity } : {}),
@@ -3363,14 +3412,20 @@ export function SessionPane({
             parentSessionId: sessionId,
             childSessionId: result.result.sessionId,
           });
-        } else if (
-          submission &&
-          (result.result?.type !== "editUserQuery" ||
-            !result.result.replacementKind ||
-            result.result.replacementKind === "sendText" ||
-            result.result.replacementKind === "sendGoalCommand")
-        ) {
-          promptApplyEditConfigToQueue(submission);
+        } else {
+          // 编辑态在 composer 结算（附件 adopt）后由 onSubmissionSettled 退出。
+          if (anchorToken === 0) {
+            focusTimelineToLatest();
+          }
+          if (
+            submission &&
+            (result.result?.type !== "editUserQuery" ||
+              !result.result.replacementKind ||
+              result.result.replacementKind === "sendText" ||
+              result.result.replacementKind === "sendGoalCommand")
+          ) {
+            promptApplyEditConfigToQueue(submission);
+          }
         }
         return "sent";
       }
@@ -3421,6 +3476,7 @@ export function SessionPane({
       promptApplyEditConfigToQueue,
       onOpenSelectionSideChat,
       remoteSessionId,
+      scrollSentMessageToTopEnabled,
       sessionId,
       workspaceIdentity,
       workspaceKey,
@@ -3560,19 +3616,25 @@ export function SessionPane({
     (queueItemId: string) => {
       const current = snapshotRef.current;
       if (!sessionId || current === null) return;
-      // 用户明确点击“立即发送”时，视觉意图等价于点击“滚动到底部”；command 的
-      // reserve/stop/promote 生命周期仍由 CLI 裁决，不把滚动状态混入协议。
-      focusTimelineToLatest();
+      const anchorToken = scrollSentMessageToTopEnabled
+        ? (timelineTopAnchorRef.current?.arm({ isDraft: false }) ?? 0)
+        : 0;
+      if (anchorToken === 0) {
+        // 用户明确点击“立即发送”时，开关关闭态等价于点击“滚动到底部”；
+        // command 的 reserve/stop/promote 生命周期仍由 CLI 裁决。
+        focusTimelineToLatest();
+      }
       const ack = dispatchCommand("sendQueuedNow", { queueItemId }, sessionId, current.revision);
       void ack.then((result) => {
         if (result.status !== "accepted" && result.status !== "noop") {
+          if (anchorToken > 0) timelineTopAnchorRef.current?.cancel(anchorToken);
           logger.warn(
             `[v4-pane] sendQueuedNow 被拒绝: ${result.status} ${result.reasonCode ?? ""}`,
           );
         }
       });
     },
-    [dispatchCommand, focusTimelineToLatest, sessionId],
+    [dispatchCommand, focusTimelineToLatest, scrollSentMessageToTopEnabled, sessionId],
   );
 
   const handleReorderQueueItem = useCallback(
@@ -4866,6 +4928,8 @@ export function SessionPane({
                   <ConversationTimeline
                     compactForRemoteControl={compactForRemoteControl}
                     scrollToBottomActionRef={timelineScrollToBottomRef}
+                    submittedTurnTopAnchorRef={timelineTopAnchorRef}
+                    scrollSentMessageToTopEnabled={scrollSentMessageToTopEnabled}
                     scrollToQueryActionRef={timelineScrollToQueryRef}
                     rows={timelineRows?.window ?? []}
                     pendingGuides={timelineSnapshot ? pendingGuideProjection?.pendingGuides : []}
