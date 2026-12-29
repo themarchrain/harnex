@@ -456,6 +456,7 @@ export function SettingsPage({
   const agentAlwaysBackgroundEnabled = sharedSettings?.agentAlwaysBackgroundEnabled !== false;
   const askUserQuestionAutoResolutionEnabled =
     sharedSettings?.askUserQuestionAutoResolutionEnabled !== false;
+  const scrollSentMessageToTopEnabled = sharedSettings?.scrollSentMessageToTopEnabled !== false;
   const modelIoFullRetentionEnabled = sharedSettings?.modelIoFullRetentionEnabled === true;
   const [dataBaseDir, setDataBaseDir] = useState("");
   const [terminalInheritSystemProfile, setTerminalInheritSystemProfile] = useState(true);
@@ -791,6 +792,12 @@ export function SettingsPage({
     async (enabled: boolean) => {
       await updateSharedSettings({ messageStreamShowTodos: enabled });
       setMessageStreamShowTodos(enabled);
+    },
+    [updateSharedSettings],
+  );
+  const handleScrollSentMessageToTopEnabledChange = useCallback(
+    async (enabled: boolean) => {
+      await updateSharedSettings({ scrollSentMessageToTopEnabled: enabled });
     },
     [updateSharedSettings],
   );
@@ -1196,6 +1203,7 @@ export function SettingsPage({
                               }
                               messageStreamShowReasoning={messageStreamShowReasoning}
                               messageStreamShowTodos={messageStreamShowTodos}
+                              scrollSentMessageToTopEnabled={scrollSentMessageToTopEnabled}
                               zcodeInteractionBehavior={zcodeInteractionBehavior}
                               askUserQuestionAutoResolutionEnabled={
                                 askUserQuestionAutoResolutionEnabled
@@ -1205,6 +1213,9 @@ export function SettingsPage({
                                 handleMessageStreamShowReasoningChange
                               }
                               onMessageStreamShowTodosChange={handleMessageStreamShowTodosChange}
+                              onScrollSentMessageToTopEnabledChange={
+                                handleScrollSentMessageToTopEnabledChange
+                              }
                               onZCodeInteractionBehaviorChange={
                                 handleZCodeInteractionBehaviorChange
                               }

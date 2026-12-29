@@ -897,6 +897,7 @@ export function AgentBehaviorSectionContent({
   agentAlwaysBackgroundEnabled = true,
   messageStreamShowReasoning,
   messageStreamShowTodos,
+  scrollSentMessageToTopEnabled = true,
   zcodeInteractionBehavior,
   askUserQuestionAutoResolutionEnabled = true,
   modelIoFullRetentionEnabled = false,
@@ -905,6 +906,7 @@ export function AgentBehaviorSectionContent({
   onAgentAlwaysBackgroundEnabledChange = async () => {},
   onMessageStreamShowReasoningChange,
   onMessageStreamShowTodosChange,
+  onScrollSentMessageToTopEnabledChange = async () => {},
   onZCodeInteractionBehaviorChange,
   onAskUserQuestionAutoResolutionEnabledChange = async () => {},
   onModelIoFullRetentionEnabledChange = async () => {},
@@ -917,6 +919,7 @@ export function AgentBehaviorSectionContent({
   agentAlwaysBackgroundEnabled?: boolean;
   messageStreamShowReasoning: boolean;
   messageStreamShowTodos: boolean;
+  scrollSentMessageToTopEnabled?: boolean;
   zcodeInteractionBehavior: ZCodeInteractionBehavior;
   askUserQuestionAutoResolutionEnabled?: boolean;
   modelIoFullRetentionEnabled?: boolean;
@@ -925,6 +928,7 @@ export function AgentBehaviorSectionContent({
   onAgentAlwaysBackgroundEnabledChange?: (enabled: boolean) => Promise<void>;
   onMessageStreamShowReasoningChange: (enabled: boolean) => Promise<void>;
   onMessageStreamShowTodosChange: (enabled: boolean) => Promise<void>;
+  onScrollSentMessageToTopEnabledChange?: (enabled: boolean) => Promise<void>;
   onZCodeInteractionBehaviorChange: (behavior: ZCodeInteractionBehavior) => Promise<void>;
   onAskUserQuestionAutoResolutionEnabledChange?: (enabled: boolean) => Promise<void>;
   onModelIoFullRetentionEnabledChange?: (enabled: boolean) => Promise<void>;
@@ -1126,6 +1130,22 @@ export function AgentBehaviorSectionContent({
               checked={messageStreamShowTodos}
               onCheckedChange={(checked) => {
                 void onMessageStreamShowTodosChange(checked);
+              }}
+            />
+          }
+        />
+        <SettingsRow
+          searchId="settings.scrollSentMessageToTop"
+          label={intl.formatMessage({ id: "settings.scrollSentMessageToTop" })}
+          description={intl.formatMessage({
+            id: "settings.scrollSentMessageToTopDescription",
+          })}
+          control={
+            <Switch
+              aria-label={intl.formatMessage({ id: "settings.scrollSentMessageToTop" })}
+              checked={scrollSentMessageToTopEnabled}
+              onCheckedChange={(checked) => {
+                void onScrollSentMessageToTopEnabledChange(checked);
               }}
             />
           }

@@ -4321,6 +4321,9 @@ const enUS: Record<string, string> = {
     "Show full reasoning inside the message stream. When off, the first reasoning item in each turn remains visible.",
   "settings.messageStreamShowTodos": "Show todos",
   "settings.messageStreamShowTodosDescription": "Show Todo tool cards inside the message stream. ",
+  "settings.scrollSentMessageToTop": "Pin sent messages to top with reply space",
+  "settings.scrollSentMessageToTopDescription":
+    "Scroll newly sent messages near the top of the conversation to reserve space for AI replies without shifting the viewport while streaming.",
   "settings.zcodeInteractionBehavior": "Interaction behavior",
   "settings.zcodeInteractionBehaviorDescription":
     "While Harnex is running, add follow-up actions to the queue or guide them to run after the next tool call.",
