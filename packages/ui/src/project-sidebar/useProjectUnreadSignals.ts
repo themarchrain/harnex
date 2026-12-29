@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type {
   ProjectTaskRef,
   WindowHostTaskUnreadSignal,
@@ -28,17 +28,74 @@ export function pruneForegroundCompletionsOnNavigation(
   }
 }
 
+const MAX_RECENT_BACKGROUND_UNREAD_MARKERS = 64;
+
+export interface UseProjectUnreadSignalsOptions {
+  /** 草稿转正等待目录确认期间，判断完成信号是否属于当前聚焦草稿正在提升的新任务。 */
+  isPendingDraftTaskViewing?: (target: ProjectTaskRef) => boolean;
+}
+
+function getUnreadTaskKey(target: ProjectTaskRef): string {
+  return JSON.stringify([target.workspaceIdentity?.trim() || target.workspacePath, target.taskId]);
+}
+
+function isDesktopViewingTarget(
+  tabs: ReturnType<typeof useTabStoreApi>,
+  target: ProjectTaskRef,
+  isPendingDraftTaskViewing?: (target: ProjectTaskRef) => boolean,
+): boolean {
+  const tabState = tabs.getState();
+  const tab = tabState.tabs.find((item) => item.id === tabState.activeTabId);
+  const key = target.workspaceIdentity?.trim() || target.workspacePath;
+  if (
+    !tab ||
+    !isWorkspaceTab(tab) ||
+    (tab.workspaceIdentity?.trim() || tab.workspacePath) !== key
+  ) {
+    return false;
+  }
+  const state = useZCodeSessionStore.getState();
+  const workspaceState = state.getWorkspaceState(target.workspacePath, target.workspaceIdentity);
+  // 草稿提升期间 activeTaskId 仍为 null、历史尚未入栈；此时只认目录提交器登记且焦点代际未变的待提升任务，
+  // 避免首轮快速完成误走后台未读分支（同时不影响 blur 的离开补记与其它后台任务提醒）。
+  if (workspaceState.activeTaskId === null) {
+    return isPendingDraftTaskViewing?.(target) ?? false;
+  }
+  const route = state.taskNavHistory.entries[state.taskNavHistory.cursor];
+  // 前台完成只认完整导航地址；缓存 activeTaskId 或其它工作区的同名任务不代表当前页面。
+  return Boolean(
+    route?.kind === "task" &&
+      route.taskId === target.taskId &&
+      (route.workspaceIdentity?.trim() || route.workspacePath) === key &&
+      workspaceState.activeTaskId === target.taskId,
+  );
+}
+
 /** 目录 Provider 是唯一消费者；只保存接收水位与在途命令，不另存一份未读状态。 */
 export function useProjectUnreadSignals(
   scopes: Array<{ workspacePath: string; workspaceIdentity?: string }>,
   refresh: () => Promise<void>,
+  options?: UseProjectUnreadSignalsOptions,
 ) {
   const services = useBaseWorkspaceServices();
-  
+
   const tabs = useTabStoreApi();
   const scopeKey = JSON.stringify(scopes);
   const latestRefresh = useRef(refresh);
   latestRefresh.current = refresh;
+  const latestServices = useRef(services);
+  latestServices.current = services;
+  const latestTabs = useRef(tabs);
+  latestTabs.current = tabs;
+  const latestIsPendingDraftTaskViewing = useRef(options?.isPendingDraftTaskViewing);
+  latestIsPendingDraftTaskViewing.current = options?.isPendingDraftTaskViewing;
+  const windowBlurredRef = useRef(false);
+  const disposedRef = useRef(false);
+  // 仅记录由被动信号在草稿登记 ACK 之前误落库的未读 marker，供转正提交时按精确版本 CAS 清除；
+  // 手动标记未读不经过 receive，不会被自动清除。
+  const recentBackgroundUnreadMarkersRef = useRef(
+    new Map<string, { marker: number; remoteSessionId?: string }>(),
+  );
   const received = useRef(new Map<string, { updatedAt: number; status: string }>());
   // useRef 而非 effect 内 Map：scopeKey 等依赖变化会让 effect 重跑，
   // 未补写/未清除的记录不能跟着闭包一起丢。
@@ -51,28 +108,70 @@ export function useProjectUnreadSignals(
   // 等待在途 Promise 落定后再做 marker CAS 清除，否则清除读不到 marker 而失效。
   const foregroundPendingWritesRef = useRef(new Map<string, Promise<void>>());
   const foregroundPendingClearsRef = useRef(new Set<string>());
-  const taskKey = (target: ProjectTaskRef) =>
-    JSON.stringify([target.workspaceIdentity?.trim() || target.workspacePath, target.taskId]);
   // 队列挂在组件级 ref 上：跨 effect 串行；命令自身负责校验当前记录是否仍然有效。
-  const enqueueForegroundCommand = (
-    target: ProjectTaskRef,
-    command: () => Promise<void>,
-  ) => {
-    const key = taskKey(target);
-    const previous = foregroundQueuesRef.current.get(key) ?? Promise.resolve();
-    const current = previous.then(command);
-    const settled = current
-      .catch(() => {})
-      .finally(() => {
-        if (foregroundQueuesRef.current.get(key) === settled) {
-          foregroundQueuesRef.current.delete(key);
-        }
-      });
-    foregroundQueuesRef.current.set(key, settled);
-    return current;
-  };
+  const enqueueForegroundCommand = useCallback(
+    (target: ProjectTaskRef, command: () => Promise<void>) => {
+      const key = getUnreadTaskKey(target);
+      const previous = foregroundQueuesRef.current.get(key) ?? Promise.resolve();
+      const current = previous.then(command);
+      const settled = current
+        .catch(() => {})
+        .finally(() => {
+          if (foregroundQueuesRef.current.get(key) === settled) {
+            foregroundQueuesRef.current.delete(key);
+          }
+        });
+      foregroundQueuesRef.current.set(key, settled);
+      return current;
+    },
+    [],
+  );
+  const reconcileDraftPromotionUnread = useCallback(
+    (target: ProjectTaskRef) => {
+      const key = getUnreadTaskKey(target);
+      const markerMap = recentBackgroundUnreadMarkersRef.current;
+      const recorded = markerMap.get(key);
+      if (!recorded) return;
+      markerMap.delete(key);
+      // 只有转正提交瞬间窗口仍聚焦可见且确实停留在目标任务上，才清除 ACK 前误写入的被动未读。
+      if (disposedRef.current || document.hidden || windowBlurredRef.current) return;
+      if (
+        !isDesktopViewingTarget(
+          latestTabs.current,
+          target,
+          latestIsPendingDraftTaskViewing.current,
+        )
+      ) {
+        return;
+      }
+      const ports = {
+        service: latestServices.current.zcodeTaskService,
+        controller: latestServices.current.windowControllerService,
+      };
+      void enqueueForegroundCommand(target, async () => {
+        if (disposedRef.current) return;
+        await mutateProjectTask(
+          ports,
+          target,
+          { kind: "mark-read", expectedUnreadAt: recorded.marker },
+          recorded.remoteSessionId,
+        );
+      })
+        .then(async () => {
+          if (!disposedRef.current) await latestRefresh.current();
+        })
+        .catch((error: unknown) => {
+          if (!disposedRef.current) {
+            logger.warn("[project-sidebar] 首发草稿转正自动已读失败", { ...target, error });
+            void latestRefresh.current();
+          }
+        });
+    },
+    [enqueueForegroundCommand],
+  );
   useEffect(() => {
     let disposed = false;
+    disposedRef.current = false;
     const pending = new Set<{
       target: WindowHostTaskUnreadSignal["address"];
       viewed: boolean;
@@ -159,6 +258,7 @@ export function useProjectUnreadSignals(
           if (foregroundCompletionsRef.current.get(key) === entry) {
             foregroundCompletionsRef.current.delete(key);
           }
+          recentBackgroundUnreadMarkersRef.current.delete(key);
         })
           .then(async () => {
             foregroundPendingClearsRef.current.delete(key);
@@ -175,29 +275,21 @@ export function useProjectUnreadSignals(
     };
     const isRemoteViewing = (_target: WindowHostTaskUnreadSignal["address"]) => false;
 
-    const isDesktopViewing = (target: ProjectTaskRef) => {
-      const tabState = tabs.getState();
-      const tab = tabState.tabs.find((item) => item.id === tabState.activeTabId);
-      const key = target.workspaceIdentity?.trim() || target.workspacePath;
-      const state = useZCodeSessionStore.getState();
-      const route = state.taskNavHistory.entries[state.taskNavHistory.cursor];
-      // 前台完成只认完整导航地址；缓存 activeTaskId 或其它工作区的同名任务不代表当前页面。
-      return Boolean(
-        route?.kind === "task" &&
-        route.taskId === target.taskId &&
-        (route.workspaceIdentity?.trim() || route.workspacePath) === key &&
-        tab &&
-        isWorkspaceTab(tab) &&
-        (tab.workspaceIdentity?.trim() || tab.workspacePath) === key &&
-        state.getWorkspaceState(target.workspacePath, target.workspaceIdentity).activeTaskId ===
-          target.taskId,
-      );
-    };
+    const isDesktopViewing = (target: ProjectTaskRef) =>
+      isDesktopViewingTarget(tabs, target, latestIsPendingDraftTaskViewing.current);
     // 跨工作区先激活 tab 会暴露缓存任务，草稿也可能保留旧历史；只消费选择提交的完整目标。
     const onVisibilityChange = () => {
       // 最小化/遮挡 = 离开（补写）；恢复可见 = 回来（先重试补写，再自动清除在面前的）。
       if (document.hidden) flushOnLeave();
       else flushThenClear();
+    };
+    const onBlur = () => {
+      windowBlurredRef.current = true;
+      void flushOnLeave();
+    };
+    const onFocus = () => {
+      windowBlurredRef.current = false;
+      void flushThenClear();
     };
     const flushThenClear = async () => {
       // 回到窗口/恢复可见：先等补写落定（source 恢复后补上提醒），
@@ -205,11 +297,11 @@ export function useProjectUnreadSignals(
       await flushOnLeave();
       clearOnFocus();
     };
-    window.addEventListener("blur", flushOnLeave);
-    window.addEventListener("focus", flushThenClear);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisibilityChange);
     const navigation = onTaskNavigationCommitted((target) => {
-      pruneForegroundCompletionsOnNavigation(foregroundCompletions, taskKey(target));
+      pruneForegroundCompletionsOnNavigation(foregroundCompletions, getUnreadTaskKey(target));
       for (const operation of pending) {
         if (
           operation.target.taskId === target.taskId &&
@@ -237,12 +329,12 @@ export function useProjectUnreadSignals(
       received.current.set(key, signal);
       if (isDesktopViewing(target) || isRemoteViewing(target)) {
         // 信号到达时页面已隐藏（最小化），不会再有 blur 事件，直接补写。
-        foregroundCompletions.set(taskKey(target), { target, written: false });
+        foregroundCompletions.set(getUnreadTaskKey(target), { target, written: false });
         if (document.hidden) flushOnLeave();
         return;
       }
       // 非查看路径本来就要写未读，顺带清掉可能残留的前台完成记录，避免重复补写。
-      foregroundCompletions.delete(taskKey(target));
+      foregroundCompletions.delete(getUnreadTaskKey(target));
       const operation = { target, viewed: false, started: false };
       pending.add(operation);
       let committed = false;
@@ -259,13 +351,27 @@ export function useProjectUnreadSignals(
           );
           committed = true;
           if (disposed) return;
-          if (operation.viewed && meta?.unreadAt != null)
+          const markerKey = getUnreadTaskKey(target);
+          if (operation.viewed && meta?.unreadAt != null) {
+            recentBackgroundUnreadMarkersRef.current.delete(markerKey);
             await mutateProjectTask(
               ports,
               target,
               { kind: "mark-read", expectedUnreadAt: meta.unreadAt },
               target.remoteSessionId,
             );
+          } else if (meta?.unreadAt != null) {
+            const markerMap = recentBackgroundUnreadMarkersRef.current;
+            markerMap.delete(markerKey);
+            markerMap.set(markerKey, {
+              marker: meta.unreadAt,
+              ...(target.remoteSessionId ? { remoteSessionId: target.remoteSessionId } : {}),
+            });
+            if (markerMap.size > MAX_RECENT_BACKGROUND_UNREAD_MARKERS) {
+              const oldestKey = markerMap.keys().next().value;
+              if (oldestKey !== undefined) markerMap.delete(oldestKey);
+            }
+          }
         } finally {
           // JS同步结束处移除，防止回包处理已完成但pending尚存时丢掉新的查看命令。
           pending.delete(operation);
@@ -307,11 +413,13 @@ export function useProjectUnreadSignals(
         );
     return () => {
       disposed = true;
+      disposedRef.current = true;
       subscriptions.forEach((subscription) => subscription.dispose());
       navigation.dispose();
-      window.removeEventListener("blur", flushOnLeave);
-      window.removeEventListener("focus", flushThenClear);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [services, tabs, services.windowControllerService ? "controller" : scopeKey]);
+  }, [services, tabs, enqueueForegroundCommand, services.windowControllerService ? "controller" : scopeKey]);
+  return { reconcileDraftPromotionUnread };
 }

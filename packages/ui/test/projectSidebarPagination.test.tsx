@@ -28,6 +28,8 @@ import {
   pruneForegroundCompletionsOnNavigation,
   useProjectUnreadSignals,
 } from "@/project-sidebar/useProjectUnreadSignals.js";
+import { useProjectTree } from "@/project-sidebar/useProjectTree.js";
+import { pushNavEntry, createTaskNavigationHistory } from "@/lib/taskNavigationHistory.js";
 
 function makeProject(index: number, overrides: Partial<VirtualProject> = {}): VirtualProject {
   return {
@@ -407,5 +409,326 @@ describe("useProjectUnreadSignals foreground completion lifecycle", () => {
         mutation: { kind: "mark-read", expectedUnreadAt: 1234 },
       }),
     );
+  });
+});
+
+describe("useProjectTree draft promotion unread suppression", () => {
+  let container: HTMLDivElement;
+  let root: ReturnType<typeof createRoot>;
+  let previousActEnvironment: boolean | undefined;
+  const workspacePath = "/workspace-draft";
+
+  function createDeferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason?: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  function setupTree() {
+    previousActEnvironment = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean })
+      .IS_REACT_ACT_ENVIRONMENT;
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const mutateTask = vi.fn(
+      async (input: { address: { taskId: string }; mutation: { kind: string } }) => ({
+        unreadAt: input.mutation.kind === "mark-unread" ? 1234 : null,
+      }),
+    );
+    const signalListeners = new Set<(signal: unknown) => void>();
+    const readTree = vi.fn<() => Promise<ProjectTree>>(async () => ({
+      projects: [],
+      tasks: [],
+    }));
+    const services = {
+      projectService: {
+        readTree,
+      },
+      zcodeTaskService: {
+        onDynamicWorkspaceEvent: () => ({ dispose() {} }),
+      },
+      zcodeAgentService: {
+        getSessionsIndex: () => ({
+          subscribe: () => () => {},
+          getState: () => ({ workspaceId: null, items: [] }),
+          getStatus: () => "ready",
+        }),
+      },
+      broadcastService: {
+        onMessage: () => ({ dispose() {} }),
+      },
+      windowControllerService: {
+        mutateTask,
+        onDynamicTaskUnreadSignal: () => (listener: (signal: unknown) => void) => {
+          signalListeners.add(listener);
+          return { dispose: () => signalListeners.delete(listener) };
+        },
+        onDynamicControllerFrame: () => () => ({ dispose() {} }),
+        subscribeControllerV4: vi.fn(async ({ topic }: { topic: string }) => ({
+          ack: { subscriptionId: `sub-${topic}` },
+        })),
+        unsubscribeControllerV4: vi.fn(async () => {}),
+        listTaskList: vi.fn(async () => ({ items: [] })),
+      },
+    };
+    let tabStore!: ReturnType<typeof useTabStoreApi>;
+    let commitCreatedTask!: ReturnType<typeof useProjectTree>["commitCreatedTask"];
+
+    function Harness() {
+      tabStore = useTabStoreApi();
+      const tree = useProjectTree(true);
+      commitCreatedTask = tree.commitCreatedTask;
+      return null;
+    }
+
+    useZCodeSessionStore.setState({
+      workspaces: {},
+      taskNavHistory: createTaskNavigationHistory(),
+    });
+    useRemoteWorkspaceSessionStore.setState({ baseServices: null });
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    act(() => {
+      root.render(
+        <ServiceProvider services={services as never}>
+          <TabStoreProvider>
+            <Harness />
+          </TabStoreProvider>
+        </ServiceProvider>,
+      );
+    });
+    act(() => {
+      tabStore.getState().addTab(workspacePath);
+      useZCodeSessionStore.getState().startDraft(workspacePath);
+    });
+
+    const emitCompletion = (taskId: string, identity?: string) => {
+      act(() => {
+        for (const listener of signalListeners) {
+          listener({
+            address: {
+              workspacePath,
+              taskId,
+              ...(identity !== undefined ? { workspaceIdentity: identity } : {}),
+            },
+            updatedAt: Date.now(),
+            status: "completed",
+          });
+        }
+      });
+    };
+    return {
+      mutateTask,
+      readTree,
+      emitCompletion,
+      getTabStore: () => tabStore,
+      getCommitCreatedTask: () => commitCreatedTask,
+    };
+  }
+
+  afterEach(() => {
+    act(() => root?.unmount());
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
+      previousActEnvironment;
+    container?.remove();
+    useZCodeSessionStore.setState({
+      workspaces: {},
+      taskNavHistory: createTaskNavigationHistory(),
+    });
+    useRemoteWorkspaceSessionStore.setState({ baseServices: null });
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    vi.restoreAllMocks();
+  });
+
+  it("suppresses unread mark when a brand-new task completes while draft promotion is pending", async () => {
+    const { mutateTask, readTree, emitCompletion, getCommitCreatedTask } = setupTree();
+    await act(async () => {});
+    const pendingTree = createDeferred<ProjectTree>();
+    readTree.mockImplementationOnce(() => pendingTree.promise);
+
+    let commitPromise!: Promise<void>;
+    act(() => {
+      commitPromise = getCommitCreatedTask()({ taskId: "task-new", workspacePath }, () => {
+        useZCodeSessionStore.getState().setActiveTaskId(workspacePath, "task-new");
+      });
+    });
+
+    emitCompletion("task-new");
+    await act(async () => {});
+    expect(mutateTask).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: expect.objectContaining({ taskId: "task-new" }),
+        mutation: { kind: "mark-unread" },
+      }),
+    );
+
+    await act(async () => {
+      pendingTree.resolve({
+        projects: [],
+        tasks: [makeTask("project-1", "task-new")].map((t) => ({ ...t, workspacePath })),
+      });
+      await commitPromise;
+    });
+
+    const state = useZCodeSessionStore.getState();
+    expect(state.getWorkspaceState(workspacePath).activeTaskId).toBe("task-new");
+    expect(state.taskNavHistory.entries[state.taskNavHistory.cursor]).toMatchObject({
+      kind: "task",
+      taskId: "task-new",
+      workspacePath,
+    });
+    expect(mutateTask).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: expect.objectContaining({ taskId: "task-new" }),
+        mutation: { kind: "mark-unread" },
+      }),
+    );
+
+    await act(async () => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    await act(async () => {});
+    expect(mutateTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: expect.objectContaining({ taskId: "task-new" }),
+        mutation: { kind: "mark-unread" },
+      }),
+    );
+
+    mutateTask.mockClear();
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await act(async () => {});
+    expect(mutateTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: expect.objectContaining({ taskId: "task-new" }),
+        mutation: { kind: "mark-read", expectedUnreadAt: 1234 },
+      }),
+    );
+  });
+
+  it("clears passive pre-ACK unread mark once draft promotion commits while focused", async () => {
+    const { mutateTask, readTree, emitCompletion, getCommitCreatedTask } = setupTree();
+    await act(async () => {});
+
+    emitCompletion("task-pre-ack");
+    await act(async () => {});
+    expect(mutateTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: expect.objectContaining({ taskId: "task-pre-ack" }),
+        mutation: { kind: "mark-unread" },
+      }),
+    );
+
+    mutateTask.mockClear();
+    readTree.mockResolvedValueOnce({
+      projects: [],
+      tasks: [{ ...makeTask("project-1", "task-pre-ack"), workspacePath }],
+    });
+    await act(async () => {
+      await getCommitCreatedTask()({ taskId: "task-pre-ack", workspacePath }, () => {
+        useZCodeSessionStore.getState().setActiveTaskId(workspacePath, "task-pre-ack");
+      });
+    });
+    await act(async () => {});
+    expect(mutateTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: expect.objectContaining({ taskId: "task-pre-ack" }),
+        mutation: { kind: "mark-read", expectedUnreadAt: 1234 },
+      }),
+    );
+  });
+
+  it("still marks unrelated background tasks unread while draft promotion is pending", async () => {
+    const { mutateTask, readTree, emitCompletion, getCommitCreatedTask } = setupTree();
+    await act(async () => {});
+    const pendingTree = createDeferred<ProjectTree>();
+    readTree.mockImplementationOnce(() => pendingTree.promise);
+
+    let commitPromise!: Promise<void>;
+    act(() => {
+      commitPromise = getCommitCreatedTask()({ taskId: "task-new", workspacePath }, () => {
+        useZCodeSessionStore.getState().setActiveTaskId(workspacePath, "task-new");
+      });
+    });
+
+    emitCompletion("task-other");
+    await act(async () => {});
+    expect(mutateTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: expect.objectContaining({ taskId: "task-other" }),
+        mutation: { kind: "mark-unread" },
+      }),
+    );
+
+    await act(async () => {
+      pendingTree.resolve({
+        projects: [],
+        tasks: [{ ...makeTask("project-1", "task-new"), workspacePath }],
+      });
+      await commitPromise;
+    });
+  });
+
+  it("does not suppress unread for an aborted draft promotion or after switching away", async () => {
+    const { mutateTask, readTree, emitCompletion, getCommitCreatedTask, getTabStore } = setupTree();
+    await act(async () => {});
+    const pendingTree = createDeferred<ProjectTree>();
+    readTree.mockImplementationOnce(() => pendingTree.promise);
+    const controller = new AbortController();
+
+    let commitPromise!: Promise<void>;
+    act(() => {
+      commitPromise = getCommitCreatedTask()(
+        { taskId: "task-aborted", workspacePath },
+        () => {
+          useZCodeSessionStore.getState().setActiveTaskId(workspacePath, "task-aborted");
+        },
+        controller.signal,
+        async () => {},
+      );
+    });
+    await act(async () => {
+      controller.abort();
+      await commitPromise;
+    });
+
+    emitCompletion("task-aborted");
+    await act(async () => {});
+    expect(mutateTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: expect.objectContaining({ taskId: "task-aborted" }),
+        mutation: { kind: "mark-unread" },
+      }),
+    );
+
+    await act(async () => {
+      getTabStore().getState().openSettingsTab();
+      pendingTree.resolve({
+        projects: [],
+        tasks: [{ ...makeTask("project-1", "task-aborted"), workspacePath }],
+      });
+    });
+  });
+
+  it("normalizes whitespace-only workspaceIdentity in task navigation entries", () => {
+    const history = pushNavEntry(createTaskNavigationHistory(), workspacePath, "task-1", "   ");
+    expect(history.entries[history.cursor]).toEqual({
+      kind: "task",
+      workspacePath,
+      taskId: "task-1",
+    });
+    const trimmed = pushNavEntry(history, workspacePath, "task-1", " remote:1 ");
+    expect(trimmed.entries[trimmed.cursor]).toEqual({
+      kind: "task",
+      workspacePath,
+      workspaceIdentity: "remote:1",
+      taskId: "task-1",
+    });
   });
 });

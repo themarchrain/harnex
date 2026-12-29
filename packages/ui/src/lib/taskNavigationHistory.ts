@@ -118,12 +118,12 @@ export function pushNavEntry(
   taskId: string,
   workspaceIdentity?: string,
 ): TaskNavigationHistory {
-  // 远程 workspace 的导航不能只记路径。
-  // 同一路径在本地/远端或多台远端机器上可能同时存在，必须把身份隔离键一起入栈。
+  // 远程 workspace 的导航不能只记路径；同时剔除空白 identity，确保与侧栏及未读归一口径一致。
+  const normalizedWorkspaceIdentity = workspaceIdentity?.trim();
   return pushEntry(history, {
     kind: "task",
     workspacePath,
-    ...(workspaceIdentity ? { workspaceIdentity } : {}),
+    ...(normalizedWorkspaceIdentity ? { workspaceIdentity: normalizedWorkspaceIdentity } : {}),
     taskId,
   });
 }

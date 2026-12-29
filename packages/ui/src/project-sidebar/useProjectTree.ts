@@ -77,11 +77,14 @@ export function useProjectTree(isDesktop = false) {
   const pendingCommits = useRef(
     new Set<{
       target: ProjectTaskRef;
+      aborted: boolean;
+      draftFocusVersion: number;
       commit(): void;
       organize?(): Promise<void>;
       finish(error?: unknown): void;
     }>(),
   );
+  const reconcileDraftPromotionUnreadRef = useRef<(target: ProjectTaskRef) => void>(() => {});
   const removeTaskState = useZCodeSessionStore((state) => state.removeTaskState);
   const accepted = useRef<{
     service: typeof service;
@@ -205,6 +208,9 @@ export function useProjectTree(isDesktop = false) {
           for (const pending of ready) {
             try {
               pending.commit();
+              if (!pending.aborted) {
+                reconcileDraftPromotionUnreadRef.current(pending.target);
+              }
               logger.info("[project-sidebar] 首发目录与详情提交", pending.target);
               pending.finish();
             } catch (cause) {
@@ -284,15 +290,20 @@ export function useProjectTree(isDesktop = false) {
           else resolve();
         };
         const cancel = () => {
+          pending.aborted = true;
           // 导航取消立即结束 UI 等待；尚未确认的组织意图保留到真实行到达，不丢掉已 accepted 的 placement。
           if (!organize) pendingCommits.current.delete(pending);
           complete();
         };
         const pending = {
           target,
+          aborted: Boolean(signal?.aborted),
+          draftFocusVersion: useZCodeSessionStore
+            .getState()
+            .getWorkspaceState(target.workspacePath, target.workspaceIdentity).draftFocusVersion,
           organize,
           commit: () => {
-            if (!signal?.aborted) commit();
+            if (!pending.aborted) commit();
           },
           finish(error?: unknown) {
             pendingCommits.current.delete(pending);
@@ -342,8 +353,26 @@ export function useProjectTree(isDesktop = false) {
         ...(workspaceIdentity ? { workspaceIdentity } : {}),
       }));
   }, [tree, tabs, registry]);
+  const isPendingDraftTaskViewing = useCallback((target: ProjectTaskRef) => {
+    const key = target.workspaceIdentity?.trim() || target.workspacePath;
+    const workspaceState = useZCodeSessionStore
+      .getState()
+      .getWorkspaceState(target.workspacePath, target.workspaceIdentity);
+    if (workspaceState.activeTaskId !== null) return false;
+    for (const entry of pendingCommits.current) {
+      if (entry.aborted) continue;
+      if (entry.target.taskId !== target.taskId) continue;
+      const entryKey = entry.target.workspaceIdentity?.trim() || entry.target.workspacePath;
+      if (entryKey !== key) continue;
+      if (entry.draftFocusVersion === workspaceState.draftFocusVersion) return true;
+    }
+    return false;
+  }, []);
   const scopeKey = JSON.stringify(scopes);
-  useProjectUnreadSignals(scopes, refresh);
+  const { reconcileDraftPromotionUnread } = useProjectUnreadSignals(scopes, refresh, {
+    isPendingDraftTaskViewing,
+  });
+  reconcileDraftPromotionUnreadRef.current = reconcileDraftPromotionUnread;
   const sourceVersion = JSON.stringify(
     directory.hosts.map((host) => [host.id, host.membershipId, host.connectionStatus]).sort(),
   );
