@@ -1085,6 +1085,23 @@ modules:
     layers:
       app: .
     owner: remote
+  # data-portability-service：本机数据备份、还原与外部数据迁移底座（仅本机 Host 装配）
+  - id: data-portability-service
+    roots:
+      - packages/services/src/data-portability
+      - packages/shared/src/dataPortability.ts
+    managed: true
+    requires:
+      - services
+      - shared
+    publicEntrypoints:
+      - packages/services/src/data-portability/index.ts
+      - packages/services/src/data-portability/contract.ts
+      - packages/services/src/data-portability/node.ts
+      - packages/shared/src/dataPortability.ts
+    layers:
+      app: .
+    owner: desktop-settings
   # voice-input-service：Composer 语音输入的本机 Host ASR 连接（docs/chat/composer-voice-input.md）
   - id: voice-input-service
     roots:

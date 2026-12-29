@@ -314,6 +314,7 @@ export * from "./tool-plan-adapter.js";
 export * from "./permission-request-preview.js";
 
 export * from "./settings-sync.js";
+export * from "./dataPortability.js";
 export * from "./uuid.js";
 export * from "./usage-stats.js";
 export * from "./coding-plan-subscription.js";

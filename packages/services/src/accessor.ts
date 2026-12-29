@@ -39,6 +39,7 @@ import type { IClientScenesService } from "./client-scenes/clientScenes.js";
 import type { ISkillsService } from "./skills/skills.js";
 import type { ISkillSyncService } from "./skill-sync/skillSync.js";
 import type { IDeviceSyncStateService, IUserConfigSyncService } from "./data-sync/index.js";
+import type { IDataPortabilityService } from "./data-portability/index.js";
 import type { IProviderProvisioningStatusService } from "./provider-provisioning-status/index.js";
 import type {
   IExtensionGrantsService,
@@ -103,6 +104,8 @@ export interface IServiceAccessor {
   readonly sourceServerManagementService?: ISourceServerManagementService;
   /** 仅桌面本机 Host 注册：数据同步页的设备同步状态。 */
   readonly deviceSyncStateService?: IDeviceSyncStateService;
+  /** 仅桌面本机 Host 注册：本机数据备份、还原与外部 ZCode 数据迁移。 */
+  readonly dataPortabilityService?: IDataPortabilityService;
   /** 仅桌面本机 Host 注册：数据同步页模型提供商的 Provisioning lane 状态与重试。 */
   readonly providerProvisioningStatusService?: IProviderProvisioningStatusService;
   /** 仅桌面本机 Host 注册：扩展（docs/plugins/extension-host.md）。Web / 手机 / 远端不提供。 */
