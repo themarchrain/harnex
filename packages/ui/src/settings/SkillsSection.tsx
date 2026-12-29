@@ -1193,8 +1193,9 @@ export function SkillsSection({
 
   const skillHeaderActions = (
     <SettingsResourceHeaderActions
-      onRefresh={() => void Promise.all([refresh(), refreshSharedSkillStoreForCurrentWorkspace()])}
+      onRefresh={() => Promise.all([refresh(), refreshSharedSkillStoreForCurrentWorkspace()])}
       onNew={handleCreateSkill}
+      refreshing={loading}
       newActionId="settings.skills.create.open"
     />
   );

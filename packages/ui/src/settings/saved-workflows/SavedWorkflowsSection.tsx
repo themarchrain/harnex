@@ -1,6 +1,6 @@
 import { useSavedWorkflowProjectOptions } from "@/project-sidebar/useSavedWorkflowProjectOptions.js";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Plus, Settings2 } from "lucide-react";
+import { LoaderCircle, Plus, Settings2 } from "lucide-react";
 import {
   TID_WORKFLOWS_CREATE_VIA_CHAT,
   TID_WORKFLOWS_EMPTY,
@@ -20,6 +20,7 @@ import { setPendingSettingsSectionIntent } from "@/lib/settingsNavigation.js";
 import { type AutomationWorkspaceOption } from "@/settings/automationWorkspaceOptions.js";
 import { AutomationRefreshIcon } from "@/settings/AutomationDesignPrimitives.js";
 import { SETTINGS_FRAME_CONTENT_CLASSNAME } from "@/settings/SettingsPageParts.js";
+import { useMinimumRefreshFeedback } from "@/settings/SettingsResourceHeaderActions.js";
 import { buildSavedWorkflowCreatePrompt } from "@/settings/saved-workflows/savedWorkflowLaunchPrompt.js";
 import { SavedWorkflowProjectGroup } from "@/settings/saved-workflows/SavedWorkflowProjectGroup.js";
 import { SavedWorkflowGlobalGroup } from "@/settings/saved-workflows/SavedWorkflowGlobalGroup.js";
@@ -117,6 +118,7 @@ export function SavedWorkflowsSection({
   const [view, setView] = useState<SavedWorkflowsView>({ mode: "list" });
   const [refreshSeq, setRefreshSeq] = useState(0);
   const [readiness, setReadiness] = useState<Record<string, SavedWorkflowGroupState>>({});
+  const { refreshing, startRefresh } = useMinimumRefreshFeedback();
 
   // 活动 workspace（由调用方以 prop 传入）：打「当前」标记、全局组默认落点与全局空态的创建目标。
   const activeKey = useMemo(
@@ -308,9 +310,14 @@ export function SavedWorkflowsSection({
               size="icon"
               aria-label={intl.formatMessage({ id: "workflows.hub.refresh" })}
               data-testid={TID_WORKFLOWS_REFRESH}
-              onClick={() => setRefreshSeq((seq) => seq + 1)}
+              disabled={refreshing}
+              onClick={() => startRefresh(() => setRefreshSeq((seq) => seq + 1))}
             >
-              <AutomationRefreshIcon className="size-3.5" aria-hidden="true" />
+              {refreshing ? (
+                <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <AutomationRefreshIcon className="size-3.5" aria-hidden="true" />
+              )}
             </Button>
           </ControlHintTooltip>
         </div>

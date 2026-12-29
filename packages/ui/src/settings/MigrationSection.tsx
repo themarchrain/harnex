@@ -21,6 +21,7 @@ import {
 import { useClaudeSessionMigration } from "@/hooks/useClaudeSessionMigration.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { MigrationCandidatesCard } from "@/settings/MigrationCandidatesCard.js";
+import { useMinimumRefreshFeedback } from "@/settings/SettingsResourceHeaderActions.js";
 
 const RANGE_OPTIONS = ["7d", "30d", "90d", "all"] as const;
 const WORKSPACE_FILTER_OPTIONS = ["all", "current"] as const;
@@ -77,6 +78,8 @@ export function MigrationSection({
     supportState.reason === "desktopOnly"
       ? intl.formatMessage({ id: "settings.migration.unsupported.desktopOnly" })
       : null;
+  const scanFeedback = useMinimumRefreshFeedback({ active: isScanning });
+  const scanning = scanFeedback.refreshing;
 
   return (
     <div className="space-y-6">
@@ -87,15 +90,13 @@ export function MigrationSection({
               type="button"
               size="sm"
               variant="outline"
-              disabled={!supportState.supported || isScanning}
-              onClick={() => {
-                void scan();
-              }}
+              disabled={!supportState.supported || scanning}
+              onClick={() => scanFeedback.startRefresh(scan)}
             >
-              {isScanning ? (
-                <LoaderCircle className="size-3.5 animate-spin" />
+              {scanning ? (
+                <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
               ) : (
-                <RefreshCcw className="size-3.5" />
+                <RefreshCcw className="size-3.5" aria-hidden="true" />
               )}
               {intl.formatMessage({ id: "settings.migration.scan" })}
             </Button>

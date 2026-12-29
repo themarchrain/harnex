@@ -2,7 +2,7 @@ import type { DraftPluginUiOpenRequest } from "@/plugin-ui/contract.js";
 /* eslint-disable max-lines -- 插件商店容器统一编排列表/详情、市场源对话框、卸载确认、试用跳转与技能刷新收尾，集中维护保证交互一致。 */
 import { PluginAddMenu } from "@/conversation-workspace-target/PluginAddMenu.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, RefreshCw, Store } from "lucide-react";
+import { ArrowLeft, LoaderCircle, RefreshCw, Store } from "lucide-react";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
@@ -30,6 +30,7 @@ import {
   PluginStoreDetailView,
 } from "@/settings/PluginStoreDetailView.js";
 import { PluginStoreSourcesDialog } from "@/settings/PluginStoreSourcesDialog.js";
+import { useMinimumRefreshFeedback } from "@/settings/SettingsResourceHeaderActions.js";
 import type { PluginStoreActions } from "@/settings/PluginStoreCard.js";
 import {
   buildStoreItems,
@@ -142,6 +143,7 @@ export function PluginStorePage({
   const [segment, setSegment] = useState<PluginStoreSegment>("public");
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  const refreshFeedback = useMinimumRefreshFeedback({ active: refreshing });
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [addSourceOpen, setAddSourceOpen] = useState(false);
   const [addMarketplaceError, setAddMarketplaceError] = useState<string | null>(null);
@@ -511,7 +513,7 @@ export function PluginStorePage({
           <div className="flex flex-wrap items-center gap-2">
             <ControlHintTooltip
               title={
-                refreshing
+                refreshFeedback.refreshing
                   ? intl.formatMessage({ id: "settings.plugins.refreshing" })
                   : intl.formatMessage({ id: "settings.plugins.refresh" })
               }
@@ -522,17 +524,18 @@ export function PluginStorePage({
                 variant="secondary"
                 size="icon-lg"
                 aria-label={
-                  refreshing
+                  refreshFeedback.refreshing
                     ? intl.formatMessage({ id: "settings.plugins.refreshing" })
                     : intl.formatMessage({ id: "settings.plugins.refresh" })
                 }
-                onClick={() => void handleRefresh()}
-                disabled={refreshing}
+                onClick={() => refreshFeedback.startRefresh(handleRefresh)}
+                disabled={refreshFeedback.refreshing}
               >
-                <RefreshCw
-                  className={refreshing ? "size-3.5 animate-spin" : "size-3.5"}
-                  aria-hidden="true"
-                />
+                {refreshFeedback.refreshing ? (
+                  <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <RefreshCw className="size-3.5" aria-hidden="true" />
+                )}
               </Button>
             </ControlHintTooltip>
             <ControlHintTooltip

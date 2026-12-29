@@ -1,0 +1,455 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { StorageManagementBridge } from "@zcode/shared";
+import { TooltipProvider } from "@/components/ui/tooltip.js";
+import { ZCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import {
+  MINIMUM_REFRESH_FEEDBACK_MS,
+  SettingsResourceHeaderActions,
+  useMinimumRefreshFeedback,
+} from "@/settings/SettingsResourceHeaderActions.js";
+import { AppUsagePanel } from "@/settings/usage-stats/AppUsagePanel.js";
+import { SavedWorkflowsSection } from "@/settings/saved-workflows/SavedWorkflowsSection.js";
+import { WorktreesSettingsSection } from "@/managed-worktrees/WorktreesSettingsSection.js";
+import { StorageSection } from "@/resource-manager/storage/StorageSection.js";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const mocks = vi.hoisted(() => ({
+  appUsageRefresh: vi.fn(),
+  appUsageLifetimeRefresh: vi.fn(),
+  worktreeList: vi.fn(),
+  worktreeMeasure: vi.fn(),
+}));
+
+vi.mock("@/hooks/useUsageStats.js", () => ({
+  useAppUsageStats: (range: string) => ({
+    snapshot: {
+      range,
+      generatedAt: 1_700_000_000_000,
+      summary: {
+        totalTokens: 100,
+        peakDayTokens: 50,
+        longestSessionMs: 60_000,
+        currentStreakDays: 1,
+        longestStreakDays: 2,
+      },
+      heatmap: { weeks: [] },
+      dailySeries: [],
+      modelBreakdown: [],
+    },
+    loading: false,
+    error: null,
+    refresh: range === "all" ? mocks.appUsageLifetimeRefresh : mocks.appUsageRefresh,
+  }),
+}));
+
+vi.mock("@/settings/usage-stats/AppUsageDailyModelTrendChart.js", () => ({
+  AppUsageDailyModelTrendChart: () => <div data-testid="mock-trend-chart" />,
+}));
+
+vi.mock("@/settings/usage-stats/AppUsageModelUsagePieChart.js", () => ({
+  AppUsageModelUsagePieChart: () => <div data-testid="mock-pie-chart" />,
+}));
+
+vi.mock("@/project-sidebar/useSavedWorkflowProjectOptions.js", () => ({
+  useSavedWorkflowProjectOptions: () => [],
+}));
+
+vi.mock("@/hooks/useDynamicWorkflowAvailability.js", () => ({
+  useDynamicWorkflowAvailability: () => ({ config: null }),
+}));
+
+vi.mock("@/store/TabStoreProvider.js", () => ({
+  useTabStore: (selector: (store: { openSettingsTab: () => void }) => unknown) =>
+    selector({ openSettingsTab: vi.fn() }),
+}));
+
+vi.mock("@/settings/saved-workflows/SavedWorkflowGlobalGroup.js", () => ({
+  SavedWorkflowGlobalGroup: () => <div data-testid="mock-global-group" />,
+}));
+
+vi.mock("@/settings/saved-workflows/SavedWorkflowProjectGroup.js", () => ({
+  SavedWorkflowProjectGroup: () => <div data-testid="mock-project-group" />,
+}));
+
+vi.mock("@/settings-scope/index.js", () => ({
+  LOCAL_USER_SCOPE_KEY: "user",
+  remoteUserScopeKey: (id: string) => `remote:${id}`,
+  resolveSettingsScopeBlock: () => null,
+  SettingsScopeBlockedNotice: () => null,
+  useSettingsScope: () => ({
+    groups: [
+      {
+        id: "local",
+        options: [{ kind: "user", key: "user", label: "User" }],
+      },
+    ],
+    selectedScopeKey: "user",
+    device: { kind: "local" },
+    setSelectedScopeKey: vi.fn(),
+    user: {
+      status: "ready",
+      unscopedServices: {
+        managedWorktreeInventoryService: {
+          listWorktrees: mocks.worktreeList,
+          measureWorktree: mocks.worktreeMeasure,
+          onDidChangeWorktrees: () => ({ dispose: vi.fn() }),
+          removeWorktree: vi.fn(),
+          pruneWorktrees: vi.fn(),
+        },
+      },
+    },
+  }),
+}));
+
+vi.mock("@/settings/PluginScopeMenu.js", () => ({
+  PluginScopeMenu: () => <div data-testid="mock-scope-menu" />,
+}));
+
+vi.mock("@/managed-worktrees/WorktreeInventoryRow.js", () => ({
+  WorktreeInventoryRow: () => null,
+  useWorktreeOpenActions: () => ({}),
+  worktreeTitle: () => "",
+}));
+
+vi.mock("@/resource-manager/storage/StorageCategoryDetail.js", () => ({
+  StorageCategoryDetail: () => null,
+}));
+
+vi.mock("@/resource-manager/storage/StorageCategoryList.js", () => ({
+  StorageCategoryList: () => null,
+}));
+
+vi.mock("@/resource-manager/storage/StorageCleanConfirmDialog.js", () => ({
+  StorageCleanConfirmDialog: () => null,
+}));
+
+vi.mock("@/resource-manager/storage/StorageDiskCard.js", () => ({
+  StorageDiskCard: () => null,
+}));
+
+let mounted: { container: HTMLDivElement; root: Root } | null = null;
+
+function mountElement(element: React.ReactNode) {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  mounted = { container, root };
+  return act(async () => {
+    root.render(
+      <TooltipProvider>
+        <ZCodeIntlProvider initialLocale="zh-CN">{element}</ZCodeIntlProvider>
+      </TooltipProvider>,
+    );
+  });
+}
+
+function createDeferred() {
+  let resolve!: () => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<void>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  mocks.appUsageRefresh.mockReset();
+  mocks.appUsageLifetimeRefresh.mockReset();
+  mocks.worktreeList.mockReset();
+  mocks.worktreeMeasure.mockReset();
+});
+
+afterEach(async () => {
+  if (mounted) {
+    await act(async () => {
+      mounted!.root.unmount();
+    });
+    mounted.container.remove();
+    mounted = null;
+  }
+  document.body.innerHTML = "";
+  vi.useRealTimers();
+});
+
+describe("useMinimumRefreshFeedback", () => {
+  function Harness({ active = false, onAction }: { active?: boolean; onAction?: () => unknown }) {
+    const { refreshing, startRefresh } = useMinimumRefreshFeedback({ active });
+    return (
+      <button
+        type="button"
+        data-testid="refresh-trigger"
+        data-refreshing={String(refreshing)}
+        disabled={refreshing}
+        onClick={() => startRefresh(onAction)}
+      >
+        refresh
+      </button>
+    );
+  }
+
+  it("holds refreshing state for at least 350ms for fast async actions and blocks double-clicks", async () => {
+    const action = vi.fn(async () => {});
+    await mountElement(<Harness onAction={action} />);
+    const button = mounted!.container.querySelector(
+      '[data-testid="refresh-trigger"]',
+    ) as HTMLButtonElement;
+
+    await act(async () => {
+      button.click();
+      button.click();
+      await Promise.resolve();
+    });
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute("data-refreshing")).toBe("true");
+
+    await act(async () => {
+      vi.advanceTimersByTime(MINIMUM_REFRESH_FEEDBACK_MS - 1);
+    });
+    expect(button.disabled).toBe(true);
+
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute("data-refreshing")).toBe("false");
+  });
+
+  it("waits until long async actions settle even after 350ms elapsed", async () => {
+    const deferred = createDeferred();
+    await mountElement(<Harness onAction={() => deferred.promise} />);
+    const button = mounted!.container.querySelector(
+      '[data-testid="refresh-trigger"]',
+    ) as HTMLButtonElement;
+
+    await act(async () => {
+      button.click();
+      vi.advanceTimersByTime(MINIMUM_REFRESH_FEEDBACK_MS + 100);
+    });
+    expect(button.disabled).toBe(true);
+
+    await act(async () => {
+      deferred.resolve();
+      await Promise.resolve();
+    });
+    expect(button.disabled).toBe(false);
+  });
+
+  it("handles sync callbacks, sync throws, and async rejections without getting stuck", async () => {
+    for (const action of [
+      () => {},
+      () => {
+        throw new Error("sync boom");
+      },
+      () => Promise.reject(new Error("async boom")),
+    ]) {
+      await mountElement(<Harness onAction={action} />);
+      const button = mounted!.container.querySelector(
+        '[data-testid="refresh-trigger"]',
+      ) as HTMLButtonElement;
+
+      await act(async () => {
+        button.click();
+        await Promise.resolve();
+      });
+      expect(button.disabled).toBe(true);
+
+      await act(async () => {
+        vi.advanceTimersByTime(MINIMUM_REFRESH_FEEDBACK_MS);
+      });
+      expect(button.disabled).toBe(false);
+
+      await act(async () => {
+        mounted!.root.unmount();
+      });
+      mounted!.container.remove();
+      mounted = null;
+    }
+  });
+
+  it("clears pending feedback timer on unmount", async () => {
+    const clearSpy = vi.spyOn(globalThis, "clearTimeout");
+    await mountElement(<Harness onAction={() => {}} />);
+    const button = mounted!.container.querySelector(
+      '[data-testid="refresh-trigger"]',
+    ) as HTMLButtonElement;
+
+    await act(async () => {
+      button.click();
+    });
+    expect(button.disabled).toBe(true);
+
+    await act(async () => {
+      mounted!.root.unmount();
+    });
+    mounted!.container.remove();
+    mounted = null;
+    expect(clearSpy).toHaveBeenCalled();
+    clearSpy.mockRestore();
+  });
+});
+
+describe("Settings refresh buttons alignment", () => {
+  it("spins LoaderCircle and disables SettingsResourceHeaderActions for 350ms", async () => {
+    const onRefresh = vi.fn(async () => {});
+    await mountElement(
+      <SettingsResourceHeaderActions refreshTestId="header-refresh" onRefresh={onRefresh} />,
+    );
+    const button = mounted!.container.querySelector(
+      '[data-testid="header-refresh"]',
+    ) as HTMLButtonElement;
+
+    expect(button.querySelector("svg.animate-spin")).toBeNull();
+    await act(async () => {
+      button.click();
+      await Promise.resolve();
+    });
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    expect(button.disabled).toBe(true);
+    expect(button.querySelector("svg.animate-spin")).not.toBeNull();
+
+    await act(async () => {
+      vi.advanceTimersByTime(MINIMUM_REFRESH_FEEDBACK_MS);
+    });
+    expect(button.disabled).toBe(false);
+    expect(button.querySelector("svg.animate-spin")).toBeNull();
+  });
+
+  it("spins and waits for both usage refreshes in AppUsagePanel", async () => {
+    const d1 = createDeferred();
+    const d2 = createDeferred();
+    mocks.appUsageRefresh.mockReturnValue(d1.promise);
+    mocks.appUsageLifetimeRefresh.mockReturnValue(d2.promise);
+
+    await mountElement(<AppUsagePanel />);
+    const button = [...mounted!.container.querySelectorAll("button")].find((item) =>
+      item.textContent?.includes("刷新"),
+    ) as HTMLButtonElement;
+
+    await act(async () => {
+      button.click();
+    });
+    expect(mocks.appUsageRefresh).toHaveBeenCalledTimes(1);
+    expect(mocks.appUsageLifetimeRefresh).toHaveBeenCalledTimes(1);
+    expect(button.disabled).toBe(true);
+    expect(button.querySelector("svg.animate-spin")).not.toBeNull();
+
+    await act(async () => {
+      d1.resolve();
+      vi.advanceTimersByTime(MINIMUM_REFRESH_FEEDBACK_MS + 50);
+      await Promise.resolve();
+    });
+    expect(button.disabled).toBe(true);
+
+    await act(async () => {
+      d2.resolve();
+      await Promise.resolve();
+    });
+    expect(button.disabled).toBe(false);
+    expect(button.querySelector("svg.animate-spin")).toBeNull();
+  });
+
+  it("spins and disables SavedWorkflowsSection refresh for at least 350ms", async () => {
+    await mountElement(<SavedWorkflowsSection />);
+    const button = mounted!.container.querySelector(
+      'button[aria-label*="刷新"]',
+    ) as HTMLButtonElement;
+
+    await act(async () => {
+      button.click();
+    });
+    expect(button.disabled).toBe(true);
+    expect(button.querySelector("svg.animate-spin")).not.toBeNull();
+
+    await act(async () => {
+      vi.advanceTimersByTime(MINIMUM_REFRESH_FEEDBACK_MS);
+    });
+    expect(button.disabled).toBe(false);
+    expect(button.querySelector("svg.animate-spin")).toBeNull();
+  });
+
+  it("spins and disables WorktreesSettingsSection refresh for at least 350ms", async () => {
+    mocks.worktreeList.mockResolvedValue([]);
+    await mountElement(<WorktreesSettingsSection />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const button = mounted!.container.querySelector(
+      '[data-testid="worktrees-refresh"]',
+    ) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+
+    await act(async () => {
+      button.click();
+      await Promise.resolve();
+    });
+    expect(button.disabled).toBe(true);
+    expect(button.querySelector("svg.animate-spin")).not.toBeNull();
+
+    await act(async () => {
+      vi.advanceTimersByTime(MINIMUM_REFRESH_FEEDBACK_MS);
+    });
+    expect(button.disabled).toBe(false);
+    expect(button.querySelector("svg.animate-spin")).toBeNull();
+  });
+
+  it("spins and disables StorageSection rescan button for at least 350ms", async () => {
+    let listener:
+      | ((snapshot: {
+          jobId: string;
+          status: string;
+          roots: never[];
+          errors: never[];
+          finishedAt: number;
+        }) => void)
+      | null = null;
+    const bridge: StorageManagementBridge = {
+      getSnapshot: vi.fn(async () => null),
+      startScan: vi.fn(async () => ({ jobId: "job-1" })),
+      cancelScan: vi.fn(async () => {}),
+      subscribeScanProgress: vi.fn((cb) => {
+        listener = cb as typeof listener;
+        return () => {
+          listener = null;
+        };
+      }),
+      clean: vi.fn(async () => ({
+        freedBytes: 0,
+        deletedCount: 0,
+        skippedCount: 0,
+        failures: [],
+      })),
+      revealPath: vi.fn(async () => {}),
+    };
+
+    await mountElement(<StorageSection bridge={bridge} active />);
+    await act(async () => {
+      await Promise.resolve();
+      listener?.({ jobId: "job-1", status: "done", roots: [], errors: [], finishedAt: Date.now() });
+    });
+
+    const button = mounted!.container.querySelector("button") as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    expect(button.querySelector("svg.animate-spin")).toBeNull();
+
+    await act(async () => {
+      button.click();
+      await Promise.resolve();
+      listener?.({ jobId: "job-1", status: "done", roots: [], errors: [], finishedAt: Date.now() });
+    });
+    expect(button.disabled).toBe(true);
+    expect(button.querySelector("svg.animate-spin")).not.toBeNull();
+
+    await act(async () => {
+      vi.advanceTimersByTime(MINIMUM_REFRESH_FEEDBACK_MS);
+    });
+    expect(button.disabled).toBe(false);
+    expect(button.querySelector("svg.animate-spin")).toBeNull();
+  });
+});

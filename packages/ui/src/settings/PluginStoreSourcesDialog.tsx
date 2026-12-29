@@ -10,6 +10,7 @@ import {
   sortMarketplaceSources,
 } from "@/settings/pluginStoreListing.js";
 import { DEFAULT_MARKETPLACE_ID } from "@/settings/recommendedPlugins.js";
+import { useMinimumRefreshFeedback } from "@/settings/SettingsResourceHeaderActions.js";
 
 // 官方市场不可移除：移除后启动时会被重新补种，只会造成「删了又回来」的困惑。
 function isRemovableMarketplace(marketplace: ZCodePluginMarketplaceSummary): boolean {
@@ -37,6 +38,102 @@ export function PluginStoreSourceRefreshFailure({
         )}
         {`: ${failure.message}`}
       </span>
+    </div>
+  );
+}
+
+function PluginStoreSourceRow({
+  marketplace,
+  marketplaces,
+  claudeCodePlugins,
+  locale,
+  updating,
+  removing,
+  onUpdateMarketplace,
+  onRemoveMarketplace,
+}: {
+  marketplace: ZCodePluginMarketplaceSummary;
+  marketplaces: ZCodePluginMarketplaceSummary[];
+  claudeCodePlugins: string;
+  locale: string;
+  updating: boolean;
+  removing: boolean;
+  onUpdateMarketplace: (marketplace: string) => void;
+  onRemoveMarketplace: (marketplace: string) => void;
+}) {
+  const { intl } = useZCodeIntl();
+  const refreshFeedback = useMinimumRefreshFeedback({ active: updating });
+  const isUpdating = refreshFeedback.refreshing;
+
+  return (
+    <div
+      data-testid="plugin-store-source-row"
+      data-marketplace-id={marketplace.id}
+      className="flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-hover"
+    >
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-ui-base font-medium text-foreground">
+            {resolveMarketplaceDisplayName(marketplace.id, marketplaces, claudeCodePlugins)}
+          </span>
+        </div>
+        <div className="mt-0.5 truncate text-ui-base text-foreground-subtle">
+          {intl.formatMessage(
+            { id: "settings.plugins.store.sources.pluginCount" },
+            { count: String(marketplace.pluginCount) },
+          )}
+          {marketplace.lastUpdated
+            ? ` · ${intl.formatMessage(
+                { id: "settings.plugins.store.sources.lastUpdated" },
+                { time: formatSourceTime(marketplace.lastUpdated, locale) },
+              )}`
+            : ""}
+        </div>
+        {marketplace.refreshFailure &&
+        // claude-plugins-official 的刷新失败不提示（同 pluginManagementStore.updateMarketplace）。
+        marketplace.id !== CLAUDE_OFFICIAL_PLUGIN_MARKETPLACE_ID ? (
+          <PluginStoreSourceRefreshFailure failure={marketplace.refreshFailure} />
+        ) : null}
+      </div>
+      <Button
+        type="button"
+        data-testid="plugin-store-source-update"
+        data-marketplace-id={marketplace.id}
+        variant="ghost"
+        size="icon-lg"
+        aria-label={intl.formatMessage({
+          id: "settings.plugins.store.sources.update",
+        })}
+        disabled={isUpdating}
+        onClick={() => refreshFeedback.startRefresh(() => onUpdateMarketplace(marketplace.id))}
+      >
+        {isUpdating ? (
+          <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+        ) : (
+          <RefreshCw className="size-3.5" aria-hidden="true" />
+        )}
+      </Button>
+      {isRemovableMarketplace(marketplace) ? (
+        <Button
+          type="button"
+          data-testid="plugin-store-source-remove"
+          data-marketplace-id={marketplace.id}
+          variant="ghost"
+          size="icon-lg"
+          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+          aria-label={intl.formatMessage({
+            id: "settings.plugins.store.sources.remove",
+          })}
+          disabled={removing}
+          onClick={() => onRemoveMarketplace(marketplace.id)}
+        >
+          {removing ? (
+            <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+          ) : (
+            <Trash2 className="size-3.5" aria-hidden="true" />
+          )}
+        </Button>
+      ) : null}
     </div>
   );
 }
@@ -85,79 +182,17 @@ export function PluginStoreSourcesDialog({
                 (operation) => operation.id === `marketplace:remove:${marketplace.id}`,
               );
               return (
-                <div
+                <PluginStoreSourceRow
                   key={marketplace.id}
-                  data-testid="plugin-store-source-row"
-                  data-marketplace-id={marketplace.id}
-                  className="flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-hover"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <span className="truncate text-ui-base font-medium text-foreground">
-                        {resolveMarketplaceDisplayName(
-                          marketplace.id,
-                          [marketplace],
-                          claudeCodePlugins,
-                        )}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 truncate text-ui-base text-foreground-subtle">
-                      {intl.formatMessage(
-                        { id: "settings.plugins.store.sources.pluginCount" },
-                        { count: String(marketplace.pluginCount) },
-                      )}
-                      {marketplace.lastUpdated
-                        ? ` · ${intl.formatMessage(
-                            { id: "settings.plugins.store.sources.lastUpdated" },
-                            { time: formatSourceTime(marketplace.lastUpdated, locale) },
-                          )}`
-                        : ""}
-                    </div>
-                    {marketplace.refreshFailure &&
-                    // claude-plugins-official 的刷新失败不提示（同 pluginManagementStore.updateMarketplace）。
-                    marketplace.id !== CLAUDE_OFFICIAL_PLUGIN_MARKETPLACE_ID ? (
-                      <PluginStoreSourceRefreshFailure failure={marketplace.refreshFailure} />
-                    ) : null}
-                  </div>
-                  <Button
-                    type="button"
-                    data-testid="plugin-store-source-update"
-                    data-marketplace-id={marketplace.id}
-                    variant="ghost"
-                    size="icon-lg"
-                    aria-label={intl.formatMessage({
-                      id: "settings.plugins.store.sources.update",
-                    })}
-                    disabled={updating}
-                    onClick={() => onUpdateMarketplace(marketplace.id)}
-                  >
-                    <RefreshCw
-                      className={updating ? "size-3.5 animate-spin" : "size-3.5"}
-                      aria-hidden="true"
-                    />
-                  </Button>
-                  {isRemovableMarketplace(marketplace) ? (
-                    <Button
-                      type="button"
-                      data-testid="plugin-store-source-remove"
-                      data-marketplace-id={marketplace.id}
-                      variant="ghost"
-                      size="icon-lg"
-                      className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                      aria-label={intl.formatMessage({
-                        id: "settings.plugins.store.sources.remove",
-                      })}
-                      disabled={removing}
-                      onClick={() => onRemoveMarketplace(marketplace.id)}
-                    >
-                      {removing ? (
-                        <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Trash2 className="size-3.5" aria-hidden="true" />
-                      )}
-                    </Button>
-                  ) : null}
-                </div>
+                  marketplace={marketplace}
+                  marketplaces={[marketplace]}
+                  claudeCodePlugins={claudeCodePlugins}
+                  locale={locale}
+                  updating={updating}
+                  removing={removing}
+                  onUpdateMarketplace={onUpdateMarketplace}
+                  onRemoveMarketplace={onRemoveMarketplace}
+                />
               );
             })
           )}

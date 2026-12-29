@@ -983,7 +983,10 @@ function PluginList({
               pending={updatingAll}
               onUpdateAll={(pluginIds) => void handleUpdateAll(pluginIds)}
             />
-            <SettingsResourceHeaderActions onRefresh={() => void refreshAfterPluginChange()} />
+            <SettingsResourceHeaderActions
+              onRefresh={() => refreshAfterPluginChange()}
+              refreshing={loading}
+            />
             {configScope === "user" && onAdd ? (
               <>
                 <Button

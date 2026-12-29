@@ -236,6 +236,16 @@ async function click(element: Element | null) {
   });
 }
 
+async function waitForButtonEnabled(button: HTMLButtonElement, timeoutMs = 1500) {
+  const deadline = Date.now() + timeoutMs;
+  while (button.disabled && Date.now() < deadline) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+  }
+  expect(button.disabled).toBe(false);
+}
+
 function groupKeys(container: HTMLElement): (string | null)[] {
   return [...container.querySelectorAll("[data-skill-group-key]")].map((element) =>
     element.getAttribute("data-skill-group-key"),
@@ -465,7 +475,12 @@ describe("SkillsSection priority groups", () => {
       { name: "old-skill", path: "/home/u/.codex/skills/old-skill/SKILL.md" },
     ];
     mocks.list.mockResolvedValueOnce(listResult(SAMPLE_SKILLS, { cleanedStaleSkills: cleaned }));
-    await click(container.querySelector('button[aria-label="刷新"]'));
+    const refreshButton = container.querySelector(
+      'button[aria-label="刷新"]',
+    ) as HTMLButtonElement;
+    await click(refreshButton);
+    expect(refreshButton.disabled).toBe(true);
+    expect(refreshButton.querySelector("svg.animate-spin")).not.toBeNull();
     expect(mocks.list).toHaveBeenLastCalledWith(
       expect.objectContaining({ pruneStale: true }),
     );
@@ -502,7 +517,8 @@ describe("SkillsSection priority groups", () => {
         ],
       }),
     );
-    await click(container.querySelector('button[aria-label="刷新"]'));
+    await waitForButtonEnabled(refreshButton);
+    await click(refreshButton);
     const nextNotice = container.querySelector("[data-stale-cleanup-banner]")!;
     expect(nextNotice.querySelector("[data-skill-notice-toggle]")?.getAttribute("aria-expanded")).toBe(
       "false",

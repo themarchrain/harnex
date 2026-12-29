@@ -21,7 +21,10 @@ import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
 import { HookForm } from "./HookForm.js";
 import { SettingsBreadcrumbReporter } from "@/settings/SettingsHeaderBreadcrumb.js";
 import { SettingsSearchInput } from "@/settings/SettingsSearchInput.js";
-import { SettingsResourceHeaderActions } from "@/settings/SettingsResourceHeaderActions.js";
+import {
+  SettingsResourceHeaderActions,
+  useMinimumRefreshFeedback,
+} from "@/settings/SettingsResourceHeaderActions.js";
 import { getWorkspaceKey } from "@/lib/workspaceKey.js";
 import { HooksList, type HookScope, type PluginHookRow } from "./HooksList.js";
 import { useWorkspaceHookInlineTrust } from "./useWorkspaceHookInlineTrust.js";
@@ -534,6 +537,9 @@ export function HooksSection({
     [hooksService, hooksState.importHook, intl, invalidateDraft],
   );
 
+  const loading = hooksState.loading || pluginsLoading;
+  const refreshFeedback = useMinimumRefreshFeedback({ active: loading });
+
   if (form && targetServiceResolution.rpcReady) {
     return (
       <>
@@ -566,7 +572,6 @@ export function HooksSection({
     );
   }
 
-  const loading = hooksState.loading || pluginsLoading;
   const error = hooksState.error || pluginsError;
   const visibleCount =
     filteredEditableHooks.length + filteredCompatibilityHooks.length + filteredPluginHooks.length;
@@ -636,7 +641,7 @@ export function HooksSection({
         <SettingsScopeBlockedNotice state={scopeBlocked} device={scope.device} />
       ) : !targetServiceResolution.rpcReady ? (
         <PluginLoadingState label={intl.formatMessage({ id: "common.connecting" })} />
-      ) : loading && totalCount === 0 ? (
+      ) : loading && totalCount === 0 && !refreshFeedback.refreshing ? (
         <PluginLoadingState label={intl.formatMessage({ id: "common.loading" })} />
       ) : hasSearchResultEmpty ? (
         <PluginSearchEmptyState label={intl.formatMessage({ id: "settings.hooks.searchEmpty" })} />
@@ -663,8 +668,9 @@ export function HooksSection({
           }
           installedAction={
             <SettingsResourceHeaderActions
-              onRefresh={() => void handleRefresh()}
+              onRefresh={() => refreshFeedback.startRefresh(handleRefresh)}
               onNew={reviewOnly ? undefined : handleCreateHook}
+              refreshing={refreshFeedback.refreshing}
               newActionId="settings.hooks.add"
             />
           }

@@ -15,7 +15,10 @@ import { CommandForm } from "@/settings/CommandForm.js";
 import { getPluginWorkspaceKey } from "@/settings/PluginScopeMenu.js";
 import { CommandsImportDialog } from "@/settings/ExternalAgentImportDialog.js";
 import { SettingsBreadcrumbReporter } from "@/settings/SettingsHeaderBreadcrumb.js";
-import { SettingsResourceHeaderActions } from "@/settings/SettingsResourceHeaderActions.js";
+import {
+  SettingsResourceHeaderActions,
+  useMinimumRefreshFeedback,
+} from "@/settings/SettingsResourceHeaderActions.js";
 import {
   SettingsResourceGroupHeader,
   SettingsResourceList,
@@ -383,6 +386,7 @@ export function CommandsSection({
     />
   );
 
+  const refreshFeedback = useMinimumRefreshFeedback({ active: loading });
   const isFormView = showForm || editingCommand !== null;
   useEffect(() => {
     onEditorOpenChange?.(isFormView);
@@ -439,9 +443,10 @@ export function CommandsSection({
 
   const headerActions = (
     <SettingsResourceHeaderActions
-      onRefresh={() => void refresh()}
+      onRefresh={() => refreshFeedback.startRefresh(refresh)}
       onImport={() => setImportDialogOpen(true)}
       onNew={handleAddNew}
+      refreshing={refreshFeedback.refreshing}
       importDisabled={!capability?.userScopeAvailable}
     />
   );
@@ -456,7 +461,7 @@ export function CommandsSection({
 
       {!listServiceResolution.rpcReady ? (
         <PluginLoadingState label={intl.formatMessage({ id: "common.connecting" })} />
-      ) : loading || !projectionMatchesTarget ? (
+      ) : (loading && !refreshFeedback.refreshing) || !projectionMatchesTarget ? (
         <PluginLoadingState label={intl.formatMessage({ id: "common.loading" })} />
       ) : hasEmptySearchResult ? (
         <PluginSearchEmptyState

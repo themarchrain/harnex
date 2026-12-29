@@ -6,7 +6,7 @@ import {
   type ComponentType,
   type SVGProps,
 } from "react";
-import { CircleCheck, RotateCcw, TriangleAlert } from "lucide-react";
+import { CircleCheck, LoaderCircle, RotateCcw, TriangleAlert } from "lucide-react";
 import {
   AUTOMATION_CREATE_LIMIT,
   isAutomationCreateLimitError,
@@ -33,6 +33,7 @@ import { Spinner } from "@/components/ui/spinner.js";
 import { toast as showToast, type ToastOptions } from "@/components/ui/toast.js";
 import { cn } from "@/components/lib/utils.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
+import { useMinimumRefreshFeedback } from "@/settings/SettingsResourceHeaderActions.js";
 import { AutomationScheduledTemplateIcon } from "@/settings/AutomationScheduledTemplateIcon.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useServices } from "@/hooks/useServices.js";
@@ -408,6 +409,7 @@ export function AutomationsSection({
 
   const automationTemplates = useAutomationTemplates(clientScenesService);
   const [refreshing, setRefreshing] = useState(false);
+  const refreshFeedback = useMinimumRefreshFeedback({ active: refreshing });
   const [view, setView] = useState<AutomationsView>({ mode: "list" });
   // tab 与状态筛选同居一个状态：所有 setTab 调用都经 resolveAutomationTabState 归约，
   // tab 一变筛选即回到全部，切走再切回也不会恢复旧筛选。
@@ -898,7 +900,7 @@ export function AutomationsSection({
           <div className="flex items-center gap-3">
             <ControlHintTooltip
               title={intl.formatMessage({
-                id: refreshing ? "automations.refreshing" : "automations.refresh",
+                id: refreshFeedback.refreshing ? "automations.refreshing" : "automations.refresh",
               })}
             >
               <Button
@@ -906,13 +908,14 @@ export function AutomationsSection({
                 variant="outline"
                 size="icon"
                 aria-label={intl.formatMessage({ id: "automations.refresh" })}
-                onClick={() => void handleRefresh()}
-                disabled={refreshing}
+                onClick={() => refreshFeedback.startRefresh(handleRefresh)}
+                disabled={refreshFeedback.refreshing}
               >
-                <AutomationRefreshIcon
-                  className={cn("size-3.5", refreshing && "animate-spin")}
-                  aria-hidden="true"
-                />
+                {refreshFeedback.refreshing ? (
+                  <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <AutomationRefreshIcon className="size-3.5" aria-hidden="true" />
+                )}
               </Button>
             </ControlHintTooltip>
             <AutomationCreateDropdown

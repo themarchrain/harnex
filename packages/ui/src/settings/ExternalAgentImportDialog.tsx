@@ -33,6 +33,7 @@ import { cn } from "@/components/lib/utils.js";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog.js";
+import { useMinimumRefreshFeedback } from "@/settings/SettingsResourceHeaderActions.js";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -498,6 +499,7 @@ function ExternalAgentImportDialog({
   onImported,
 }: CategorizedExternalAgentImportDialogProps) {
   const { intl } = useZCodeIntl();
+  const rescanFeedback = useMinimumRefreshFeedback();
   const [step, setStep] = useState<ImportStep>("selection");
   const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<SettingsSyncImportResult | null>(null);
@@ -610,10 +612,14 @@ function ExternalAgentImportDialog({
                         variant="ghost"
                         size="icon-sm"
                         aria-label={intl.formatMessage({ id: "settingsSync.action.rescan" })}
-                        onClick={() => void importState.loadDiscovery()}
-                        disabled={loading}
+                        onClick={() => rescanFeedback.startRefresh(importState.loadDiscovery)}
+                        disabled={loading || rescanFeedback.refreshing}
                       >
-                        <RefreshCw className="size-3" aria-hidden="true" />
+                        {loading || rescanFeedback.refreshing ? (
+                          <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <RefreshCw className="size-3" aria-hidden="true" />
+                        )}
                       </Button>
                     </ControlHintTooltip>
                   </div>
@@ -727,6 +733,7 @@ export function ExternalAgentImportSelectionPanel({
   workspacePath: string | null | undefined;
 }) {
   const { intl } = useZCodeIntl();
+  const rescanFeedback = useMinimumRefreshFeedback({ active: state.loading });
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       <div className="flex shrink-0 items-center justify-between gap-3">
@@ -748,10 +755,14 @@ export function ExternalAgentImportSelectionPanel({
               variant="ghost"
               size="icon-sm"
               aria-label={intl.formatMessage({ id: "settingsSync.action.rescan" })}
-              onClick={() => void state.loadDiscovery()}
-              disabled={state.loading}
+              onClick={() => rescanFeedback.startRefresh(state.loadDiscovery)}
+              disabled={rescanFeedback.refreshing}
             >
-              <RefreshCw className="size-3" aria-hidden="true" />
+              {rescanFeedback.refreshing ? (
+                <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />
+              ) : (
+                <RefreshCw className="size-3" aria-hidden="true" />
+              )}
             </Button>
           </ControlHintTooltip>
         </div>

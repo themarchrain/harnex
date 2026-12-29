@@ -1,7 +1,7 @@
 // 设置 › Worktrees（docs/git/worktree.md §3.10、§3.11）：按设备列出全部受管 worktree。
 // 设备选择与记忆页相同（只选设备，不选项目）；列表、删除状态只读所选设备 Host 的 inventory 服务。
 import { useMemo, useState, type ReactNode } from "react";
-import { RefreshCw } from "lucide-react";
+import { LoaderCircle, RefreshCw } from "lucide-react";
 import {
   GIT_BINARY_UNAVAILABLE_ERROR,
   MANAGED_WORKTREE_UNSUPPORTED_DEVICE_ERROR,
@@ -38,6 +38,7 @@ import {
   type SettingsScopeDevice,
 } from "@/settings-scope/index.js";
 import { PluginScopeMenu } from "@/settings/PluginScopeMenu.js";
+import { useMinimumRefreshFeedback } from "@/settings/SettingsResourceHeaderActions.js";
 import type {
   IManagedWorktreeInventoryService,
   ManagedWorktreeInventoryEntry,
@@ -211,6 +212,7 @@ function WorktreeDeviceList({
   const msg = (id: string, values?: Record<string, string>) =>
     intl.formatMessage({ id: `git.managedWorktree.manage.${id}` }, values);
   const inventory = useWorktreeInventory(service);
+  const { refreshing, startRefresh } = useMinimumRefreshFeedback({ active: inventory.loading });
   const openActions = useWorktreeOpenActions(device);
   const [projectFilter, setProjectFilter] = useState(initialProject?.id ?? ALL_PROJECTS);
   const [confirming, setConfirming] = useState<ManagedWorktreeInventoryEntry | null>(null);
@@ -300,10 +302,14 @@ function WorktreeDeviceList({
             className="ml-auto"
             aria-label={msg("refresh")}
             data-testid="worktrees-refresh"
-            disabled={inventory.loading}
-            onClick={() => void inventory.refresh()}
+            disabled={refreshing}
+            onClick={() => startRefresh(() => inventory.refresh())}
           >
-            <RefreshCw className="size-3.5" aria-hidden="true" />
+            {refreshing ? (
+              <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw className="size-3.5" aria-hidden="true" />
+            )}
           </Button>
         </ControlHintTooltip>
       </div>

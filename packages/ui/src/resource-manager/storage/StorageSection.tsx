@@ -25,6 +25,7 @@ import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
 import { formatBytes } from "@/resource-manager/resourceUsageView.js";
 import { formatDateTime } from "@/settings/automationFormat.js";
+import { useMinimumRefreshFeedback } from "@/settings/SettingsResourceHeaderActions.js";
 import { StorageCategoryDetail } from "./StorageCategoryDetail.js";
 import { StorageCategoryList } from "./StorageCategoryList.js";
 import {
@@ -45,6 +46,9 @@ export function StorageSection({
 }) {
   const { intl } = useZCodeIntl();
   const { snapshot, scanning, rescan, clean } = useStorageUsage({ bridge, enabled: active });
+  const { refreshing: rescanFeedback, startRefresh: startRescan } = useMinimumRefreshFeedback({
+    active: scanning,
+  });
   const [selectedGroupKey, setSelectedGroupKey] = useState<string | null>(null);
   const [detailCategory, setDetailCategory] = useState<StorageCategoryId | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<StorageCleanConfirmTarget | null>(null);
@@ -175,10 +179,14 @@ export function StorageSection({
             variant="outline"
             size="sm"
             data-testid={TID_RESOURCE_MANAGER_STORAGE_RESCAN}
-            disabled={scanning || busy}
-            onClick={() => void rescan()}
+            disabled={rescanFeedback || busy}
+            onClick={() => startRescan(() => rescan())}
           >
-            <RefreshCw className="size-4" aria-hidden="true" />
+            {rescanFeedback ? (
+              <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw className="size-4" aria-hidden="true" />
+            )}
             {intl.formatMessage({ id: "resourceManager.storage.rescan" })}
           </Button>
         </div>

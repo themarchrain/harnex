@@ -1,4 +1,4 @@
-import { RefreshCcw } from "lucide-react";
+import { LoaderCircle, RefreshCcw } from "lucide-react";
 import { Fragment, lazy, useState } from "react";
 import { APP_USAGE_RANGES } from "@zcode/shared";
 import type { AppUsageRange, AppUsageSnapshot } from "@zcode/shared";
@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button.js";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useAppUsageStats } from "@/hooks/useUsageStats.js";
+import { useMinimumRefreshFeedback } from "@/settings/SettingsResourceHeaderActions.js";
 import { UsageChartLoadBoundary } from "@/settings/usage-stats/UsageChartLoadBoundary.js";
 import { UsageHeatmap } from "@/settings/usage-stats/UsageHeatmap.js";
 import { UsageStatsErrorNotice } from "@/settings/usage-stats/UsageStatsErrorNotice.js";
@@ -36,6 +37,7 @@ export function AppUsagePanel() {
   const [range, setRange] = useState<AppUsageRange>("7d");
   const { snapshot: lifetimeSnapshot, refresh: refreshLifetime } = useAppUsageStats("all");
   const { snapshot, loading, error, refresh } = useAppUsageStats(range);
+  const { refreshing, startRefresh } = useMinimumRefreshFeedback();
 
   if (loading && !snapshot) {
     return (
@@ -118,11 +120,14 @@ export function AppUsagePanel() {
           variant="outline"
           size="sm"
           className="h-8 rounded-md bg-background"
-          onClick={() => {
-            void Promise.all([refresh(), refreshLifetime()]);
-          }}
+          disabled={refreshing}
+          onClick={() => startRefresh(() => Promise.all([refresh(), refreshLifetime()]))}
         >
-          <RefreshCcw className="size-3.5" />
+          {refreshing ? (
+            <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+          ) : (
+            <RefreshCcw className="size-3.5" aria-hidden="true" />
+          )}
           {intl.formatMessage({ id: "settings.usage.refresh" })}
         </Button>
       </div>
