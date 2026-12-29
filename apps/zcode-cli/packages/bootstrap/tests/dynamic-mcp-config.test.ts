@@ -153,13 +153,11 @@ it("produces the same first snapshot as the startup configuration path", async (
       }),
     );
     await writeFile(
-      join(workspace, "zcode.json"),
+      join(workspace, ".agents", "mcp.json"),
       JSON.stringify({
-        mcp: {
-          servers: {
-            shared: { command: "project" },
-            local: { command: "node", args: ["server.js"], cwd: "tools" },
-          },
+        mcpServers: {
+          shared: { command: "project" },
+          local: { command: "node", args: ["server.js"], cwd: "tools" },
         },
       }),
     );
@@ -236,6 +234,96 @@ it("produces the same first snapshot as the startup configuration path", async (
       source?.close();
     }
   } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("uses .agents/mcp.json as the sole project MCP source and never resurrects inline entries", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mcp-app-single-source-"));
+  const workspace = join(root, "workspace");
+  const user = join(root, "user.json");
+  const agentsMcpPath = join(workspace, ".agents", "mcp.json");
+  await mkdir(join(workspace, ".agents"), { recursive: true });
+  await writeFile(user, "{}");
+  await writeFile(
+    join(workspace, "zcode.json"),
+    JSON.stringify({
+      mcp: {
+        servers: {
+          shared: { type: "stdio", command: "from-zcode-json" },
+          zcodeOnly: { type: "stdio", command: "zcode-only" },
+          broken: { type: "stdio", args: [] },
+        },
+      },
+    }),
+  );
+  await writeFile(
+    join(workspace, ".agents", "settings.json"),
+    JSON.stringify({
+      mcp: {
+        servers: {
+          shared: { type: "stdio", command: "from-settings-json" },
+          settingsOnly: { type: "stdio", command: "settings-only" },
+        },
+      },
+    }),
+  );
+  await writeFile(
+    agentsMcpPath,
+    JSON.stringify({
+      mcpServers: {
+        shared: { type: "stdio", command: "from-agents-mcp" },
+      },
+    }),
+  );
+
+  const startup = createConfig({ env: {}, userConfigPath: user, workingDirectory: workspace });
+  expect(startup.config.mcp.servers.shared).toMatchObject({ command: "from-agents-mcp" });
+  expect(startup.config.mcp.servers.zcodeOnly).toBeUndefined();
+  expect(startup.config.mcp.servers.settingsOnly).toBeUndefined();
+  expect(startup.sources.project.mcpServerNames).toEqual(["shared"]);
+  expect(startup.sources.project.diagnostics).toEqual([]);
+  expect(startup.sources.mcp.serverSources.shared).toBe("project");
+
+  const source = await createAppMcpConfigurationSource({
+    options: { pluginStorageRoot: join(root, "plugins") },
+    configResult: startup,
+    runtimeFeatures: {} as AgentRuntimeConfig["runtimeFeatures"],
+    pluginOutcome: { plugins: [] } as unknown as PluginLoadOutcome,
+    builtInMcpServers: {},
+    cliStorageRoot: root,
+    workingDirectory: workspace,
+    logger: { warn: vi.fn(), debug: vi.fn() } as unknown as Logger,
+  });
+  try {
+    expect(source.getSnapshot().servers.shared).toMatchObject({
+      command: "from-agents-mcp",
+      source: { kind: "workspace" },
+    });
+    expect(source.getSnapshot().servers.zcodeOnly).toBeUndefined();
+    expect(source.getSnapshot().servers.settingsOnly).toBeUndefined();
+
+    // 删除 .agents/mcp.json 中的同名条目后，不得复活 zcode.json 或 .agents/settings.json 里的旧内联配置。
+    const removed = Promise.withResolvers<void>();
+    source.subscribe(() => {
+      if (!source.getSnapshot().servers.shared) removed.resolve();
+    });
+    await writeFile(agentsMcpPath, JSON.stringify({ mcpServers: {} }));
+    await removed.promise;
+    expect(source.getSnapshot().servers.shared).toBeUndefined();
+    expect(source.getSnapshot().servers.zcodeOnly).toBeUndefined();
+    expect(source.getSnapshot().servers.settingsOnly).toBeUndefined();
+
+    const afterRemove = createConfig({
+      env: {},
+      userConfigPath: user,
+      workingDirectory: workspace,
+    });
+    expect(afterRemove.config.mcp.servers.shared).toBeUndefined();
+    expect(afterRemove.config.mcp.servers.zcodeOnly).toBeUndefined();
+    expect(afterRemove.config.mcp.servers.settingsOnly).toBeUndefined();
+  } finally {
+    source.close();
     await rm(root, { recursive: true, force: true });
   }
 });

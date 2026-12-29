@@ -41,14 +41,10 @@ export async function createAppMcpConfigurationSource(input: {
   const sourceOptions: McpConfigurationSourceOptions = {
     configPaths: paths,
     userConfigPath: userPath,
-    fallbackPaths: {
-      ...(userPath ? { [userPath]: join(resolvePath("~/"), ".agents", "mcp.json") } : {}),
-      [join(workingDirectory, ".agents", "settings.json")]: join(
-        workingDirectory,
-        ".agents",
-        "mcp.json",
-      ),
-    },
+    projectMcpConfigPath: join(workingDirectory, ".agents", "mcp.json"),
+    fallbackPaths: userPath
+      ? { [userPath]: join(resolvePath("~/"), ".agents", "mcp.json") }
+      : undefined,
     pluginStorageRoot: options.pluginStorageRoot ?? getPluginStorageRoot(input.cliStorageRoot),
     pluginRoots: input.pluginOutcome.plugins,
     explicitServers: options.runtimeConfig?.mcp?.servers,

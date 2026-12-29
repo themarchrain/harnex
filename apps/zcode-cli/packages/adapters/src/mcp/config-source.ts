@@ -62,6 +62,7 @@ function sourceKey(options: McpConfigurationLoaderOptions): string {
       JSON.stringify([
         options.configPaths,
         options.userConfigPath ?? null,
+        options.projectMcpConfigPath ?? null,
         Object.entries(options.fallbackPaths ?? {}).toSorted(byKey),
         options.pluginStorageRoot,
         // 修复原因：已信任的项目目录插件也是加载器输入。键里只有官方根目录时，信任前后创建的

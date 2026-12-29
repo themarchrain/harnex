@@ -1,4 +1,5 @@
-import { basename, dirname, isAbsolute, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { McpServerConfig, RuntimeConfigPatch } from "@zcode/contracts";
 import {
   createWorkspaceHookSourceInput,
@@ -7,6 +8,7 @@ import {
   type WorkspaceHookSourceInput,
 } from "@zcode/shared/workspace-hook-discovery";
 import { loadFileConfig, type LoadedConfig } from "./file-config.adapter.js";
+import { parseMcpServersConfigFileWithDiagnostics } from "./schema.js";
 
 const CURRENT_DIRECTORY = ".";
 
@@ -127,9 +129,59 @@ export function getProjectConfigBaseDir(path: string): string {
   return basename(configDirectory) === ".agents" ? dirname(configDirectory) : configDirectory;
 }
 
+/** 仅读取 `<workspace>/.agents/mcp.json` 作为项目级 MCP 声明来源。 */
+export function loadProjectMcpConfigFile(workingDirectory: string): ProjectConfigFile {
+  const baseDir = resolve(workingDirectory);
+  const path = join(baseDir, ".agents", "mcp.json");
+  if (!existsSync(path)) {
+    return {
+      baseDir,
+      config: {},
+      diagnostics: [],
+      loaded: false,
+      path,
+    };
+  }
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(path, "utf-8"));
+    const result = parseMcpServersConfigFileWithDiagnostics(parsed, path);
+    const config = result.config.mcp?.servers
+      ? {
+          ...result.config,
+          mcp: {
+            ...result.config.mcp,
+            servers: normalizeProjectMcpServers(result.config.mcp.servers, baseDir),
+          },
+        }
+      : result.config;
+    return {
+      baseDir,
+      config,
+      diagnostics: result.diagnostics,
+      loaded: true,
+      path,
+    };
+  } catch (error) {
+    return {
+      baseDir,
+      config: {},
+      diagnostics: [
+        {
+          code: "config_file_invalid",
+          filePath: path,
+          message: error instanceof Error ? error.message : "Unable to parse MCP config file.",
+          severity: "error",
+        },
+      ],
+      loaded: false,
+      path,
+    };
+  }
+}
+
 export function normalizeProjectConfig(
   config: RuntimeConfigPatch,
-  baseDir: string,
+  _baseDir: string,
 ): RuntimeConfigPatch {
   const normalized: RuntimeConfigPatch = config.hooks
     ? (() => {
@@ -147,20 +199,26 @@ export function normalizeProjectConfig(
     normalized.plugins = plugins;
   }
 
-  if (!normalized.mcp?.servers) return normalized;
+  if (normalized.mcp?.servers !== undefined) {
+    // 项目级 MCP 单一真源为 <workspace>/.agents/mcp.json，项目配置文件中的内联声明一律忽略。
+    const { servers: _servers, ...mcp } = normalized.mcp;
+    if (Object.keys(mcp).length > 0) normalized.mcp = mcp;
+    else delete normalized.mcp;
+  }
 
-  return {
-    ...normalized,
-    mcp: {
-      ...normalized.mcp,
-      servers: Object.fromEntries(
-        Object.entries(normalized.mcp.servers).map(([name, server]) => [
-          name,
-          normalizeProjectMcpServer(server, baseDir),
-        ]),
-      ),
-    },
-  };
+  return normalized;
+}
+
+function normalizeProjectMcpServers(
+  servers: Record<string, McpServerConfig>,
+  baseDir: string,
+): Record<string, McpServerConfig> {
+  return Object.fromEntries(
+    Object.entries(servers).map(([name, server]) => [
+      name,
+      normalizeProjectMcpServer(server, baseDir),
+    ]),
+  );
 }
 
 export function normalizeProjectMcpServer(

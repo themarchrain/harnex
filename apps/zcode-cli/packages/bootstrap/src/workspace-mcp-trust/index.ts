@@ -2,11 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
-import {
-  createConfig,
-  ZCodeConfigFileSchema,
-  type ConfigFactoryOptions,
-} from "@zcode/adapters/config";
+import { createConfig, type ConfigFactoryOptions } from "@zcode/adapters/config";
 import { resolveWorkspaceHookTrustStorePath } from "@zcode/adapters/storage";
 import type {
   McpPort,
@@ -69,43 +65,26 @@ export function createWorkspaceMcpTrust(
     if (result.sources.project.diagnostics.some((item) => item.severity === "error")) {
       throw new Error("workspace_mcp_config_unreadable");
     }
+    const mcpPath = join(workingDirectory, ".agents", "mcp.json");
     const declarations: Record<string, Declaration> = {};
+    // 坏邻项不会出现在已解析的 servers 映射里；仍须记住工作区来源，防止被误放行。
+    for (const diagnostic of result.sources.project.diagnostics) {
+      if (
+        diagnostic.code === "config_mcp_server_invalid" &&
+        diagnostic.filePath === mcpPath &&
+        diagnostic.path?.startsWith("mcpServers.")
+      ) {
+        requiredNames.add(diagnostic.path.slice("mcpServers.".length));
+      }
+    }
     for (const [name, config] of Object.entries(result.config.mcp.servers)) {
       if (result.sources.mcp.serverSources[name] !== "project") continue;
-      const sourcePaths = result.sources.project.paths;
+      const sourcePaths = [result.sources.project.mcpConfigPath ?? mcpPath];
       declarations[name] = {
         config,
         sourcePaths,
         declarationDigest: digest(name, config, sourcePaths),
       };
-    }
-    // 设置目录按条目数选择来源；空 map 也要回退，但不能用 fallback 替换校验失败的项目条目。
-    if (
-      result.sources.project.mcpServerNames.length === 0 &&
-      !result.sources.project.diagnostics.some((item) => item.code === "config_mcp_server_invalid")
-    ) {
-      const path = join(workingDirectory, ".agents", "mcp.json");
-      const raw = await readJson(path);
-      if (raw !== undefined) {
-        const object = z
-          .object({ mcpServers: z.record(z.string(), z.unknown()).optional() })
-          .parse(raw);
-        for (const [name, value] of Object.entries(object.mcpServers ?? {})) {
-          const source = result.sources.mcp.serverSources[name];
-          if (source && source !== "project") continue;
-          // 坏邻项不得拖垮列表；仍记住工作区来源，不能把校验失败误当成用户可信配置。
-          requiredNames.add(name);
-          const parsed = ZCodeConfigFileSchema.safeParse({ mcp: { servers: { [name]: value } } });
-          if (!parsed.success) continue;
-          const config = parsed.data.mcp!.servers![name]!;
-          const sourcePaths = [path];
-          declarations[name] = {
-            config,
-            sourcePaths,
-            declarationDigest: digest(name, config, sourcePaths),
-          };
-        }
-      }
     }
     for (const name of Object.keys(declarations)) requiredNames.add(name);
     return declarations;

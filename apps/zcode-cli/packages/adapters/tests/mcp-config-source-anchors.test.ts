@@ -38,9 +38,9 @@ it("does not watch above the known roots when configuration directories are miss
   const source = await createDynamicMcpConfigSource({
     configPaths: [projectConfig, userConfig],
     userConfigPath: userConfig,
+    projectMcpConfigPath: join(workspace, ".agents", "mcp.json"),
     fallbackPaths: {
       [userConfig]: join(home, ".agents", "mcp.json"),
-      [projectConfig]: join(workspace, ".agents", "mcp.json"),
     },
     pluginStorageRoot: join(home, ".zcode", "v2", "plugins"),
     pluginRoots: [],

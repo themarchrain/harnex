@@ -293,29 +293,31 @@ it("uses private plugin options for live MCP reloads and never repository option
   });
 });
 
-it("tags each server with the source of the file that declared it, including fallbacks", async () => {
-  // 修复前加载器不标来源，工作区 guard 找不到项目声明时把回退文件里的 server 当作非工作区配置放行。
+it("tags servers from projectMcpConfigPath and user fallback while ignoring inline project mcp.servers", async () => {
   const project = join(root, "zcode.json");
   const workspaceConfig = join(root, "workspace-config.json");
-  const workspaceFallback = join(root, "workspace-agents.json");
+  const workspaceMcp = join(root, "workspace-agents.json");
   const userFallback = join(root, "user-agents.json");
   await writeFile(project, JSON.stringify({ mcp: { servers: { declared: { command: "a" } } } }));
   await writeFile(
-    workspaceFallback,
-    JSON.stringify({ mcpServers: { fallback: { command: "b" } } }),
+    workspaceConfig,
+    JSON.stringify({ mcp: { servers: { inline: { command: "ignored" } } } }),
   );
+  await writeFile(workspaceMcp, JSON.stringify({ mcpServers: { fallback: { command: "b" } } }));
   await writeFile(config, JSON.stringify({}));
   await writeFile(userFallback, JSON.stringify({ mcpServers: { personal: { command: "c" } } }));
   const loader = createMcpConfigurationLoader({
     configPaths: [project, workspaceConfig, config],
     userConfigPath: config,
-    fallbackPaths: { [workspaceConfig]: workspaceFallback, [config]: userFallback },
+    projectMcpConfigPath: workspaceMcp,
+    fallbackPaths: { [config]: userFallback },
     pluginStorageRoot: plugins,
     pluginRoots: [],
     workingDirectory: root,
   });
   const { servers } = (await loader.load()).configuration;
-  expect(servers.declared?.source).toEqual({ kind: "workspace" });
+  expect(servers.declared).toBeUndefined();
+  expect(servers.inline).toBeUndefined();
   expect(servers.fallback?.source).toEqual({ kind: "workspace" });
   expect(servers.personal?.source).toEqual({ kind: "user" });
 });
@@ -379,6 +381,7 @@ it("watches commit points instead of installed plugin directories, but keeps inl
 it("reads project files with the startup project whitelist", async () => {
   // 规则见根目录 docs/security/deep-link-project-trust-boundary.md：项目文件只认扩展声明与启停。
   const project = join(root, "workspace", ".agents", "settings.json");
+  const projectMcp = join(root, "workspace", ".agents", "mcp.json");
   const official = join(root, "official");
   await writeManifest(
     ".zcode-plugin",
@@ -397,9 +400,11 @@ it("reads project files with the startup project whitelist", async () => {
     }),
   );
   await mkdir(join(root, "workspace", ".agents"), { recursive: true });
+  await writeFile(projectMcp, JSON.stringify({ mcpServers: { proj: { command: "node" } } }));
   const loader = createMcpConfigurationLoader({
     configPaths: [project, config],
     userConfigPath: config,
+    projectMcpConfigPath: projectMcp,
     pluginStorageRoot: plugins,
     pluginRoots: [
       { rootPath: official, marketplace: "zcode-plugins-official", source: "official" },
@@ -409,23 +414,23 @@ it("reads project files with the startup project whitelist", async () => {
   });
   const servers = ["mine", "plugin:example:demo", "plugin:offi:pong", "proj"];
 
-  // 运行参数不生效：项目不能关掉 MCP、关掉全部插件或隐藏官方插件。
+  // 运行参数不生效：项目不能关掉 MCP、关掉全部插件或隐藏官方插件；内联 mcp.servers 也不再生效。
   await writeFile(
     project,
     JSON.stringify({
       features: { mcp: false },
       plugins: { enabled: false, suppressedBuiltins: ["offi@zcode-plugins-official"] },
-      mcp: { servers: { proj: { command: "node" } } },
+      mcp: { servers: { inline: { command: "node" } } },
     }),
   );
   const restricted = (await loader.load()).configuration;
   expect(restricted.enabled).toBe(true);
   expect(Object.keys(restricted.servers).sort()).toEqual(servers);
 
-  // 运行参数的非法值在校验前排除，同一文件的 server 照常加载。
+  // 运行参数的非法值在校验前排除，.agents/mcp.json 中的 server 照常加载。
   await writeFile(
     project,
-    JSON.stringify({ storage: 5, mcp: { servers: { proj: { command: "node" } } } }),
+    JSON.stringify({ storage: 5, mcp: { servers: { inline: { command: "node" } } } }),
   );
   expect(Object.keys((await loader.load()).configuration.servers).sort()).toEqual(servers);
 });

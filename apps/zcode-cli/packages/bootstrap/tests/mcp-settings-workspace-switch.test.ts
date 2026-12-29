@@ -109,8 +109,8 @@ it("跨 workspace 状态查询保持现有连接，显式切换后迟到 OAuth �
     await mkdir(join(workspace, ".agents"), { recursive: true });
     const config = { type: "stdio" as const, command: label, args: [] };
     await writeFile(
-      join(workspace, ".agents/settings.json"),
-      JSON.stringify({ mcp: { servers: { probe: config } } }),
+      join(workspace, ".agents/mcp.json"),
+      JSON.stringify({ mcpServers: { probe: config } }),
     );
     const authority = createWorkspaceMcpTrust({ workingDirectory: workspace, env: {} });
     await authority.decide("probe", (await authority.inspect()).probe!.declarationDigest, true);
@@ -249,8 +249,8 @@ it("设置授权只通知相同 workspace 的活跃会话，刷新失败不改�
     workspace = join(root, "workspace");
   await mkdir(join(workspace, ".agents"), { recursive: true });
   await writeFile(
-    join(workspace, ".agents/settings.json"),
-    JSON.stringify({ mcp: { servers: { probe: { type: "stdio", command: "fake" } } } }),
+    join(workspace, ".agents/mcp.json"),
+    JSON.stringify({ mcpServers: { probe: { type: "stdio", command: "fake" } } }),
   );
   const authority = createWorkspaceMcpTrust({
     workingDirectory: workspace,

@@ -1715,7 +1715,7 @@ describe("ZCodeProtocolAgentServer", () => {
     try {
       await mkdir(join(root, ".git"));
       await mkdir(join(pluginRoot, ".zcode-plugin"), { recursive: true });
-      await mkdir(workspacePath, { recursive: true });
+      await mkdir(join(workspacePath, ".agents"), { recursive: true });
       await writeFile(
         join(root, "zcode.json"),
         JSON.stringify({
@@ -1724,10 +1724,21 @@ describe("ZCodeProtocolAgentServer", () => {
           },
           mcp: {
             servers: {
-              "project-only": {
+              "inline-ignored": {
                 type: "stdio",
-                command: "project-server",
+                command: "inline-server",
               },
+            },
+          },
+        }),
+      );
+      await writeFile(
+        join(workspacePath, ".agents", "mcp.json"),
+        JSON.stringify({
+          mcpServers: {
+            "project-only": {
+              type: "stdio",
+              command: "project-server",
             },
           },
         }),
@@ -1758,6 +1769,7 @@ describe("ZCodeProtocolAgentServer", () => {
       expect(connectedConfigs).toHaveLength(1);
       // 旧夹具仍期待项目配置自动加载插件、启动 MCP；当前合同要求用户安装与工作区信任。
       expect(connectedConfigs[0]?.["plugin:status-plugin:plugin-live"]).toBeUndefined();
+      expect(connectedConfigs[0]?.["inline-ignored"]).toBeUndefined();
       expect(connectedConfigs[0]?.["project-only"]).toBeUndefined();
       expect(result).toMatchObject({
         statuses: {
@@ -1768,6 +1780,9 @@ describe("ZCodeProtocolAgentServer", () => {
           },
         },
       });
+      expect(
+        (result as { statuses: Record<string, unknown> }).statuses["inline-ignored"],
+      ).toBeUndefined();
     } finally {
       await rm(root, { force: true, recursive: true });
     }

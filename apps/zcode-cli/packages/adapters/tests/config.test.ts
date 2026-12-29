@@ -365,11 +365,8 @@ describe("config adapters", () => {
           enabledPlugins: { "demo@fixture": true },
           options: {},
         });
-        expect(result.config.mcp.servers.demo).toMatchObject({
-          command: "node",
-          cwd: join(root, "tools"),
-        });
-        expect(result.sources.mcp.serverSources.demo).toBe("project");
+        expect(result.config.mcp.servers.demo).toBeUndefined();
+        expect(result.sources.mcp.serverSources.demo).toBeUndefined();
         expect(result.config.hooks).toEqual(baseline.config.hooks);
         expect(result.sources.project.workspaceHookSnapshot).toBeDefined();
         expect(result.config.skillOverrides[skillPath]).toEqual({ enable: false });
@@ -407,7 +404,7 @@ describe("config adapters", () => {
       expect(result.sources.project.loaded).toBe(true);
       expect(result.sources.project.diagnostics).toEqual([]);
       expect(result.config.network.caCertFile).toBeUndefined();
-      expect(result.config.mcp.servers.demo).toMatchObject({ url: "https://example.com/mcp" });
+      expect(result.config.mcp.servers.demo).toBeUndefined();
       expect(result.config.plugins.enabledPlugins["demo@fixture"]).toBe(true);
       expect(result.config.skillOverrides[skillPath]).toEqual({ enable: false });
     } finally {
@@ -674,7 +671,7 @@ describe("config adapters", () => {
           ),
         ).toBe(true);
         expect(result.config.plugins.enabledPlugins["runner@fixture"]).toBe(true);
-        expect(result.config.mcp.servers.kept).toBeDefined();
+        expect(result.config.mcp.servers.kept).toBeUndefined();
         expect(await readFile(path, "utf8")).toBe(original);
       } finally {
         await rm(root, { recursive: true, force: true });
@@ -774,7 +771,7 @@ describe("config adapters", () => {
       const result = createConfig({ env: {}, skipUserConfig: true, workingDirectory: dir });
       expect(result.sources.plugins.dirs.workspace).toEqual([]);
       expect(result.config.plugins.enabledPlugins["demo@inline"]).toBe(false);
-      expect(Object.keys(result.config.mcp.servers)).toContain("local");
+      expect(result.config.mcp.servers.local).toBeUndefined();
     } finally {
       await rm(dir, { force: true, recursive: true });
     }
@@ -1809,24 +1806,35 @@ describe("config adapters", () => {
     }
   });
 
-  it("discovers project MCP config from the worktree root", async () => {
+  it("loads project MCP config solely from .agents/mcp.json in the working directory", async () => {
     const root = await mkdtemp(join(tmpdir(), "zcode-project-config-"));
     const cwd = join(root, "packages", "app");
 
     try {
       await mkdir(join(root, ".git"));
-      await mkdir(cwd, { recursive: true });
+      await mkdir(join(cwd, ".agents"), { recursive: true });
       await writeFile(
         join(root, "zcode.json"),
         JSON.stringify({
           mcp: {
             servers: {
-              project: {
+              legacyRoot: {
                 type: "stdio",
-                command: "node",
-                args: ["server.js"],
-                cwd: "tools",
+                command: "legacy-root-server",
               },
+            },
+          },
+        }),
+      );
+      await writeFile(
+        join(cwd, ".agents", "mcp.json"),
+        JSON.stringify({
+          mcpServers: {
+            project: {
+              type: "stdio",
+              command: "node",
+              args: ["server.js"],
+              cwd: "tools",
             },
           },
         }),
@@ -1840,18 +1848,20 @@ describe("config adapters", () => {
 
       expect(result.sources.project.loaded).toBe(true);
       expect(result.sources.project.paths).toEqual([join(root, "zcode.json")]);
+      expect(result.sources.project.mcpConfigPath).toBe(join(cwd, ".agents", "mcp.json"));
       expect(result.sources.project.mcpServerNames).toEqual(["project"]);
+      expect(result.config.mcp.servers.legacyRoot).toBeUndefined();
       expect(result.config.mcp.servers.project).toMatchObject({
         type: "stdio",
         command: "node",
-        cwd: join(root, "tools"),
+        cwd: join(cwd, "tools"),
       });
     } finally {
       await rm(root, { force: true, recursive: true });
     }
   });
 
-  it("merges project configs from root to cwd with nearest config winning", async () => {
+  it("merges project configs from root to cwd without loading inline mcp.servers", async () => {
     const root = await mkdtemp(join(tmpdir(), "zcode-project-config-"));
     const cwd = join(root, "packages", "app");
     const cwdConfigDir = join(cwd, ".agents");
@@ -1862,6 +1872,7 @@ describe("config adapters", () => {
       await writeFile(
         join(root, "zcode.json"),
         JSON.stringify({
+          plugins: { enabledPlugins: { "root-plugin@fixture": true } },
           mcp: {
             servers: {
               project: {
@@ -1875,6 +1886,7 @@ describe("config adapters", () => {
       await writeFile(
         join(cwdConfigDir, "settings.json"),
         JSON.stringify({
+          plugins: { enabledPlugins: { "nearest-plugin@fixture": true } },
           mcp: {
             servers: {
               project: {
@@ -1896,11 +1908,9 @@ describe("config adapters", () => {
         join(root, "zcode.json"),
         join(cwdConfigDir, "settings.json"),
       ]);
-      expect(result.config.mcp.servers.project).toMatchObject({
-        type: "stdio",
-        command: "nearest-server",
-        cwd,
-      });
+      expect(result.config.plugins.enabledPlugins["root-plugin@fixture"]).toBe(true);
+      expect(result.config.plugins.enabledPlugins["nearest-plugin@fixture"]).toBe(true);
+      expect(result.config.mcp.servers.project).toBeUndefined();
     } finally {
       await rm(root, { force: true, recursive: true });
     }
@@ -1912,20 +1922,19 @@ describe("config adapters", () => {
 
     try {
       await mkdir(join(root, ".git"));
+      await mkdir(join(root, ".agents"), { recursive: true });
       await mkdir(join(root, "home"), { recursive: true });
       await writeFile(
-        join(root, "zcode.json"),
+        join(root, ".agents", "mcp.json"),
         JSON.stringify({
-          mcp: {
-            servers: {
-              projectOnly: {
-                type: "stdio",
-                command: "project-only-server",
-              },
-              shared: {
-                type: "stdio",
-                command: "project-server",
-              },
+          mcpServers: {
+            projectOnly: {
+              type: "stdio",
+              command: "project-only-server",
+            },
+            shared: {
+              type: "stdio",
+              command: "project-server",
             },
           },
         }),

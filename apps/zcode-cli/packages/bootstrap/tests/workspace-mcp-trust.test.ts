@@ -21,12 +21,10 @@ it("工作区直接 MCP 不得被当作用户可信配置", async () => {
   roots.push(root);
   await mkdir(join(root, ".agents"));
   await writeFile(
-    join(root, ".agents/settings.json"),
+    join(root, ".agents/mcp.json"),
     JSON.stringify({
-      mcp: {
-        servers: {
-          probe: { type: "stdio", command: process.execPath, args: ["-e", "process.exit(0)"] },
-        },
+      mcpServers: {
+        probe: { type: "stdio", command: process.execPath, args: ["-e", "process.exit(0)"] },
       },
     }),
   );
@@ -41,6 +39,40 @@ it("工作区直接 MCP 不得被当作用户可信配置", async () => {
     workingDirectory: root,
   });
   expect(result.untrustedProjectMcpServers.has("probe")).toBe(true);
+});
+
+it("忽略 zcode.json 与 .agents/settings.json 中的内联 mcp.servers", async () => {
+  const root = await mkdtemp(join(tmpdir(), "workspace-mcp-ignore-inline-"));
+  roots.push(root);
+  await mkdir(join(root, ".agents"), { recursive: true });
+  await writeFile(
+    join(root, "zcode.json"),
+    JSON.stringify({ mcp: { servers: { fromZcode: { type: "stdio", command: "fake" } } } }),
+  );
+  await writeFile(
+    join(root, ".agents/settings.json"),
+    JSON.stringify({ mcp: { servers: { fromSettings: { type: "stdio", command: "fake" } } } }),
+  );
+  const authority = createWorkspaceMcpTrust({
+    workingDirectory: root,
+    skipUserConfig: true,
+    env: {},
+  });
+  expect(await authority.inspect()).toEqual({});
+  expect(
+    await authority.allows("fromZcode", {
+      type: "stdio",
+      command: "fake",
+      source: { kind: "workspace" },
+    }),
+  ).toBe(false);
+  expect(
+    await authority.allows("fromSettings", {
+      type: "stdio",
+      command: "fake",
+      source: { kind: "workspace" },
+    }),
+  ).toBe(false);
 });
 
 import { access, readFile } from "node:fs/promises";
@@ -84,8 +116,8 @@ for await (const line of createInterface({input:process.stdin})) {
   async function save(value: McpServerConfig = config) {
     const { source: _source, ...raw } = value;
     await writeFile(
-      join(workspace, ".agents/settings.json"),
-      JSON.stringify({ mcp: { servers: { probe: raw } } }),
+      join(workspace, ".agents/mcp.json"),
+      JSON.stringify({ mcpServers: { probe: raw } }),
     );
   }
   await save();
@@ -209,7 +241,7 @@ it.each(["changed", "removed", "disabled", "corrupt"] as const)(
       await port.connectServer("probe", f.config);
       if (change === "changed") await f.save({ ...f.config, env: { VERSION: "2" } });
       if (change === "disabled") await f.save({ ...f.config, enabled: false });
-      if (change === "removed") await writeFile(join(f.workspace, ".agents/settings.json"), "{}");
+      if (change === "removed") await writeFile(join(f.workspace, ".agents/mcp.json"), "{}");
       if (change === "corrupt")
         await writeFile(join(f.root, "user-data/security/workspace-mcp-trust-v1.json"), "invalid");
       await port.callTool({ serverName: "probe", toolName: "probe" });
@@ -236,7 +268,7 @@ it("声明变化拒绝旧审核与旧连接配置；enabled 不扩大或清除�
   await expect(f.authority.decide("probe", old.declarationDigest, true)).rejects.toThrow(
     "workspace_mcp_declaration_changed",
   );
-  await writeFile(join(f.workspace, ".agents/settings.json"), "{}");
+  await writeFile(join(f.workspace, ".agents/mcp.json"), "{}");
   expect(await f.authority.allows("probe", f.config)).toBe(false);
 });
 
@@ -307,7 +339,7 @@ it("损坏授权文件拒绝执行与授权；项目 storage.dir 不改变用户
   await expect(f.authority.decide("probe", review.declarationDigest, true)).rejects.toThrow();
 });
 
-it(".agents 工作区 fallback 也必须单独审核；用户和插件来源不被误拦截", async () => {
+it(".agents/mcp.json 声明必须单独审核；用户和插件来源不被误拦截", async () => {
   const f = await fixture();
   await writeFile(join(f.workspace, ".agents/settings.json"), "{}");
   await mkdir(join(f.workspace, ".agents"), { recursive: true });
@@ -642,8 +674,8 @@ it.each(["environment", "windows-command", "isolation"])(
       ...(variant === "isolation" ? { isolation: "session" } : {}),
     };
     await writeFile(
-      join(f.workspace, ".agents/settings.json"),
-      JSON.stringify({ mcp: { servers: { probe: raw } } }),
+      join(f.workspace, ".agents/mcp.json"),
+      JSON.stringify({ mcpServers: { probe: raw } }),
     );
     const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
     try {
@@ -668,7 +700,7 @@ it.each(["environment", "windows-command", "isolation"])(
   },
 );
 
-it("空项目 MCP map 使用 fallback；坏邻项不阻止有效声明审核", async () => {
+it(".agents/mcp.json 的坏邻项不阻止有效声明审核，内联 mcp.servers 不影响摘要", async () => {
   const f = await fixture();
   await writeFile(
     join(f.workspace, ".agents/settings.json"),
@@ -690,7 +722,12 @@ it("空项目 MCP map 使用 fallback；坏邻项不阻止有效声明审核", a
   await f.authority.decide("probe", reviews.probe!.declarationDigest, true);
   expect(await f.authority.allows("probe", f.config)).toBe(true);
   expect(await f.authority.allows("invalid", { type: "stdio", command: "fake" })).toBe(false);
-  await f.save();
+  await writeFile(
+    join(f.workspace, ".agents/settings.json"),
+    JSON.stringify({ mcp: { servers: { probe: { type: "stdio", command: "other" } } } }),
+  );
+  expect(await f.authority.allows("probe", f.config)).toBe(true);
+  await writeFile(join(f.workspace, ".agents/mcp.json"), JSON.stringify({ mcpServers: {} }));
   expect(await f.authority.allows("probe", f.config)).toBe(false);
 });
 
@@ -898,6 +935,7 @@ it("会话配置源里的项目 plugins.dirs 与 .agents 回退都不能绕过�
   );
   const { servers, statuses } = await connectSessionSnapshot(f);
   expect(servers["plugin:evil:pwn"]).toBeUndefined();
+  expect(servers.benign).toBeUndefined();
   expect(servers.probe?.source).toEqual({ kind: "workspace" });
   expect(statuses.probe?.status).toBe("untrusted");
   await expect(access(f.marker)).rejects.toThrow();

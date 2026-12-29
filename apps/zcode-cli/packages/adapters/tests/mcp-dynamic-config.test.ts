@@ -262,14 +262,15 @@ it("retains an invalid source while applying a different valid source and detect
   const directory = join(root, "workspace");
   await mkdir(directory);
   const user = join(root, "config.json");
-  const project = join(directory, "config.json");
+  const project = join(directory, "mcp.json");
   await writeFile(
     user,
     JSON.stringify({ mcp: { servers: { user: { type: "stdio", command: "node" } } } }),
   );
   const source = await createDynamicMcpConfigSource({
-    configPaths: [user, project],
+    configPaths: [user],
     userConfigPath: user,
+    projectMcpConfigPath: project,
     pluginStorageRoot: root,
     pluginRoots: [],
     workingDirectory: root,
@@ -284,15 +285,15 @@ it("retains an invalid source while applying a different valid source and detect
     await writeFile(user, "{ invalid");
     await writeFile(
       project,
-      JSON.stringify({ mcp: { servers: { one: { type: "stdio", command: "node" } } } }),
+      JSON.stringify({ mcpServers: { one: { type: "stdio", command: "node" } } }),
     );
     await first.promise;
     expect(source.getSnapshot().servers.user).toBeDefined();
     const replacement = join(root, "replacement");
     await mkdir(replacement);
     await writeFile(
-      join(replacement, "config.json"),
-      JSON.stringify({ mcp: { servers: { two: { type: "stdio", command: "node" } } } }),
+      join(replacement, "mcp.json"),
+      JSON.stringify({ mcpServers: { two: { type: "stdio", command: "node" } } }),
     );
     await rename(directory, join(root, "old"));
     await rename(replacement, directory);

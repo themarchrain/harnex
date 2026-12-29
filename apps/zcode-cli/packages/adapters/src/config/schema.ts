@@ -331,9 +331,9 @@ export const ZCodeConfigFileSchema = z
   .passthrough();
 
 // 项目曾复用用户配置 schema，可改写代理、CA 和插件存储根目录。只开放扩展声明，
-// 在校验前剔除运行参数，防止新增用户字段自动向项目开放，也避免无效的禁用字段拖垮 MCP/Hook。
+// 在校验前剔除运行参数，防止新增用户字段自动向项目开放，也避免无效的禁用字段拖垮 Hook。
+// 项目级 MCP 仅从 <workspace>/.agents/mcp.json 读取，项目配置文件不再解析内联 mcp.servers。
 const projectConfigFileSchema = ZCodeConfigFileSchema.pick({
-  mcp: true,
   hooks: true,
   skill: true,
   skillOverrides: true,
@@ -455,12 +455,53 @@ export function parseConfigFileToRuntimePatchWithDiagnostics(
   scope: "user" | "project" = "user",
 ): ParseConfigFileResult {
   const diagnostics: ConfigDiagnostic[] = [];
-  const normalized = normalizeConfigFileInput(value, diagnostics);
+  const normalized = normalizeConfigFileInput(value, diagnostics, scope);
   const parsed = (scope === "project" ? projectConfigFileSchema : ZCodeConfigFileSchema).parse(
     normalized,
   );
   return {
     config: parsedConfigFileToRuntimePatch(parsed),
+    diagnostics,
+  };
+}
+
+/**
+ * 解析 `<workspace>/.agents/mcp.json` 或 `~/.agents/mcp.json` 的 `mcpServers` 结构，
+ * 与 `mcp.servers` 共用同一份单条隔离校验规则，避免坏邻项拖垮同文件的有效声明。
+ */
+export function parseMcpServersConfigFileWithDiagnostics(
+  value: unknown,
+  filePath?: string,
+): ParseConfigFileResult {
+  const diagnostics: ConfigDiagnostic[] = [];
+  if (!isPlainRecord(value)) {
+    return {
+      config: {},
+      diagnostics: [
+        {
+          code: "config_file_invalid",
+          ...(filePath ? { filePath } : {}),
+          message: "MCP configuration must be a JSON object.",
+          severity: "error",
+        },
+      ],
+    };
+  }
+  if (value.mcpServers === undefined) {
+    return { config: {}, diagnostics };
+  }
+  const parsedServers = normalizeMcpServersRecord(
+    value.mcpServers,
+    diagnostics,
+    "mcpServers",
+    filePath,
+  );
+  return {
+    config: {
+      mcp: {
+        servers: parsedServers as NonNullable<RuntimeConfigPatch["mcp"]>["servers"],
+      },
+    },
     diagnostics,
   };
 }
@@ -551,8 +592,14 @@ function normalizeModeEnabledPlugins(
   return normalized;
 }
 
-function normalizeConfigFileInput(value: unknown, diagnostics: ConfigDiagnostic[]): unknown {
+function normalizeConfigFileInput(
+  value: unknown,
+  diagnostics: ConfigDiagnostic[],
+  scope: "user" | "project",
+): unknown {
   if (!isPlainRecord(value)) return value;
+  // 项目配置文件不读取内联 mcp.servers，跳过其归一化避免对忽略字段产生无关诊断。
+  if (scope === "project") return value;
 
   const root = { ...value };
   const mcp = root.mcp;
@@ -561,18 +608,28 @@ function normalizeConfigFileInput(value: unknown, diagnostics: ConfigDiagnostic[
   const servers = mcp.servers;
   if (servers === undefined) return root;
 
+  root.mcp = {
+    ...mcp,
+    servers: normalizeMcpServersRecord(servers, diagnostics, "mcp.servers"),
+  };
+  return root;
+}
+
+function normalizeMcpServersRecord(
+  servers: unknown,
+  diagnostics: ConfigDiagnostic[],
+  keyPath: "mcp.servers" | "mcpServers",
+  filePath?: string,
+): Record<string, unknown> {
   if (!isPlainRecord(servers)) {
     diagnostics.push({
       code: "config_mcp_server_invalid",
-      message: "mcp.servers must be a JSON object; ignoring all MCP servers.",
-      path: "mcp.servers",
+      ...(filePath ? { filePath } : {}),
+      message: `${keyPath} must be a JSON object; ignoring all MCP servers.`,
+      path: keyPath,
       severity: "warning",
     });
-    root.mcp = {
-      ...mcp,
-      servers: {},
-    };
-    return root;
+    return {};
   }
 
   const parsedServers: Record<string, unknown> = {};
@@ -583,20 +640,17 @@ function normalizeConfigFileInput(value: unknown, diagnostics: ConfigDiagnostic[
       continue;
     }
 
-    // MCP server 是可选工具配置，单个 server 错误不应导致 provider/plugin 等配置丢失。
+    // MCP server 是可选工具配置，单个 server 错误不应导致其他有效配置丢失。
     diagnostics.push({
       code: "config_mcp_server_invalid",
+      ...(filePath ? { filePath } : {}),
       message: formatMcpServerError(parsed.error),
-      path: `mcp.servers.${name}`,
+      path: `${keyPath}.${name}`,
       severity: "warning",
     });
   }
 
-  root.mcp = {
-    ...mcp,
-    servers: parsedServers,
-  };
-  return root;
+  return parsedServers;
 }
 
 function formatMcpServerError(error: z.ZodError): string {

@@ -45,6 +45,7 @@ import { createNodeLoggerFactory } from "../logging/index.js";
 import {
   loadProjectConfigFile,
   loadProjectConfigs,
+  loadProjectMcpConfigFile,
   summarizeProjectConfigs,
   type ProjectConfigDiscovery,
   type ProjectConfigFile,
@@ -92,6 +93,7 @@ export interface ConfigResult {
       diagnostics: LoadedConfig["diagnostics"];
       path: string | undefined;
       paths: string[];
+      mcpConfigPath?: string;
       loaded: boolean;
       hasUiLocale: boolean;
       hasUiTheme: boolean;
@@ -155,6 +157,7 @@ export interface PluginOptionLayer {
 interface LoadedConfigSources {
   userConfigResult: LoadedConfig;
   discoveredProjectConfigs: ProjectConfigDiscovery;
+  projectMcpFile?: ProjectConfigFile;
 }
 
 function loadConfigSources(options: ConfigFactoryOptions): LoadedConfigSources {
@@ -171,7 +174,10 @@ function loadConfigSources(options: ConfigFactoryOptions): LoadedConfigSources {
           }),
         ])
       : summarizeProjectConfigs([]);
-  return { userConfigResult, discoveredProjectConfigs };
+  const projectMcpFile = options.workingDirectory
+    ? loadProjectMcpConfigFile(options.workingDirectory)
+    : undefined;
+  return { userConfigResult, discoveredProjectConfigs, projectMcpFile };
 }
 
 /** 复用一次读取的配置层；可选迁移失败只影响该层，不能阻断会话装配。 */
@@ -240,7 +246,7 @@ function assembleConfig(
   sources: LoadedConfigSources,
   workspaceHookScriptStates?: ReadonlyMap<string, WorkspaceHookScriptState>,
 ): ConfigResult {
-  const { userConfigResult, discoveredProjectConfigs } = sources;
+  const { userConfigResult, discoveredProjectConfigs, projectMcpFile } = sources;
   // 1. System defaults
   const configs: ReturnType<typeof createPrioritizedConfig>[] = [
     createPrioritizedConfig(DefaultRuntimeConfig, ConfigScope.System),
@@ -266,7 +272,11 @@ function assembleConfig(
   // 去重、失败候选占位和 discoveryOrder 均与 Settings builder 同源。
   const projectConfigFiles = discoveredProjectConfigs.files;
   const projectSummary = discoveredProjectConfigs;
-  const projectDiagnostics = discoveredProjectConfigs.diagnostics;
+  const projectMcpConfig = projectMcpFile?.loaded ? projectMcpFile.config : {};
+  const projectDiagnostics = [
+    ...discoveredProjectConfigs.diagnostics,
+    ...(projectMcpFile?.diagnostics ?? []),
+  ];
   // 配置 diagnostics 过去只返回给调用方，用户导出日志时看不到加载失败或被跳过的 MCP server。
   // 在汇总入口统一写 warn，保留具体文件路径和 JSON path，方便定位迁移配置问题。
   logConfigDiagnostics({
@@ -348,7 +358,7 @@ function assembleConfig(
   const mcpServerResolution = resolveEffectiveMcpServers({
     cliOverrides: options.cliOverrides,
     envConfig,
-    projectConfig: projectConfigResult.config,
+    projectConfig: projectMcpConfig,
     userConfig: userConfigResult.config,
   });
   merged.mcp = {
@@ -376,11 +386,12 @@ function assembleConfig(
         diagnostics: projectDiagnostics,
         path: projectConfigResult.path,
         paths: projectSummary.paths,
-        loaded: projectConfigResult.loaded,
+        ...(projectMcpFile?.loaded ? { mcpConfigPath: projectMcpFile.path } : {}),
+        loaded: projectConfigResult.loaded || projectMcpFile?.loaded === true,
         hasUiLocale: projectConfigResult.config.ui?.locale !== undefined,
         hasUiTheme: projectConfigResult.config.ui?.theme !== undefined,
-        hasMcpServers: projectConfigResult.config.mcp?.servers !== undefined,
-        mcpServerNames: projectSummary.mcpServerNames,
+        hasMcpServers: projectMcpConfig.mcp?.servers !== undefined,
+        mcpServerNames: Object.keys(projectMcpConfig.mcp?.servers ?? {}),
         uiLocalePath: projectUiLocalePath,
         uiThemePath: projectUiThemePath,
         ...(workspaceHookSnapshot ? { workspaceHookSnapshot } : {}),
@@ -523,9 +534,8 @@ function resolveEffectiveMcpServers(input: {
   };
 
   apply("system", DefaultRuntimeConfig);
-  // 会话的动态 MCP 加载器（mcp/config-loader.ts）只重读 project、user 文件层与显式 server map，
-  // 二者由一致性测试锁定。env 或 CLI 层将来提供 mcp.servers 时，必须同步加载器，
-  // 否则配置热更新会丢掉这一层。
+  // 项目级 MCP 单一真源为 <workspace>/.agents/mcp.json，与动态加载器（mcp/config-loader.ts）保持一致；
+  // env 或 CLI 层将来提供 mcp.servers 时须同步加载器，避免配置热更新丢失该层。
   // MCP server discovery has an extension-specific rule: user config shadows project config.
   // This does not change the global config precedence for model/permission/UI fields.
   apply("project", input.projectConfig);

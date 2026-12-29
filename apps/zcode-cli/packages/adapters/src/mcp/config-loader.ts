@@ -14,7 +14,7 @@ import {
   resolvePluginSecretsPath,
 } from "../config/plugin-secrets.adapter.js";
 import type { PluginOptionLayer } from "../config/config-factory.js";
-import { parseConfigFileToRuntimePatchWithDiagnostics } from "../config/schema.js";
+import { parseMcpServersConfigFileWithDiagnostics } from "../config/schema.js";
 import {
   normalizeMcpServersShape,
   pluginMcpSources,
@@ -27,11 +27,15 @@ import {
   readLiveConfig,
   type LivePluginCandidate,
 } from "../plugins/live-inventory.js";
-import { normalizeProjectMcpServer } from "../config/project-config.adapter.js";
+import {
+  getProjectConfigBaseDir,
+  normalizeProjectMcpServer,
+} from "../config/project-config.adapter.js";
 
 export interface McpConfigurationLoaderOptions {
   configPaths: string[];
   userConfigPath?: string;
+  projectMcpConfigPath?: string;
   fallbackPaths?: Record<string, string>;
   pluginStorageRoot: string;
   pluginRoots: LivePluginCandidate[];
@@ -59,30 +63,54 @@ export function createMcpConfigurationLoader(options: McpConfigurationLoaderOpti
     const { files, merged, workspaceEnabledPlugins } = await readLiveConfig(pass, options);
     // 磁盘配置每次从来源重算，不能把旧合并结果作为底层，否则删除的 server 会复活。
     let servers: Record<string, McpServerConfig> = {};
-    // 修复原因：项目配置曾原样进入加载器，项目 plugins.dirs 能注册并启动未经信任的插件 MCP。
-    // 项目文件与启动配置共用白名单与 normalizeProjectConfig，去掉 Hook 声明与 plugins.dirs。
-    for (const { path, user, base, patch } of files) {
+    // 项目级 MCP 仅从 projectMcpConfigPath（<workspace>/.agents/mcp.json）读取；
+    // 先加载项目层，再加载用户层，确保 user 覆盖 project 且项目配置文件中的内联 mcp.servers 不生效。
+    const projectMcpPath = options.projectMcpConfigPath;
+    if (projectMcpPath) {
+      const projectMcpValue = await json(projectMcpPath, (value) => {
+        const result = parseMcpServersConfigFileWithDiagnostics(value, projectMcpPath);
+        if (result.diagnostics.some((item) => item.severity === "error")) {
+          throw new Error(result.diagnostics.map((item) => item.message).join("; "));
+        }
+      });
+      const projectMcpBase = getProjectConfigBaseDir(projectMcpPath);
+      const parsed = parseMcpServersConfigFileWithDiagnostics(
+        projectMcpValue ?? {},
+        projectMcpPath,
+      );
+      for (const diagnostic of parsed.diagnostics) {
+        warnings.push([
+          "MCP configuration diagnostic",
+          {
+            path: projectMcpPath,
+            code: diagnostic.code,
+            diagnosticPath: diagnostic.path,
+            message: diagnostic.message,
+          },
+        ]);
+      }
+      for (const [name, server] of Object.entries(parsed.config.mcp?.servers ?? {})) {
+        servers[name] = {
+          ...normalizeProjectMcpServer(server, projectMcpBase),
+          source: { kind: "workspace" },
+        };
+      }
+    }
+    for (const { path, user, patch } of files) {
+      if (!user) continue;
       let configured = patch.mcp?.servers;
       const fallback = options.fallbackPaths?.[path];
       if (!Object.keys(configured ?? {}).length && fallback) {
         const legacy = await json(fallback, (value) => {
-          const result = parseConfigFileToRuntimePatchWithDiagnostics({
-            mcp: { servers: value.mcpServers ?? {} },
-          });
+          const result = parseMcpServersConfigFileWithDiagnostics(value, fallback);
           if (result.diagnostics.some((item) => item.severity === "error"))
             throw new Error("Invalid legacy MCP configuration");
         });
-        configured = parseConfigFileToRuntimePatchWithDiagnostics({
-          mcp: { servers: legacy?.mcpServers ?? {} },
-        }).config.mcp?.servers;
+        configured = parseMcpServersConfigFileWithDiagnostics(legacy ?? {}, fallback).config.mcp
+          ?.servers;
       }
-      // 修复原因：修复前磁盘 server 不带来源，工作区 guard 要自己推断。回退文件的读取规则与
-      // guard 的声明规则不同，推断不到时放行，未信任工作区里的命令被执行。
-      // 来源按声明它的文件标记：项目文件及其回退为 workspace，用户配置及其回退为 user。
       for (const [name, server] of Object.entries(configured ?? {})) {
-        servers[name] = user
-          ? { ...server, source: { kind: "user" } }
-          : { ...normalizeProjectMcpServer(server, base), source: { kind: "workspace" } };
+        servers[name] = { ...server, source: { kind: "user" } };
       }
     }
     const enabled = merged.features?.mcp ?? DefaultRuntimeConfig.features.mcp;
