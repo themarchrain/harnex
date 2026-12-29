@@ -2948,30 +2948,53 @@ export class ProductProjection {
       });
     }
     const config = this.snapshot.config;
-    const hasModel = config.provider !== "" && config.model !== "";
-    if (hasModel && this.lastTurnModel.kind === "sourceLess") {
+    // 根因：非真实对话轮（controlOnly / modelOnly）先于首轮运行时，或首轮失败未先发
+    // ModelSelected 仅携带 intent.modelSelection 时，旧实现直接用 snapshot.config（默认模型）
+    // 推进 lastTurnModel，导致首轮真实消息误出「模型已切换」。
+    // 约束：优先读取非加速卡的本轮选型；只有真实可见 agent 首轮才把基线从 silentInitial 推进为 known。
+    const intentModel = fact.modelSelection;
+    const turnModel =
+      intentModel !== undefined
+        ? isHighspeedProviderId(intentModel.providerId) ||
+          intentModel.providerId === "" ||
+          intentModel.modelId === ""
+          ? null
+          : {
+              provider: intentModel.providerId,
+              model: intentModel.modelId,
+              thought:
+                config.provider === intentModel.providerId && config.model === intentModel.modelId
+                  ? config.thought
+                  : (intentModel.options?.reasoningLevel ?? ""),
+            }
+        : config.provider !== "" && config.model !== ""
+          ? { provider: config.provider, model: config.model, thought: config.thought }
+          : null;
+    const isRealUserAgentTurn = fact.visibility === "visible" && fact.executionKind === "agent";
+    if (turnModel && this.lastTurnModel.kind === "sourceLess") {
       deltas.push({
         op: "row.appended",
         row: {
           ...this.rowBase(
             event,
             turnId,
-            `model-initial:${turnId}:${config.provider}/${config.model}`,
+            `model-initial:${turnId}:${turnModel.provider}/${turnModel.model}`,
           ),
           kind: "timelineMarker",
           lane: "lightBoundary",
           marker: {
             type: "modelChange",
-            toProvider: config.provider,
-            toModel: config.model,
-            toThought: config.thought,
+            toProvider: turnModel.provider,
+            toModel: turnModel.model,
+            toThought: turnModel.thought,
           },
         },
       });
     } else if (
-      hasModel &&
+      turnModel &&
       this.lastTurnModel.kind === "known" &&
-      (this.lastTurnModel.provider !== config.provider || this.lastTurnModel.model !== config.model)
+      (this.lastTurnModel.provider !== turnModel.provider ||
+        this.lastTurnModel.model !== turnModel.model)
     ) {
       deltas.push({
         op: "row.appended",
@@ -2979,7 +3002,7 @@ export class ProductProjection {
           ...this.rowBase(
             event,
             turnId,
-            `model-change:${turnId}:${this.lastTurnModel.provider}/${this.lastTurnModel.model}->${config.provider}/${config.model}`,
+            `model-change:${turnId}:${this.lastTurnModel.provider}/${this.lastTurnModel.model}->${turnModel.provider}/${turnModel.model}`,
           ),
           kind: "timelineMarker",
           // lane 由投影裁决（UI 不得按 marker type 自行推断落位语义）。
@@ -2988,19 +3011,19 @@ export class ProductProjection {
             type: "modelChange",
             fromProvider: this.lastTurnModel.provider,
             fromModel: this.lastTurnModel.model,
-            toProvider: config.provider,
-            toModel: config.model,
-            toThought: config.thought,
+            toProvider: turnModel.provider,
+            toModel: turnModel.model,
+            toThought: turnModel.thought,
           },
         },
       });
     }
-    if (hasModel) {
+    if (turnModel && (this.lastTurnModel.kind !== "silentInitial" || isRealUserAgentTurn)) {
       this.lastTurnModel = {
         kind: "known",
-        provider: config.provider,
-        model: config.model,
-        thought: config.thought,
+        provider: turnModel.provider,
+        model: turnModel.model,
+        thought: turnModel.thought,
       };
     }
     const headerBase = this.rowBase(event, turnId, turnId);

@@ -6459,6 +6459,168 @@ describe("fork / modelChange marker", () => {
     ).toHaveLength(0);
   });
 
+  it.each(["controlOnly", "modelOnly"] as const)(
+    "modelChange：首轮真实对话前的 %s 轮次不会把首次真实选型误报为切换",
+    (kind) => {
+      const log = new EventLog();
+      log.push(SessionEventType.SessionCreated, { mode: "default", contextWindow: 1000 });
+      log.push(SessionEventType.ModelSelected, {
+        modelSelection: { providerId: "default-provider", modelId: "default-model" },
+      });
+      log.push(
+        SessionEventType.TurnStarted,
+        kind === "controlOnly"
+          ? {
+              turnNumber: 1,
+              input: "/Goal 初始化目标",
+              messageId: "pre-turn-1",
+              executionKind: "controlOnly",
+            }
+          : {
+              turnNumber: 1,
+              input: "background wakeup",
+              messageId: "pre-turn-1",
+              inputSource: "background_task",
+              inputVisibility: "model-only",
+            },
+        { turnId: "turn-pre-1" },
+      );
+      log.push(
+        SessionEventType.TurnComplete,
+        { response: "", tokenCount: 0, toolCallCount: 0, duration: 0, resultType: "success" },
+        { turnId: "turn-pre-1" },
+      );
+      log.push(SessionEventType.ModelSelected, {
+        modelSelection: { providerId: "user-provider", modelId: "user-model" },
+      });
+      log.push(
+        SessionEventType.TurnStarted,
+        {
+          turnNumber: 2,
+          input: "第一条真实消息",
+          messageId: "user-1",
+          intent: {
+            sourceCommandId: "cmd-1",
+            queueItemId: "q-1",
+            clientId: "desktop",
+            kind: "sendText",
+            text: "第一条真实消息",
+            admissionSeq: 1,
+            admittedAt: 1,
+            requestedDelivery: "startNow",
+            admittedDelivery: "startNow",
+            modelSelection: { providerId: "user-provider", modelId: "user-model" },
+          },
+        },
+        { turnId: "turn-user-1" },
+      );
+
+      const { projection } = runAll(log.events);
+      expect(
+        projection
+          .getSnapshot()
+          .rows.window.filter(
+            (row) => row.kind === "timelineMarker" && row.marker.type === "modelChange",
+          ),
+      ).toHaveLength(0);
+
+      projection.applyEvent(
+        log.push(SessionEventType.ModelSelected, {
+          modelSelection: { providerId: "next-provider", modelId: "next-model" },
+        }),
+      );
+      projection.applyEvent(
+        log.push(
+          SessionEventType.TurnStarted,
+          { turnNumber: 3, input: "第二条真实消息", messageId: "user-2" },
+          { turnId: "turn-user-2" },
+        ),
+      );
+      const markers = projection
+        .getSnapshot()
+        .rows.window.filter(
+          (row) => row.kind === "timelineMarker" && row.marker.type === "modelChange",
+        );
+      expect(markers).toHaveLength(1);
+      expect(markers[0]).toMatchObject({
+        marker: {
+          type: "modelChange",
+          fromProvider: "user-provider",
+          fromModel: "user-model",
+          toProvider: "next-provider",
+          toModel: "next-model",
+        },
+      });
+    },
+  );
+
+  it("modelChange：首轮失败先落 intent.modelSelection 时不能把默认模型写入基线", () => {
+    const log = new EventLog();
+    log.push(SessionEventType.SessionCreated, { mode: "default", contextWindow: 1000 });
+    log.push(SessionEventType.ModelSelected, {
+      modelSelection: { providerId: "default-provider", modelId: "default-model" },
+    });
+    log.push(
+      SessionEventType.TurnStarted,
+      {
+        turnNumber: 1,
+        input: "首次发送",
+        messageId: "user-1",
+        intent: {
+          sourceCommandId: "cmd-1",
+          queueItemId: "q-1",
+          clientId: "desktop",
+          kind: "sendText",
+          text: "首次发送",
+          admissionSeq: 1,
+          admittedAt: 1,
+          requestedDelivery: "startNow",
+          admittedDelivery: "startNow",
+          modelSelection: { providerId: "user-provider", modelId: "user-model" },
+        },
+      },
+      { turnId: "turn-1" },
+    );
+    log.push(
+      SessionEventType.TurnError,
+      { errorType: "model_error", error: "provider creation failed", recoverable: true },
+      { turnId: "turn-1" },
+    );
+    log.push(SessionEventType.ModelSelected, {
+      modelSelection: { providerId: "user-provider", modelId: "user-model" },
+    });
+    log.push(
+      SessionEventType.TurnStarted,
+      {
+        turnNumber: 2,
+        input: "重试发送",
+        messageId: "user-2",
+        intent: {
+          sourceCommandId: "cmd-2",
+          queueItemId: "q-2",
+          clientId: "desktop",
+          kind: "sendText",
+          text: "重试发送",
+          admissionSeq: 2,
+          admittedAt: 2,
+          requestedDelivery: "startNow",
+          admittedDelivery: "startNow",
+          modelSelection: { providerId: "user-provider", modelId: "user-model" },
+        },
+      },
+      { turnId: "turn-2" },
+    );
+
+    const { projection } = runAll(log.events);
+    expect(
+      projection
+        .getSnapshot()
+        .rows.window.filter(
+          (row) => row.kind === "timelineMarker" && row.marker.type === "modelChange",
+        ),
+    ).toHaveLength(0);
+  });
+
   // ── M4：rowId → messageId 侧表（forkAssistant/editUserQuery 桥接翻译，13 §E 组前置）──
   it("E：assistant 行记录 assistantMessageId，getMessageIdForRow 可翻译", () => {
     const log = new EventLog();

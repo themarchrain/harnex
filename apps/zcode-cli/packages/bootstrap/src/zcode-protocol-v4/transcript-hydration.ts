@@ -2175,13 +2175,23 @@ function transcriptFootprint(
       if (selected) {
         const model = selected.modelSelection;
         const key = `${model.providerId}\u0000${model.modelId}`;
+        // 与 ProductProjection.onTurnStarted 对齐：首条真实对话前的控制/唤醒轮不建立初始模型基线，
+        // 避免冷恢复覆盖校验把首个真实模型误计成切换；显式 source-less 边界仍保留。
+        const isRealUserAgentTurn =
+          isRealUserTurnStarter(message) && executionKindOfMessage(message) !== "controlOnly";
         if (
           key !== lastModelKey &&
           (selected.previousModelSelection === null || lastModelKey !== null)
         ) {
           footprint.modelChangeCount += 1;
         }
-        lastModelKey = key;
+        if (
+          lastModelKey !== null ||
+          isRealUserAgentTurn ||
+          selected.previousModelSelection === null
+        ) {
+          lastModelKey = key;
+        }
       }
     }
     if (message.info.role !== "assistant" || isProviderContextOnlyAssistant(message)) {

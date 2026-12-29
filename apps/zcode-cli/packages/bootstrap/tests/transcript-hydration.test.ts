@@ -3769,6 +3769,67 @@ describe("transcript 附件合成（M5④）", () => {
       ),
     ).toBe(false);
   });
+
+  it("MC-cold：首条真实对话前的 workflow_launch 轮次不作为首个模型切换基线", () => {
+    const launch = syntheticUserMessage(
+      "launch-1",
+      'Started the saved workflow "demo" (global) as run dwfrun-1.',
+      900,
+      {
+        source: "workflow_launch",
+        visibility: "user-visible",
+        metadata: {
+          workflowLaunch: {
+            runId: "dwfrun-1",
+            toolCallId: "launch-call-1",
+            name: "demo",
+            scope: "global",
+            path: "/tmp/demo.ts",
+            args: {},
+          },
+        },
+        modelSelection: { providerId: "default-provider", modelId: "default-model" },
+        semantics: {
+          origin: "real_user",
+          kind: "user_prompt",
+          source: "workflow_launch",
+          uiVisibility: "visible",
+          providerVisibility: "visible",
+          transcriptVisibility: "visible",
+        } as MessageWithParts["info"]["semantics"],
+      },
+    );
+    const messages = [
+      launch,
+      userMessageWithModel("u1", "第一条真实消息", 1000, {
+        providerId: "user-provider",
+        modelId: "user-model",
+      }),
+      assistantMessage("a1", "u1", "收到", 1001),
+      userMessageWithModel("u2", "切换模型", 2000, {
+        providerId: "next-provider",
+        modelId: "next-model",
+      }),
+      assistantMessage("a2", "u2", "已切换", 2001),
+    ];
+    const { events, projection } = reduce(messages);
+    const markers = projection
+      .getSnapshot()
+      .rows.window.filter(
+        (row) => row.kind === "timelineMarker" && row.marker.type === "modelChange",
+      );
+    expect(markers).toHaveLength(1);
+    expect(markers[0]).toMatchObject({
+      marker: {
+        type: "modelChange",
+        fromProvider: "user-provider",
+        fromModel: "user-model",
+        toProvider: "next-provider",
+        toModel: "next-model",
+      },
+    });
+    expect(eventsCoverTranscript(events, messages)).toBe(true);
+  });
 });
 
 function userMessageWithModel(
