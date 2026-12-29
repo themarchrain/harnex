@@ -37,6 +37,9 @@ export function createDesktopPlatform(options: {
     selectDirectories: () => window.zcode.selectDirectories(),
     selectFile: () => window.zcode.selectFile(),
     selectFiles: () => window.zcode.selectFiles?.() ?? Promise.resolve([]),
+    selectBackupFile: () => window.zcode.selectBackupFile?.() ?? Promise.resolve(null),
+    saveBackupFile: (backupOptions) =>
+      window.zcode.saveBackupFile?.(backupOptions) ?? Promise.resolve(null),
     createTempTextAttachment: (payload) => window.zcode.createTempTextAttachment(payload),
     materializeWorkflowArtifactFile: (payload) =>
       window.zcode.materializeWorkflowArtifactFile(payload),

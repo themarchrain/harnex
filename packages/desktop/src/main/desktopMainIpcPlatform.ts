@@ -70,6 +70,41 @@ import { registerDesktopCaptureBrowserGuestPageIpcHandler } from "./desktopCaptu
 import { registerDesktopCommandIpcHandler } from "./desktopCommandIpc.js";
 import { registerCuaPipActiveSessionIpc } from "./desktopCuaPipIpc.js";
 
+const DEFAULT_PLAIN_BACKUP_FILE_NAME = "harnex-backup.zip";
+const DEFAULT_ENCRYPTED_BACKUP_FILE_NAME = "harnex-backup.harnex-backup";
+const MAX_BACKUP_FILE_NAME_LENGTH = 120;
+
+function hasControlCharacters(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code < 0x20 || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function resolveSafeBackupDefaultFileName(rawFileName: unknown, encrypted: boolean): string {
+  const fallback = encrypted ? DEFAULT_ENCRYPTED_BACKUP_FILE_NAME : DEFAULT_PLAIN_BACKUP_FILE_NAME;
+  if (typeof rawFileName !== "string") {
+    return fallback;
+  }
+  const trimmed = rawFileName.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_BACKUP_FILE_NAME_LENGTH ||
+    trimmed === "." ||
+    trimmed === ".." ||
+    trimmed.includes("/") ||
+    trimmed.includes("\\") ||
+    trimmed.includes(":") ||
+    hasControlCharacters(trimmed)
+  ) {
+    return fallback;
+  }
+  return trimmed;
+}
+
 export function registerPlatformIpcHandlers(options: {
   logger: {
     info: (...args: unknown[]) => void;
@@ -168,6 +203,48 @@ export function registerPlatformIpcHandlers(options: {
       return [];
     }
     return result.filePaths;
+  });
+
+  ipcMain.handle(PlatformChannels.SelectBackupFile, async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) {
+      throw new Error("Backup file dialog requires a desktop window");
+    }
+    const result = await dialog.showOpenDialog(win, {
+      properties: ["openFile"],
+      filters: [{ name: "Harnex Backup", extensions: ["harnex-backup", "zip"] }],
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return null;
+    }
+    return result.filePaths[0] ?? null;
+  });
+
+  ipcMain.handle(PlatformChannels.SaveBackupFile, async (event, payload: unknown) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) {
+      throw new Error("Backup file dialog requires a desktop window");
+    }
+    if (
+      typeof payload !== "object" ||
+      payload === null ||
+      !("encrypted" in payload) ||
+      typeof payload.encrypted !== "boolean"
+    ) {
+      throw new Error("Invalid backup save dialog options");
+    }
+    const rawDefaultFileName = "defaultFileName" in payload ? payload.defaultFileName : undefined;
+    const defaultPath = resolveSafeBackupDefaultFileName(rawDefaultFileName, payload.encrypted);
+    const result = await dialog.showSaveDialog(win, {
+      defaultPath,
+      filters: payload.encrypted
+        ? [{ name: "Harnex Encrypted Backup", extensions: ["harnex-backup"] }]
+        : [{ name: "ZIP Archive", extensions: ["zip"] }],
+    });
+    if (result.canceled || !result.filePath) {
+      return null;
+    }
+    return result.filePath;
   });
 
   registerDesktopSaveFileIpcHandler(options.logger);

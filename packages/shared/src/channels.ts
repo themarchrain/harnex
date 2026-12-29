@@ -223,6 +223,10 @@ export const PlatformChannels = {
   SelectFile: "zcode:select-file",
   /** 打开系统多文件选择框 */
   SelectFiles: "zcode:select-files",
+  /** 打开系统备份文件选择框 */
+  SelectBackupFile: "zcode:select-backup-file",
+  /** 打开系统备份文件另存为对话框 */
+  SaveBackupFile: "zcode:save-backup-file",
   /** Renderer → Main：写入宿主 ~/.harnex 临时文本附件 */
   CreateTempTextAttachment: "zcode:create-temp-text-attachment",
   /** Renderer → Main：把 dwf 产物某一版的字节落成本机副本（「作为文件打开」） */
@@ -819,6 +823,17 @@ export interface PlatformChannelMap {
   [PlatformChannels.SelectFiles]: {
     request: void;
     response: string[];
+  };
+  [PlatformChannels.SelectBackupFile]: {
+    request: void;
+    response: string | null;
+  };
+  [PlatformChannels.SaveBackupFile]: {
+    request: {
+      defaultFileName: string;
+      encrypted: boolean;
+    };
+    response: string | null;
   };
   [PlatformChannels.CreateTempTextAttachment]: {
     request: CreateTempTextAttachmentRequest;

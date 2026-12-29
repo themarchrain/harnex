@@ -113,6 +113,13 @@ declare global {
       selectFile(): Promise<string | null>;
       /** 打开系统多文件选择框，返回选中文件路径；取消时返回空数组 */
       selectFiles?(): Promise<string[]>;
+      /** 打开系统备份文件选择框，返回选中的绝对文件路径或 null */
+      selectBackupFile?(): Promise<string | null>;
+      /** 打开系统备份文件另存为对话框，返回目标绝对文件路径或 null */
+      saveBackupFile?(options: {
+        defaultFileName: string;
+        encrypted: boolean;
+      }): Promise<string | null>;
       /** 通过系统原生另存为对话框保存文件 */
       saveFile?(
         payload: import("@zcode/shared").SaveFileRequest,

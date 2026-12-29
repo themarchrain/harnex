@@ -849,6 +849,12 @@ export interface IPlatformService {
   /** 打开系统多文件选择框，返回选中的文件路径；取消时返回空数组 */
   selectFiles?(): Promise<string[]>;
 
+  /** 打开系统备份文件选择框，返回选中的绝对文件路径或 null（仅 Desktop 实现） */
+  selectBackupFile?(): Promise<string | null>;
+
+  /** 打开系统备份文件另存为对话框，返回目标绝对文件路径或 null（仅 Desktop 实现） */
+  saveBackupFile?(options: { defaultFileName: string; encrypted: boolean }): Promise<string | null>;
+
   /** 桌面通过原生另存为对话框写入；Web 在当前浏览器发起下载。 */
   saveFile?(payload: SaveFileRequest): Promise<SaveFileResult>;
 
