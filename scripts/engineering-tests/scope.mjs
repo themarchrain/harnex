@@ -31,9 +31,19 @@ async function resolvePushBase(root, head, remote) {
 }
 
 async function firstPushBase(root, head) {
-  // 首次推送没有 remote SHA；只使用已确认的集成分支，缺失时严格报错，不猜测其他分支。
-  const staging = await commit(root, "origin/staging");
-  return (await git(root, ["merge-base", staging, head])).toString().trim();
+  // 首次推送没有 remote SHA；按顺序探测远端集成分支，缺失时严格报错。
+  for (const ref of ["origin/main", "origin/staging"]) {
+    const resolved = await run(
+      "git",
+      ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`],
+      { cwd: root, allowFailure: true },
+    );
+    if (resolved.code === 0) {
+      const base = resolved.stdout.toString().trim();
+      return (await git(root, ["merge-base", base, head])).toString().trim();
+    }
+  }
+  throw new Error("无法解析首次推送基线：origin/main 与 origin/staging 均不存在");
 }
 
 /** 只解析比较基线；改动文件与关联测试全部由 Vitest 官方选择。 */

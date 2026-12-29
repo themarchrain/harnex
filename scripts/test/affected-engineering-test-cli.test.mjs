@@ -192,6 +192,26 @@ test("Push 使用 remote SHA；新分支使用 staging 共同祖先；手动模�
   }
 });
 
+test("仅有 origin/main 且不存在 origin/staging 时，推送新 tag 可正常通过", async (t) => {
+  const { write, git, base, invoke } = await fixture(t);
+  await git("update-ref", "refs/remotes/origin/main", base);
+  await write("source.mjs", "export const value = 2;");
+  await git("add", ".");
+  await git("commit", "-m", "release");
+  const head = await git("rev-parse", "HEAD");
+  const result = await invoke(["--scope", "push", "--dry-run", "--json"], {
+    ZCODE_PRE_PUSH_STDIN: `refs/tags/v0.0.1 ${head} refs/tags/v0.0.1 ${zero}`,
+  });
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(paths(result), ["a.test.mjs"]);
+  await git("update-ref", "refs/remotes/origin/main", head);
+  const atMain = await invoke(["--scope", "push", "--dry-run", "--json"], {
+    ZCODE_PRE_PUSH_STDIN: `refs/tags/v0.0.1 ${head} refs/tags/v0.0.1 ${zero}`,
+  });
+  assert.equal(atMain.code, 0, atMain.stderr);
+  assert.deepEqual(paths(atMain), []);
+});
+
 test("无基线、无效基线、非 HEAD 推送均报错；删除 ref 不测试", async (t) => {
   const { invoke, hook, base } = await fixture(t);
   for (const [args, env] of [

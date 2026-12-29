@@ -10,6 +10,7 @@ import {
 } from "./native-search-tools-config.mjs";
 import { downloadAndExtractSources, run } from "./native-search-tools-process.mjs";
 import { verifyBuiltNativeSearchProducerOutputs } from "./native-search-tools-verify.mjs";
+import { resolveWindowsVisualStudioGenerator } from "./windows-vs-generator.mjs";
 
 const windowsCmakeProject = resolve(import.meta.dirname, "native-search-tools-windows");
 
@@ -23,6 +24,7 @@ export function resolveNativeWindowsBuildConfig({
   hostPlatform = process.platform,
   hostArch = process.arch,
   env = process.env,
+  probeInstallationVersion,
 } = {}) {
   const normalizedPlatform = normalizeNativeSearchPlatform(platform);
   const normalizedArch = normalizeNativeSearchArch(arch);
@@ -40,7 +42,11 @@ export function resolveNativeWindowsBuildConfig({
   return {
     arch: normalizedArch,
     cmake: env.CMAKE?.trim() || "cmake",
-    generator: "Visual Studio 17 2022",
+    generator: resolveWindowsVisualStudioGenerator({
+      env,
+      hostPlatform: normalizedHostPlatform,
+      probeInstallationVersion,
+    }),
     generatorArchitecture: normalizedArch === "arm64" ? "ARM64" : "x64",
     hostArch: normalizedHostArch,
     platform: normalizedPlatform,

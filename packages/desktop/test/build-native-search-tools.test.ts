@@ -775,10 +775,52 @@ describe("native search build", () => {
     expect(x64Config).toMatchObject({
       arch: "x64",
       cmake: "cmake",
-      generator: "Visual Studio 17 2022",
       generatorArchitecture: "x64",
       platform: "win32",
     });
+    expect(x64Config.generator).toMatch(/^Visual Studio (16 2019|17 2022|18 2026)$/);
+    expect(
+      resolveNativeWindowsBuildConfig({
+        platform: "win32",
+        arch: "x64",
+        hostPlatform: "win32",
+        hostArch: "x64",
+        env: { CMAKE_GENERATOR: "Ninja" },
+        probeInstallationVersion: () => {
+          throw new Error("should not probe when CMAKE_GENERATOR is set");
+        },
+      }).generator,
+    ).toBe("Ninja");
+    expect(
+      resolveNativeWindowsBuildConfig({
+        platform: "win32",
+        arch: "x64",
+        hostPlatform: "win32",
+        hostArch: "x64",
+        env: {},
+        probeInstallationVersion: () => "18.0.1234.5\r\n",
+      }).generator,
+    ).toBe("Visual Studio 18 2026");
+    expect(
+      resolveNativeWindowsBuildConfig({
+        platform: "win32",
+        arch: "x64",
+        hostPlatform: "win32",
+        hostArch: "x64",
+        env: {},
+        probeInstallationVersion: () => "17.12.3\r\n",
+      }).generator,
+    ).toBe("Visual Studio 17 2022");
+    expect(
+      resolveNativeWindowsBuildConfig({
+        platform: "win32",
+        arch: "x64",
+        hostPlatform: "win32",
+        hostArch: "x64",
+        env: {},
+        probeInstallationVersion: () => "",
+      }).generator,
+    ).toBe("Visual Studio 17 2022");
     const arm64Config = resolveNativeWindowsBuildConfig({
       platform: "win32",
       arch: "arm64",
