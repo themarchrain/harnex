@@ -35,18 +35,34 @@ function resolveTarArchiveArg(archivePath, cwd) {
   return toTarPosixPath(archivePath);
 }
 
+export function buildWindowsExpandArchiveCommand(archivePath, extractDir) {
+  const escapedArchivePath = archivePath.replaceAll("'", "''");
+  const escapedExtractDir = extractDir.replaceAll("'", "''");
+  return `$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop'; Import-Module -Name (Join-Path $PSHOME 'Modules\\Microsoft.PowerShell.Archive\\Microsoft.PowerShell.Archive.psd1') -Force -ErrorAction Stop; Microsoft.PowerShell.Archive\\Expand-Archive -LiteralPath '${escapedArchivePath}' -DestinationPath '${escapedExtractDir}' -Force`;
+}
+
+export function createWindowsPowerShellEnv(baseEnv = process.env) {
+  return Object.fromEntries(
+    Object.entries(baseEnv).filter(([key]) => key.toLowerCase() !== "psmodulepath"),
+  );
+}
+
 export function extractPrebuiltArchive({ archivePath, archiveExt, extractDir, cwd }) {
   mkdirSync(extractDir, { recursive: true });
   if (archiveExt === "zip") {
     if (process.platform === "win32") {
-      runCommand("powershell.exe", [
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-Command",
-        `Expand-Archive -LiteralPath '${archivePath.replaceAll("'", "''")}' -DestinationPath '${extractDir.replaceAll("'", "''")}' -Force`,
-      ]);
+      runCommand(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-Command",
+          buildWindowsExpandArchiveCommand(archivePath, extractDir),
+        ],
+        { env: createWindowsPowerShellEnv(process.env) },
+      );
       return;
     }
 
