@@ -214,5 +214,7 @@
   "packages/ui/test/timelineResponseSpacer.test.ts",
   "packages/ui/test/timelineResponseSpacerIntegration.test.tsx",
   "packages/services/test/dataPortabilityCore.test.ts",
-  "packages/ui/test/externalMigrationCleanup.test.tsx"
+  "packages/ui/test/externalMigrationCleanup.test.tsx",
+  "packages/services/test/backupRestoreEngine.test.ts",
+  "packages/ui/test/backupRestoreSection.test.tsx"
 ]
