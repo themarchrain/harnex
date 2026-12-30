@@ -336,6 +336,7 @@ function initializeBusinessRoot(port: MessagePort): void {
   const services = connectViaMessagePort(port, {
     sourceServerManagementService: true,
     deviceSyncStateService: true,
+    dataPortabilityService: true,
     managedWorktreeService: true,
     managedWorktreeInventoryService: true,
     // 扩展门面只在桌面本机 Host 注册（docs/plugins/extension-host.md）。

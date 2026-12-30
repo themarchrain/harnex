@@ -28,6 +28,7 @@ import {
   IProviderProvisioningTargetService,
   ISourceServerWorkspaceService,
   ISourceServerManagementService,
+  IDataPortabilityService,
   IDeviceSyncStateService,
   IProviderProvisioningStatusService,
   IExtensionsService,
@@ -106,6 +107,8 @@ export class RemoteServiceAccess implements IServiceAccessor {
   readonly sourceServerManagementService?: ISourceServerManagementService;
   /** 仅 desktop base attachment 注册：数据同步页的设备同步状态。 */
   readonly deviceSyncStateService?: IDeviceSyncStateService;
+  /** 仅 desktop base attachment 注册：本机数据备份、还原与外部 ZCode 迁移。 */
+  readonly dataPortabilityService?: IDataPortabilityService;
   readonly providerProvisioningStatusService?: IProviderProvisioningStatusService;
   /** 仅 desktop base attachment 注册：扩展（docs/plugins/extension-host.md）。 */
   readonly extensionsService?: IExtensionsService;
@@ -142,6 +145,7 @@ export class RemoteServiceAccess implements IServiceAccessor {
     options: {
       sourceServerManagementService?: boolean;
       deviceSyncStateService?: boolean;
+      dataPortabilityService?: boolean;
       extensionsService?: boolean;
       managedWorktreeService?: boolean;
       managedWorktreeInventoryService?: boolean;
@@ -266,6 +270,12 @@ export class RemoteServiceAccess implements IServiceAccessor {
           channelClient.getChannel(IDeviceSyncStateService.channelName),
         )
       : undefined;
+    this.dataPortabilityService =
+      options.dataPortabilityService === true
+        ? ProxyChannel.toService<IDataPortabilityService>(
+            channelClient.getChannel(IDataPortabilityService.channelName),
+          )
+        : undefined;
     // 与设备同步状态同属数据同步页的本机 Host 服务：同一开关（只在桌面 base 连接打开）。
     this.extensionsService = options.extensionsService
       ? ProxyChannel.toService<IExtensionsService>(

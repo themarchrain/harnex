@@ -27,6 +27,7 @@ export function createMessagePortServiceConnection(
   options: {
     sourceServerManagementService?: boolean;
     deviceSyncStateService?: boolean;
+    dataPortabilityService?: boolean;
     extensionsService?: boolean;
     managedWorktreeService?: boolean;
     managedWorktreeInventoryService?: boolean;
@@ -66,6 +67,7 @@ export function connectViaMessagePort(
   options: {
     sourceServerManagementService?: boolean;
     deviceSyncStateService?: boolean;
+    dataPortabilityService?: boolean;
     extensionsService?: boolean;
     managedWorktreeService?: boolean;
     managedWorktreeInventoryService?: boolean;

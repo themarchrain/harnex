@@ -90,3 +90,7 @@ export {
   type ZCodeMigrationEngine,
   type ZCodeMigrationEngineDependencies,
 } from "./zcodeMigrationEngine.js";
+export {
+  createDataPortabilityService,
+  type DataPortabilityServiceDependencies,
+} from "./dataPortabilityService.js";

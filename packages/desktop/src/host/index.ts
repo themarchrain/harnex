@@ -1,6 +1,11 @@
 import { resolvePreinstalledToolsRelease } from "@zcode/shared/preinstalled-tools";
 import { resolvePreinstalledToolsBinDir } from "@zcode/shared/preinstalled-tools/node";
-import { ZCODE_PRODUCT_FLAVOR, resolveZCodeRuntimeEnv } from "@zcode/shared";
+import {
+  ZCODE_APP_VERSION_ENV,
+  ZCODE_PRODUCT_FLAVOR,
+  ZCODE_VERSION,
+  resolveZCodeRuntimeEnv,
+} from "@zcode/shared";
 import { normalizeRemoteConnectionError, sanitizeRemoteConnectionLog } from "@zcode/shared";
 import { createCredentialCipherBridge } from "@zcode/shared/credential-security";
 import { join } from "node:path";
@@ -58,6 +63,7 @@ import {
   ISettingService,
   ISourceServerManagementService,
   ITerminalService,
+  IDataPortabilityService,
   IDeviceSyncStateService,
   IProviderProvisioningStatusService,
   IExtensionsService,
@@ -98,6 +104,7 @@ import {
   buildTaskChangeSummary,
   createHostApiNetworkTransport,
   createSettingServiceWithMigrations,
+  createDataPortabilityService,
   createDeviceSyncStateService,
   createHostProviderProvisioningStatus,
   createManagedWorktreeRouter,
@@ -3261,7 +3268,6 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
     return;
   }
 
-
   if (msg.type === HostMessageTypes.CredentialKeyShareResult) {
     const pending = pendingCredentialKeyShares.get(msg.requestId);
     if (!pending) {
@@ -4356,6 +4362,15 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
           IDeviceSyncStateService,
           createDeviceSyncStateService({
             filePath: join(getAppConfigDir(), "data-sync-state.json"),
+          }),
+        );
+        // 数据备份、还原与迁移只属于桌面本机 Host：不进入远程 workspace RPC 合同、
+        // source-settings 服务集合，也不加入移动端 attachment allowlist。
+        services.register(
+          IDataPortabilityService,
+          createDataPortabilityService({
+            credentialService: services.get(ICredentialService),
+            appVersion: process.env[ZCODE_APP_VERSION_ENV]?.trim() || ZCODE_VERSION,
           }),
         );
         services.register(
