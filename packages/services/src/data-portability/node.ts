@@ -72,3 +72,8 @@ export {
   type CliConfigMergeResult,
 } from "./agentAssetsAndMemories.js";
 export { createPreImportLocalSnapshot, type LocalSnapshotMetadata } from "./localSnapshot.js";
+export {
+  createBackupRestoreEngine,
+  type BackupRestoreEngine,
+  type BackupRestoreEngineDependencies,
+} from "./backupRestoreEngine.js";
