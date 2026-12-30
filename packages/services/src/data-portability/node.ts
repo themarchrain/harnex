@@ -77,3 +77,16 @@ export {
   type BackupRestoreEngine,
   type BackupRestoreEngineDependencies,
 } from "./backupRestoreEngine.js";
+export {
+  ORIGINAL_ZCODE_KEYCHAIN_SERVICE,
+  computeZCodeCredentialKeyringAccount,
+  readOriginalZCodePortableCredentials,
+  type OriginalZCodeKeyStore,
+  type ReadOriginalZCodeCredentialsOptions,
+  type ReadOriginalZCodeCredentialsResult,
+} from "./zcodeKeychainReader.js";
+export {
+  createZCodeMigrationEngine,
+  type ZCodeMigrationEngine,
+  type ZCodeMigrationEngineDependencies,
+} from "./zcodeMigrationEngine.js";

@@ -1094,6 +1094,7 @@ modules:
     requires:
       - services
       - shared
+      - credential-security
     publicEntrypoints:
       - packages/services/src/data-portability/index.ts
       - packages/services/src/data-portability/contract.ts

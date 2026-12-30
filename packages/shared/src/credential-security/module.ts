@@ -35,3 +35,4 @@ export {
   type CredentialCipherRequest,
   type CredentialCipherReply,
 } from "./bridge.js";
+export { readSystemKeyringPassword } from "./readOnlyKeyring.js";

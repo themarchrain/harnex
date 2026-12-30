@@ -4,7 +4,7 @@
  */
 export const dataPortabilityServiceModule = {
   id: "data-portability-service",
-  requires: ["services", "shared"],
+  requires: ["services", "shared", "credential-security"],
   provides: ["data-portability-service"],
   publicEntrypoints: ["index.ts", "contract.ts", "node.ts"],
 } as const;
