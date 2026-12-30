@@ -216,5 +216,7 @@
   "packages/services/test/dataPortabilityCore.test.ts",
   "packages/ui/test/externalMigrationCleanup.test.tsx",
   "packages/services/test/backupRestoreEngine.test.ts",
-  "packages/ui/test/backupRestoreSection.test.tsx"
+  "packages/ui/test/backupRestoreSection.test.tsx",
+  "packages/services/test/zcodeMigrationEngine.test.ts",
+  "packages/ui/test/dataMigrationSection.test.tsx"
 ]
