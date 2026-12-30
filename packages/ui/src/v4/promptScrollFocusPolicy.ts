@@ -19,3 +19,14 @@ export function shouldFocusTimelineAfterComposerSend(input: PromptScrollFocusPol
   if (input.heldQueueDisposition) return true;
   return input.inputRoutingMode === "startNow";
 }
+
+/**
+ * 判定本次发送是否属于进行中轮次内的引导消息（guide）。
+ * 引导消息不触发置顶与回复留白，仅在气泡未完整落入可视区时执行纯滚动。
+ */
+export function shouldRevealGuideAfterComposerSend(input: PromptScrollFocusPolicyInput): boolean {
+  if (input.draftMode) return false;
+  if (input.requestedDelivery !== undefined) return input.requestedDelivery === "guide";
+  if (input.heldQueueDisposition) return false;
+  return input.inputRoutingMode === "guide";
+}

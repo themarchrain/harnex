@@ -144,6 +144,7 @@ import { ComposerStatusRow, ConversationStatusPanel } from "@/v4/ConversationSta
 import { SessionSubscriptionErrorPanel } from "@/v4/SessionSubscriptionErrorPanel.js";
 import {
   ConversationTimeline,
+  type GuideBubbleRevealHandle,
   type SubmittedTurnTopAnchorHandle,
 } from "@/v4/ConversationTimeline.js";
 import {
@@ -222,7 +223,10 @@ import { useSlashCommands } from "@/hooks/useSlashCommands.js";
 import { useV4Conversation } from "@/v4/V4ConversationContext.js";
 import { useConversationProjection } from "@/v4/useConversationProjection.js";
 import { usePendingCommandRecovery } from "@/v4/usePendingCommandRecovery.js";
-import { shouldFocusTimelineAfterComposerSend } from "@/v4/promptScrollFocusPolicy.js";
+import {
+  shouldFocusTimelineAfterComposerSend,
+  shouldRevealGuideAfterComposerSend,
+} from "@/v4/promptScrollFocusPolicy.js";
 import {
   hasChatLoadingBlockingActiveWork,
   hasChatLoadingBlockingInteraction,
@@ -785,6 +789,7 @@ export function SessionPane({
   const [composerEditSubmitRequest, setComposerEditSubmitRequest] = useState(0);
   const timelineScrollToBottomRef = useRef<(() => void) | null>(null);
   const timelineTopAnchorRef = useRef<SubmittedTurnTopAnchorHandle | null>(null);
+  const timelineGuideRevealRef = useRef<GuideBubbleRevealHandle | null>(null);
   const pendingDraftPromotionAnchorTokenRef = useRef<number | null>(null);
   const armTopAnchorForTurn = useCallback((isDraft: boolean): number => {
     const token = timelineTopAnchorRef.current?.arm({ isDraft }) ?? 0;
@@ -3108,16 +3113,32 @@ export function SessionPane({
     ): Promise<ConversationComposerSendResult> => {
       // 发送前冻结本次 admission 预期：command ACK 回来时 projection 可能已经切到 running，
       // 不能用更新后的 enqueue mode 反推刚提交的 prompt 是否原本立即发送。
-      const shouldFocusLatest = shouldFocusTimelineAfterComposerSend({
+      const sendPolicyInput = {
         draftMode: sessionId === null,
         inputRoutingMode: snapshotRef.current?.inputRouting.mode ?? null,
         requestedDelivery: options?.requestedDelivery,
         heldQueueDisposition: options?.heldQueueDisposition,
-      });
+      };
+      const shouldFocusLatest = shouldFocusTimelineAfterComposerSend(sendPolicyInput);
+      const shouldRevealGuide = shouldRevealGuideAfterComposerSend(sendPolicyInput);
       const shouldArmTopAnchor = shouldFocusLatest && scrollSentMessageToTopEnabled;
+      const guideRevealToken = shouldRevealGuide ? (timelineGuideRevealRef.current?.arm() ?? 0) : 0;
+      const sendOptions =
+        guideRevealToken > 0
+          ? {
+              ...options,
+              onCommandCreated: (commandId: string) => {
+                timelineGuideRevealRef.current?.bindCommandId(guideRevealToken, commandId);
+                options?.onCommandCreated?.(commandId);
+              },
+            }
+          : options;
       try {
-        const sendResult = await dispatchSendText(text, options, shouldArmTopAnchor);
+        const sendResult = await dispatchSendText(text, sendOptions, shouldArmTopAnchor);
         if (sendResult === "blocked" || sendResult === "confirmationRequired") {
+          if (guideRevealToken > 0) {
+            timelineGuideRevealRef.current?.cancel(guideRevealToken);
+          }
           return sendResult;
         }
         setSendSubmissionError(null);
@@ -3126,6 +3147,9 @@ export function SessionPane({
         }
         return "sent";
       } catch (error) {
+        if (guideRevealToken > 0) {
+          timelineGuideRevealRef.current?.cancel(guideRevealToken);
+        }
         const detail = error instanceof Error ? error.message : String(error);
         const runtimeModelUnavailable = detail.includes("provider.notInRegistry");
         // 首发前 switchModelConfig 失败只会抛回 Composer；Composer 为了保留草稿
@@ -4991,6 +5015,7 @@ export function SessionPane({
                     compactForRemoteControl={compactForRemoteControl}
                     scrollToBottomActionRef={timelineScrollToBottomRef}
                     submittedTurnTopAnchorRef={timelineTopAnchorRef}
+                    guideBubbleRevealRef={timelineGuideRevealRef}
                     scrollSentMessageToTopEnabled={scrollSentMessageToTopEnabled}
                     scrollToQueryActionRef={timelineScrollToQueryRef}
                     rows={timelineRows?.window ?? []}

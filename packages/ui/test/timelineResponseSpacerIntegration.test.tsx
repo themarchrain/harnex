@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSettingService } from "@zcode/services/node";
 import { appSettingsPatchSchema, appSettingsSchema, type IPlatformService } from "@zcode/shared";
 import { TID_V4_TIMELINE, TID_V4_TIMELINE_BOTTOM } from "@zcode/shared/test-ids";
-import type { ConversationRow } from "@zcode/shared/zcode-protocol-v4";
+import type { ConversationRow, QueueItem } from "@zcode/shared/zcode-protocol-v4";
 import { PlatformProvider } from "@/hooks/usePlatform.js";
 import { ZCodeIntlProvider } from "@/i18n/IntlProvider.js";
 import enUS from "@/i18n/locales/en-US.js";
@@ -23,6 +23,7 @@ import { SETTINGS_SEARCH_ITEMS } from "@/settings-search/settingsSearchIndex.js"
 import { AgentBehaviorSectionContent } from "@/settingsPageHelpers.js";
 import {
   ConversationTimeline,
+  type GuideBubbleRevealHandle,
   type SubmittedTurnTopAnchorHandle,
 } from "@/v4/ConversationTimeline.js";
 import {
@@ -42,12 +43,28 @@ vi.mock("@/v4/ConversationTurnGroup.js", () => ({
   }) => (
     <div data-mock-turn-group={unit.turnId}>
       <span>{unit.visibleUserInputs[0]?.text ?? unit.key}</span>
+      <button type="button" data-mock-turn-control="true">
+        切换
+      </button>
     </div>
   ),
 }));
 
 vi.mock("@/v4/ConversationPendingGuideList.js", () => ({
-  ConversationPendingGuideList: () => null,
+  ConversationPendingGuideList: ({ items }: { items: readonly QueueItem[] }) =>
+    items.length === 0 ? null : (
+      <div data-v4-pending-guide-list="true">
+        {items.map((item) => (
+          <div
+            key={item.queueItemId}
+            data-row-id={-(item.order.admissionSeq + 1)}
+            data-mock-guide-item={item.queueItemId}
+          >
+            {item.text}
+          </div>
+        ))}
+      </div>
+    ),
 }));
 
 vi.mock("@/v4/ConversationTurnNavigator.js", () => ({
@@ -67,6 +84,7 @@ const activeObservers = new Set<ObserverRecord>();
 const originalResizeObserver = globalThis.ResizeObserver;
 const originalRequestAnimationFrame = window.requestAnimationFrame;
 const originalCancelAnimationFrame = window.cancelAnimationFrame;
+const originalMatchMedia = window.matchMedia;
 
 let nextRafId = 1;
 const pendingRafCallbacks = new Map<number, FrameRequestCallback>();
@@ -117,12 +135,44 @@ function triggerResize(target: Element, blockSize: number, inlineSize = 800) {
   }
 }
 
-function flushAnimationFrames() {
+function flushAnimationFrames(timestamp: number = performance.now()) {
   const callbacks = [...pendingRafCallbacks.values()];
   pendingRafCallbacks.clear();
   for (const callback of callbacks) {
-    callback(performance.now());
+    callback(timestamp);
   }
+}
+
+function mockReducedMotion(matches: boolean) {
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: () => ({
+      matches,
+      media: "(prefers-reduced-motion: reduce)",
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }),
+  });
+}
+
+function makePendingGuide(
+  queueItemId: string,
+  sourceCommandId: string,
+  admissionSeq: number,
+  text: string,
+): QueueItem {
+  return {
+    queueItemId,
+    sourceCommandId,
+    text,
+    admittedAt: 1_700_000_010_000 + admissionSeq * 100,
+    order: { admissionSeq, manualSortKey: admissionSeq },
+    delivery: { requested: "guide", admitted: "guide" },
+  } as unknown as QueueItem;
 }
 
 function makeTurnRows(
@@ -175,6 +225,9 @@ interface LayoutState {
   dockHeight: number;
   historyHeight: number;
   liveTailHeight: number;
+  pendingGuideTop?: number;
+  pendingGuideHeight?: number;
+  pendingGuidesTotalHeight?: number;
   headerHeight: number;
   scrollTop: number;
 }
@@ -195,6 +248,7 @@ function installLayoutMetrics(
     state.headerHeight +
     state.historyHeight +
     state.liveTailHeight +
+    (state.pendingGuidesTotalHeight ?? 0) +
     readSpacerHeight() +
     state.dockHeight;
   const clampScrollTop = (raw: number) => {
@@ -251,6 +305,23 @@ function installLayoutMetrics(
         height: state.liveTailHeight,
         x: 0,
         y: top,
+        toJSON: () => ({}),
+      } as DOMRect;
+    }
+    if (this.hasAttribute("data-mock-guide-item")) {
+      const guideHeight = state.pendingGuideHeight ?? 60;
+      const guideTop =
+        (state.pendingGuideTop ?? state.headerHeight + state.historyHeight + state.liveTailHeight) -
+        state.scrollTop;
+      return {
+        top: guideTop,
+        left: 0,
+        right: 800,
+        bottom: guideTop + guideHeight,
+        width: 800,
+        height: guideHeight,
+        x: 0,
+        y: guideTop,
         toJSON: () => ({}),
       } as DOMRect;
     }
@@ -408,6 +479,10 @@ describe("ConversationTimeline response spacer integration", () => {
     globalThis.ResizeObserver = originalResizeObserver;
     window.requestAnimationFrame = originalRequestAnimationFrame;
     window.cancelAnimationFrame = originalCancelAnimationFrame;
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: originalMatchMedia,
+    });
     Element.prototype.getBoundingClientRect = originalGetBoundingClientRect;
     clearChatSessionScrollMemoryForTest();
   });
@@ -461,7 +536,7 @@ describe("ConversationTimeline response spacer integration", () => {
     expect(getSpacerHeightPx()).toBe(0);
   });
 
-  it("anchors a newly sent turn to top, shrinks spacer 1:1 while streaming, and resumes stick-to-bottom after exhaustion", async () => {
+  it("anchors a newly sent turn to top, shrinks spacer 1:1 while streaming, and releases top anchor on user scroll", async () => {
     const turn1 = makeTurnRows(1, 1, "上一轮问题");
     const turn2 = makeTurnRows(2, 4, "新发送的消息");
     const topAnchorRef = { current: null as SubmittedTurnTopAnchorHandle | null };
@@ -535,14 +610,24 @@ describe("ConversationTimeline response spacer integration", () => {
     expect(getSpacerHeightPx()).toBe(50);
     expect(state.scrollTop).toBe(anchoredScrollTop);
 
-    // Stream step 3: +120px exceeds remaining 50px -> spacer exhausted to 0, resumes stick-to-bottom.
+    // Stream step 3: +120px exceeds usable height minus top inset -> spacer clamps to 0 while keeping top anchor.
     state.liveTailHeight = 550;
     await act(async () => {
       triggerResize(liveTailEl, 550);
     });
     expect(getSpacerHeightPx()).toBe(0);
-    // New max scrollTop = (900 + 550 + 0 + 100) - 600 = 950.
-    expect(state.scrollTop).toBe(950);
+    expect(state.scrollTop).toBe(anchoredScrollTop);
+
+    // User actively scrolls down to release the top anchor; subsequent streaming follows bottom.
+    await act(async () => {
+      scrollEl.dispatchEvent(new WheelEvent("wheel", { deltaY: 120, bubbles: true }));
+    });
+    state.liveTailHeight = 700;
+    await act(async () => {
+      triggerResize(liveTailEl, 700);
+    });
+    // max scrollTop = (900 + 700 + 0 + 100) - 600 = 1100.
+    expect(state.scrollTop).toBe(1100);
   });
 
   it("recycles spacer on manual upscroll out of viewport, back-to-bottom click, resize, switch, and toggle off without polluting scroll memory", async () => {
@@ -693,7 +778,38 @@ describe("ConversationTimeline response spacer integration", () => {
     expect(savedMemory?.wasPinnedToBottom).toBe(true);
     expect(savedMemory?.scrollHeight).toBe(180);
 
+    // Switching back to the running session restores following at bottom without recreating spacer.
+    state.historyHeight = 900;
+    state.liveTailHeight = 120;
+    await renderTimeline({
+      rows: makeTurnRows(1, 1, "草稿首条消息"),
+      totalCount: 3,
+      sessionKey: "session-promoted",
+      scrollMemoryKey: "ws::session:session-promoted",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      scrollToBottomActionRef: bottomRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    expect(getSpacerHeightPx()).toBe(0);
+    // max scrollTop = (900 + 120 + 0 + 100) - 600 = 520.
+    expect(state.scrollTop).toBe(520);
+
     // 5. Turning setting off immediately clears an active spacer.
+    state.historyHeight = 1200;
+    state.liveTailHeight = 80;
+    await renderTimeline({
+      rows: turn1,
+      totalCount: turn1.length,
+      sessionKey: "session-c",
+      scrollMemoryKey: "ws::session:session-c",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      scrollToBottomActionRef: bottomRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
     topAnchorRef.current?.arm({ isDraft: false });
     await renderTimeline({
       rows: [...turn1, ...turn2],
@@ -1116,7 +1232,7 @@ describe("ConversationTimeline response spacer integration", () => {
     expect(state.scrollTop).toBe(780);
   });
 
-  it("handles negative liveTail delta without breaking stick-to-bottom and recycles spacer behind sticky dock", async () => {
+  it("dynamically recalculates spacer across liveTail shrink and expand, and recycles spacer behind sticky dock", async () => {
     const turn1 = makeTurnRows(1, 1, "历史");
     const turn2 = makeTurnRows(2, 4, "可收缩轮次");
     const topAnchorRef = { current: null as SubmittedTurnTopAnchorHandle | null };
@@ -1160,23 +1276,29 @@ describe("ConversationTimeline response spacer integration", () => {
     // usable = 600 - 100 = 500; liveTail = 140; inset = 20 -> spacer = 340
     expect(getSpacerHeightPx()).toBe(340);
 
-    // Negative delta shrinks liveTail (e.g. collapsed block): spacer does not re-inflate,
-    // scrollTop stays tracked so subsequent exhaustion still sticks to bottom.
+    // Negative delta shrinks liveTail (e.g. collapsed block): spacer recalculates dynamically to preserve top anchor.
     const liveTailEl = document.querySelector('[data-v4-live-tail="true"]') as HTMLElement;
     state.liveTailHeight = 80;
     await act(async () => {
       triggerResize(liveTailEl, 80);
     });
-    expect(getSpacerHeightPx()).toBe(340);
+    expect(getSpacerHeightPx()).toBe(400);
+    expect(state.scrollTop).toBe(880);
 
-    // Grow past remaining 340px spacer -> exhausts to 0 and resumes stick-to-bottom.
+    // Expanding past usable height sets spacer to 0 while keeping top anchor; collapsing restores spacer.
     state.liveTailHeight = 520;
     await act(async () => {
       triggerResize(liveTailEl, 520);
     });
     expect(getSpacerHeightPx()).toBe(0);
-    // max scrollTop = (900 + 520 + 0 + 100) - 600 = 920
-    expect(state.scrollTop).toBe(920);
+    expect(state.scrollTop).toBe(880);
+
+    state.liveTailHeight = 140;
+    await act(async () => {
+      triggerResize(liveTailEl, 140);
+    });
+    expect(getSpacerHeightPx()).toBe(340);
+    expect(state.scrollTop).toBe(880);
 
     // Re-anchor Turn 3, then scroll up so liveTail.top=520 is behind sticky dock (usableBottom=500 < 520 < viewportBottom=600).
     const turn3 = makeTurnRows(3, 7, "被底部 dock 遮挡的置顶消息");
@@ -1273,5 +1395,384 @@ describe("ConversationTimeline response spacer integration", () => {
       bottomDock: <div data-mock-composer="true" />,
     });
     expect(getSpacerHeightPx()).toBe(0);
+  });
+
+  it("animates top-anchor scroll over ~260ms ease-out cubic, cancels on user interaction, and respects reduced motion", async () => {
+    const turn1 = makeTurnRows(1, 1, "历史");
+    const turn2 = makeTurnRows(2, 4, "平滑置顶消息");
+    const topAnchorRef = { current: null as SubmittedTurnTopAnchorHandle | null };
+    const state: LayoutState = {
+      viewportHeight: 600,
+      dockHeight: 100,
+      historyHeight: 900,
+      liveTailHeight: 80,
+      headerHeight: 0,
+      scrollTop: 80,
+    };
+
+    mockReducedMotion(false);
+    await renderTimeline({
+      rows: turn1,
+      totalCount: turn1.length,
+      sessionKey: "session-smooth",
+      scrollMemoryKey: "ws::session:session-smooth",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    const scrollEl = document.querySelector(`[data-testid="${TID_V4_TIMELINE}"]`) as HTMLElement;
+    installLayoutMetrics(
+      scrollEl,
+      () => document.querySelector('[data-v4-response-spacer="true"]') as HTMLElement | null,
+      state,
+    );
+    state.scrollTop = 80;
+
+    topAnchorRef.current?.arm({ isDraft: false });
+    await renderTimeline({
+      rows: [...turn1, ...turn2],
+      totalCount: turn1.length + turn2.length,
+      sessionKey: "session-smooth",
+      scrollMemoryKey: "ws::session:session-smooth",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+
+    // 目标为 880，起步为 80；动画尚未推进前应停留在起始位置。
+    expect(state.scrollTop).toBe(80);
+    await act(async () => {
+      flushAnimationFrames(0);
+    });
+    expect(state.scrollTop).toBe(80);
+    // 130ms（progress = 0.5）：easeOutCubic(0.5) = 0.875 -> 80 + 800 * 0.875 = 780。
+    await act(async () => {
+      flushAnimationFrames(130);
+    });
+    expect(state.scrollTop).toBe(780);
+    // 260ms（progress = 1）：抵达目标 880。
+    await act(async () => {
+      flushAnimationFrames(260);
+    });
+    expect(state.scrollTop).toBe(880);
+
+    // 动画进行中捕获 wheel / touchstart / pointerdown / 导航键立即中断。
+    const turn3 = makeTurnRows(3, 7, "可中断消息");
+    state.historyHeight = 1400;
+    state.scrollTop = 200;
+    topAnchorRef.current?.arm({ isDraft: false });
+    await renderTimeline({
+      rows: [...turn1, ...turn2, ...turn3],
+      totalCount: turn1.length + turn2.length + turn3.length,
+      sessionKey: "session-smooth",
+      scrollMemoryKey: "ws::session:session-smooth",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    await act(async () => {
+      flushAnimationFrames(0);
+    });
+    await act(async () => {
+      const touchStart = new Event("touchstart", { bubbles: true });
+      Object.defineProperty(touchStart, "touches", { value: [{ clientY: 320 }] });
+      scrollEl.dispatchEvent(touchStart);
+    });
+    await act(async () => {
+      flushAnimationFrames(260);
+    });
+    expect(state.scrollTop).toBe(200);
+
+    const turnWheel = makeTurnRows(4, 10, "滚轮中断消息");
+    state.historyHeight = 1600;
+    state.scrollTop = 250;
+    topAnchorRef.current?.arm({ isDraft: false });
+    await renderTimeline({
+      rows: [...turn1, ...turn2, ...turn3, ...turnWheel],
+      totalCount: turn1.length + 9,
+      sessionKey: "session-smooth",
+      scrollMemoryKey: "ws::session:session-smooth",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    await act(async () => {
+      flushAnimationFrames(0);
+    });
+    await act(async () => {
+      scrollEl.dispatchEvent(new WheelEvent("wheel", { deltaY: -60, bubbles: true }));
+    });
+    await act(async () => {
+      flushAnimationFrames(260);
+    });
+    expect(state.scrollTop).toBe(250);
+
+    const turnPointer = makeTurnRows(5, 13, "指针中断消息");
+    state.historyHeight = 1700;
+    state.scrollTop = 280;
+    topAnchorRef.current?.arm({ isDraft: false });
+    await renderTimeline({
+      rows: [...turn1, ...turn2, ...turn3, ...turnWheel, ...turnPointer],
+      totalCount: turn1.length + 12,
+      sessionKey: "session-smooth",
+      scrollMemoryKey: "ws::session:session-smooth",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    await act(async () => {
+      flushAnimationFrames(0);
+    });
+    await act(async () => {
+      scrollEl.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    });
+    await act(async () => {
+      flushAnimationFrames(260);
+    });
+    expect(state.scrollTop).toBe(280);
+
+    const turn4 = makeTurnRows(6, 16, "按键中断消息");
+    state.historyHeight = 1800;
+    state.scrollTop = 300;
+    topAnchorRef.current?.arm({ isDraft: false });
+    await renderTimeline({
+      rows: [...turn1, ...turn2, ...turn3, ...turnWheel, ...turnPointer, ...turn4],
+      totalCount: turn1.length + 15,
+      sessionKey: "session-smooth",
+      scrollMemoryKey: "ws::session:session-smooth",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    await act(async () => {
+      flushAnimationFrames(0);
+    });
+    await act(async () => {
+      scrollEl.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown", bubbles: true }));
+    });
+    await act(async () => {
+      flushAnimationFrames(260);
+    });
+    expect(state.scrollTop).toBe(300);
+
+    // prefers-reduced-motion: reduce 直达目标位置。
+    mockReducedMotion(true);
+    const turn5 = makeTurnRows(7, 19, "减少动效直达");
+    state.historyHeight = 2000;
+    state.scrollTop = 100;
+    topAnchorRef.current?.arm({ isDraft: false });
+    await renderTimeline({
+      rows: [...turn1, ...turn2, ...turn3, ...turnWheel, ...turnPointer, ...turn4, ...turn5],
+      totalCount: turn1.length + 18,
+      sessionKey: "session-smooth",
+      scrollMemoryKey: "ws::session:session-smooth",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    expect(state.scrollTop).toBe(1980);
+  });
+
+  it("keeps top anchor across permission dock close, long-message expand/collapse, and internal control interactions", async () => {
+    const turn1 = makeTurnRows(1, 1, "历史");
+    const turn2 = makeTurnRows(2, 4, "带权限确认与展开按钮的轮次");
+    const topAnchorRef = { current: null as SubmittedTurnTopAnchorHandle | null };
+    const state: LayoutState = {
+      viewportHeight: 600,
+      dockHeight: 100,
+      historyHeight: 900,
+      liveTailHeight: 140,
+      headerHeight: 0,
+      scrollTop: 0,
+    };
+
+    await renderTimeline({
+      rows: turn1,
+      totalCount: turn1.length,
+      sessionKey: "session-anchor-hold",
+      scrollMemoryKey: "ws::session:session-anchor-hold",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    const scrollEl = document.querySelector(`[data-testid="${TID_V4_TIMELINE}"]`) as HTMLElement;
+    installLayoutMetrics(
+      scrollEl,
+      () => document.querySelector('[data-v4-response-spacer="true"]') as HTMLElement | null,
+      state,
+    );
+
+    topAnchorRef.current?.arm({ isDraft: false });
+    await renderTimeline({
+      rows: [...turn1, ...turn2],
+      totalCount: turn1.length + turn2.length,
+      sessionKey: "session-anchor-hold",
+      scrollMemoryKey: "ws::session:session-anchor-hold",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    // usable = 500, liveTail = 140, inset = 20 -> spacer = 340, scrollTop = 880
+    expect(getSpacerHeightPx()).toBe(340);
+    expect(state.scrollTop).toBe(880);
+
+    // 点击轮次内部按钮与按空格激活按钮均不得误清置顶锚定。
+    const controlBtn = document.querySelector(
+      '[data-mock-turn-control="true"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      controlBtn.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      controlBtn.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    });
+
+    // 权限卡片撑高 dock 至 480px（usable=120 < liveTail+inset）导致 spacer 临时归零；
+    // 权限卡片消失（dock 恢复 100px）并模拟浏览器先钳制 scrollTop 后，必须补回 spacer 并维持顶距。
+    const dockEl = document.querySelector('[data-v4-composer-dock="true"]') as HTMLElement;
+    state.dockHeight = 480;
+    await act(async () => {
+      triggerResize(dockEl, 480);
+    });
+    expect(getSpacerHeightPx()).toBe(0);
+
+    state.dockHeight = 100;
+    // 无用户意图下高度收缩导致 scrollTop 钳制到 maxScrollTop = (900 + 140 + 0 + 100) - 600 = 540。
+    state.scrollTop = 540;
+    await act(async () => {
+      scrollEl.dispatchEvent(new Event("scroll", { bubbles: true }));
+      triggerResize(dockEl, 100);
+    });
+    expect(getSpacerHeightPx()).toBe(340);
+    expect(state.scrollTop).toBe(880);
+
+    // 超长消息展开超过一屏再折叠（先发生浏览器钳制事件），仍维持顶距与留白。
+    const liveTailEl = document.querySelector('[data-v4-live-tail="true"]') as HTMLElement;
+    state.liveTailHeight = 700;
+    await act(async () => {
+      triggerResize(liveTailEl, 700);
+    });
+    expect(getSpacerHeightPx()).toBe(0);
+    expect(state.scrollTop).toBe(880);
+
+    state.liveTailHeight = 140;
+    state.scrollTop = 540;
+    await act(async () => {
+      scrollEl.dispatchEvent(new Event("scroll", { bubbles: true }));
+      triggerResize(liveTailEl, 140);
+    });
+    expect(getSpacerHeightPx()).toBe(340);
+    expect(state.scrollTop).toBe(880);
+  });
+
+  it("reveals overflowing pending guide bubbles without creating or inflating spacer", async () => {
+    const turn1 = makeTurnRows(1, 1, "历史");
+    const turn2 = makeTurnRows(2, 4, "进行中轮次");
+    const topAnchorRef = { current: null as SubmittedTurnTopAnchorHandle | null };
+    const guideRevealRef = { current: null as GuideBubbleRevealHandle | null };
+    const state: LayoutState = {
+      viewportHeight: 600,
+      dockHeight: 100,
+      historyHeight: 900,
+      liveTailHeight: 120,
+      pendingGuideHeight: 60,
+      headerHeight: 0,
+      scrollTop: 0,
+    };
+
+    await renderTimeline({
+      rows: turn1,
+      totalCount: turn1.length,
+      sessionKey: "session-guide",
+      scrollMemoryKey: "ws::session:session-guide",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      guideBubbleRevealRef: guideRevealRef,
+      pendingGuides: [],
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    const scrollEl = document.querySelector(`[data-testid="${TID_V4_TIMELINE}"]`) as HTMLElement;
+    installLayoutMetrics(
+      scrollEl,
+      () => document.querySelector('[data-v4-response-spacer="true"]') as HTMLElement | null,
+      state,
+    );
+
+    topAnchorRef.current?.arm({ isDraft: false });
+    await renderTimeline({
+      rows: [...turn1, ...turn2],
+      totalCount: turn1.length + turn2.length,
+      sessionKey: "session-guide",
+      scrollMemoryKey: "ws::session:session-guide",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      guideBubbleRevealRef: guideRevealRef,
+      pendingGuides: [],
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    // usable = 500, liveTail = 120, inset = 20 -> spacer = 360, scrollTop = 880
+    expect(getSpacerHeightPx()).toBe(360);
+    expect(state.scrollTop).toBe(880);
+
+    // 引导气泡完全落在可视区内（top=140, bottom=200 <= 500）：不滚动、不改 spacer。
+    const token1 = guideRevealRef.current?.arm() ?? 0;
+    guideRevealRef.current?.bindCommandId(token1, "cmd-guide-1");
+    await renderTimeline({
+      rows: [...turn1, ...turn2],
+      totalCount: turn1.length + turn2.length,
+      sessionKey: "session-guide",
+      scrollMemoryKey: "ws::session:session-guide",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      guideBubbleRevealRef: guideRevealRef,
+      pendingGuides: [makePendingGuide("q-1", "cmd-guide-1", 1, "视口内引导")],
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    expect(getSpacerHeightPx()).toBe(360);
+    expect(state.scrollTop).toBe(880);
+
+    // 引导气泡超出可用视口底边（top=520, bottom=580 > 500）：纯滚动 +80，不改 spacer。
+    state.liveTailHeight = 500;
+    state.pendingGuideTop = 900 + 500;
+    state.pendingGuideHeight = 60;
+    state.pendingGuidesTotalHeight = 60;
+    await act(async () => {
+      triggerResize(document.querySelector('[data-v4-live-tail="true"]') as HTMLElement, 500);
+    });
+    expect(getSpacerHeightPx()).toBe(0);
+    expect(state.scrollTop).toBe(880);
+
+    const token2 = guideRevealRef.current?.arm() ?? 0;
+    guideRevealRef.current?.bindCommandId(token2, "cmd-guide-2");
+    await renderTimeline({
+      rows: [...turn1, ...turn2],
+      totalCount: turn1.length + turn2.length,
+      sessionKey: "session-guide",
+      scrollMemoryKey: "ws::session:session-guide",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      guideBubbleRevealRef: guideRevealRef,
+      pendingGuides: [
+        makePendingGuide("q-1", "cmd-guide-1", 1, "视口内引导"),
+        makePendingGuide("q-2", "cmd-guide-2", 2, "超出底边引导"),
+      ],
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    // maxScrollTop = (900 + 500 + 60 + 0 + 100) - 600 = 960.
+    // targetTop = 1400 - 880 = 520, targetBottom = 580, usableBottom = 500 -> delta = +80 -> scrollTop = 960.
+    // spacer 保持 0，不因引导消息生成或撑大。
+    expect(getSpacerHeightPx()).toBe(0);
+    expect(state.scrollTop).toBe(960);
   });
 });

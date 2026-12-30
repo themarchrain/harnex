@@ -1,16 +1,25 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   RESPONSE_SPACER_TOP_INSET_PX,
+  TOP_ANCHOR_SCROLL_DURATION_MS,
+  computeScrollDeltaToRevealElement,
   computeTargetResponseSpacerHeight,
   computeUsableViewportHeight,
   consumeResponseSpacerGrowth,
+  easeOutCubic,
+  interpolateTopAnchorScrollTop,
+  isLayoutScrollHeightClamp,
   reconcileResponseSpacerOnViewportResize,
   settleSendQueuedNowAck,
   shouldArmTopAnchorForSubmissionKind,
   shouldCancelTopAnchorAfterCommandAck,
   shouldCancelTopAnchorForEditResult,
+  shouldUseInstantTopAnchorScroll,
 } from "@/v4/timelineResponseSpacer.js";
-import { shouldFocusTimelineAfterComposerSend } from "@/v4/promptScrollFocusPolicy.js";
+import {
+  shouldFocusTimelineAfterComposerSend,
+  shouldRevealGuideAfterComposerSend,
+} from "@/v4/promptScrollFocusPolicy.js";
 
 describe("timelineResponseSpacer", () => {
   it("exposes the default top breathing inset", () => {
@@ -431,6 +440,194 @@ describe("timelineResponseSpacer", () => {
 
       expect(cancelled).toEqual([]);
       expect(warnings).toEqual([["[v4-pane] sendQueuedNow 提交失败", { error: "raw failure" }]]);
+    });
+  });
+
+  describe("smooth top-anchor animation helpers", () => {
+    const originalWindow = (globalThis as { window?: unknown }).window;
+
+    afterEach(() => {
+      if (originalWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = originalWindow;
+      }
+    });
+
+    it("uses 260ms ease-out cubic interpolation and clamps out-of-range progress", () => {
+      expect(TOP_ANCHOR_SCROLL_DURATION_MS).toBe(260);
+      expect(easeOutCubic(-0.2)).toBe(0);
+      expect(easeOutCubic(0)).toBe(0);
+      expect(easeOutCubic(0.5)).toBe(0.875);
+      expect(easeOutCubic(1)).toBe(1);
+      expect(easeOutCubic(1.5)).toBe(1);
+      expect(easeOutCubic(Number.NaN)).toBe(1);
+
+      expect(interpolateTopAnchorScrollTop(100, 900, 0)).toBe(100);
+      expect(interpolateTopAnchorScrollTop(100, 900, 0.5)).toBe(800);
+      expect(interpolateTopAnchorScrollTop(100, 900, 1)).toBe(900);
+      expect(interpolateTopAnchorScrollTop(500, 100, 1)).toBe(100);
+    });
+
+    it("jumps instantly without rAF, without matchMedia, or when reduced motion is enabled", () => {
+      delete (globalThis as { window?: unknown }).window;
+      expect(shouldUseInstantTopAnchorScroll()).toBe(true);
+
+      (globalThis as { window?: unknown }).window = {
+        requestAnimationFrame: () => 1,
+      };
+      expect(shouldUseInstantTopAnchorScroll()).toBe(true);
+
+      (globalThis as { window?: unknown }).window = {
+        requestAnimationFrame: undefined,
+        matchMedia: () => ({ matches: false }),
+      };
+      expect(shouldUseInstantTopAnchorScroll()).toBe(true);
+
+      (globalThis as { window?: unknown }).window = {
+        requestAnimationFrame: () => 1,
+        matchMedia: () => ({ matches: true }),
+      };
+      expect(shouldUseInstantTopAnchorScroll()).toBe(true);
+
+      (globalThis as { window?: unknown }).window = {
+        requestAnimationFrame: () => 1,
+        matchMedia: () => ({ matches: false }),
+      };
+      expect(shouldUseInstantTopAnchorScroll()).toBe(false);
+    });
+  });
+
+  describe("isLayoutScrollHeightClamp", () => {
+    it("detects scrollTop clamping caused by collapsing content or closing a tall dock", () => {
+      expect(
+        isLayoutScrollHeightClamp({
+          previousScrollHeight: 1700,
+          nextScrollHeight: 1140,
+          previousScrollTop: 880,
+          nextScrollTop: 540,
+          viewportHeight: 600,
+        }),
+      ).toBe(true);
+    });
+
+    it("does not misclassify manual upscroll or unchanged height as layout clamp", () => {
+      expect(
+        isLayoutScrollHeightClamp({
+          previousScrollHeight: 1700,
+          nextScrollHeight: 1140,
+          previousScrollTop: 880,
+          nextScrollTop: 200,
+          viewportHeight: 600,
+        }),
+      ).toBe(false);
+      expect(
+        isLayoutScrollHeightClamp({
+          previousScrollHeight: 1700,
+          nextScrollHeight: 1700,
+          previousScrollTop: 880,
+          nextScrollTop: 700,
+          viewportHeight: 600,
+        }),
+      ).toBe(false);
+    });
+  });
+
+  describe("computeScrollDeltaToRevealElement", () => {
+    it("returns zero when bubble is already fully visible", () => {
+      expect(
+        computeScrollDeltaToRevealElement({
+          viewportTop: 0,
+          usableViewportBottom: 500,
+          targetTop: 100,
+          targetBottom: 180,
+        }),
+      ).toBe(0);
+    });
+
+    it("returns minimal delta to reveal bubbles above top or below usable bottom", () => {
+      expect(
+        computeScrollDeltaToRevealElement({
+          viewportTop: 0,
+          usableViewportBottom: 500,
+          targetTop: 460,
+          targetBottom: 540,
+        }),
+      ).toBe(40);
+      expect(
+        computeScrollDeltaToRevealElement({
+          viewportTop: 0,
+          usableViewportBottom: 500,
+          targetTop: -35,
+          targetBottom: 40,
+        }),
+      ).toBe(-35);
+      expect(
+        computeScrollDeltaToRevealElement({
+          viewportTop: 0,
+          usableViewportBottom: 500,
+          targetTop: 60,
+          targetBottom: 700,
+        }),
+      ).toBe(60);
+    });
+  });
+
+  describe("shouldRevealGuideAfterComposerSend", () => {
+    it("only matches non-draft guide deliveries", () => {
+      expect(
+        shouldRevealGuideAfterComposerSend({
+          draftMode: true,
+          inputRoutingMode: "guide",
+          requestedDelivery: "guide",
+        }),
+      ).toBe(false);
+      expect(
+        shouldRevealGuideAfterComposerSend({
+          draftMode: false,
+          inputRoutingMode: "enqueue",
+          requestedDelivery: "guide",
+        }),
+      ).toBe(true);
+      expect(
+        shouldRevealGuideAfterComposerSend({
+          draftMode: false,
+          inputRoutingMode: "guide",
+          requestedDelivery: "startNow",
+        }),
+      ).toBe(false);
+      expect(
+        shouldRevealGuideAfterComposerSend({
+          draftMode: false,
+          inputRoutingMode: "guide",
+          requestedDelivery: "queue",
+        }),
+      ).toBe(false);
+      expect(
+        shouldRevealGuideAfterComposerSend({
+          draftMode: false,
+          inputRoutingMode: "guide",
+          heldQueueDisposition: "keepQueueAndSend",
+        }),
+      ).toBe(false);
+      expect(
+        shouldRevealGuideAfterComposerSend({
+          draftMode: false,
+          inputRoutingMode: "guide",
+        }),
+      ).toBe(true);
+      expect(
+        shouldRevealGuideAfterComposerSend({
+          draftMode: false,
+          inputRoutingMode: "startNow",
+        }),
+      ).toBe(false);
+      expect(
+        shouldRevealGuideAfterComposerSend({
+          draftMode: false,
+          inputRoutingMode: null,
+        }),
+      ).toBe(false);
     });
   });
 });

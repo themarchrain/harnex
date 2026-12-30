@@ -3,6 +3,119 @@
 /** 置顶后用户消息顶部相对对话区可视顶部的呼吸间距（px）。 */
 export const RESPONSE_SPACER_TOP_INSET_PX = 20;
 
+/** 发送置顶平滑滚动动画时长（ms）。 */
+export const TOP_ANCHOR_SCROLL_DURATION_MS = 260;
+
+/** 三次缓出曲线（ease-out cubic），将 [0, 1] 进度映射到平滑位移比例。 */
+export function easeOutCubic(progress: number): number {
+  if (!Number.isFinite(progress)) return 1;
+  const clamped = Math.max(0, Math.min(1, progress));
+  return 1 - (1 - clamped) ** 3;
+}
+
+/** 按三次缓出进度计算置顶动画当前帧的目标 scrollTop。 */
+export function interpolateTopAnchorScrollTop(
+  startScrollTop: number,
+  targetScrollTop: number,
+  progress: number,
+): number {
+  if (!Number.isFinite(startScrollTop) || !Number.isFinite(targetScrollTop)) {
+    return Number.isFinite(targetScrollTop) ? Math.max(0, Math.round(targetScrollTop)) : 0;
+  }
+  if (progress >= 1) {
+    return Math.max(0, Math.round(targetScrollTop));
+  }
+  const eased = easeOutCubic(progress);
+  return Math.max(0, Math.round(startScrollTop + (targetScrollTop - startScrollTop) * eased));
+}
+
+/**
+ * 判定置顶滚动是否应跳过 rAF 动画并直达目标位置。
+ * 启用 prefers-reduced-motion: reduce、缺少 rAF 或无 matchMedia（如无动画推进的测试环境）时直达目标。
+ */
+export function shouldUseInstantTopAnchorScroll(): boolean {
+  if (typeof window === "undefined") return true;
+  if (typeof window.requestAnimationFrame !== "function") return true;
+  if (typeof window.matchMedia !== "function") return true;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+export interface LayoutScrollHeightClampInput {
+  previousScrollHeight: number;
+  nextScrollHeight: number;
+  previousScrollTop: number;
+  nextScrollTop: number;
+  viewportHeight: number;
+}
+
+/**
+ * 判定一次无显式用户滚动意图的 scrollTop 下落是否源于高度收缩引发的浏览器钳制。
+ * 例如权限卡片消失或超长消息折叠会先缩短 scrollHeight 再触发布局测量，
+ * 此时 scrollTop 被钳至新的最大可滚动位置，不应误判为用户主动滚离。
+ */
+export function isLayoutScrollHeightClamp({
+  previousScrollHeight,
+  nextScrollHeight,
+  previousScrollTop,
+  nextScrollTop,
+  viewportHeight,
+}: LayoutScrollHeightClampInput): boolean {
+  if (
+    !Number.isFinite(previousScrollHeight) ||
+    !Number.isFinite(nextScrollHeight) ||
+    !Number.isFinite(previousScrollTop) ||
+    !Number.isFinite(nextScrollTop) ||
+    !Number.isFinite(viewportHeight)
+  ) {
+    return false;
+  }
+  if (nextScrollHeight >= previousScrollHeight - 1) return false;
+  if (nextScrollTop >= previousScrollTop - 1) return false;
+  const maxScrollTop = Math.max(0, nextScrollHeight - Math.max(0, viewportHeight));
+  return Math.abs(nextScrollTop - maxScrollTop) <= 1;
+}
+
+export interface RevealElementInViewportInput {
+  viewportTop: number;
+  usableViewportBottom: number;
+  targetTop: number;
+  targetBottom: number;
+}
+
+/**
+ * 计算将引导气泡完整滚入可用可视区所需的最小 scrollTop 增量。
+ * 已完整落在可视区内时返回 0；目标超出可视区时只滚动必要距离，
+ * 若目标自身高度超过可用视口，则对齐其顶部。
+ */
+export function computeScrollDeltaToRevealElement({
+  viewportTop,
+  usableViewportBottom,
+  targetTop,
+  targetBottom,
+}: RevealElementInViewportInput): number {
+  if (
+    !Number.isFinite(viewportTop) ||
+    !Number.isFinite(usableViewportBottom) ||
+    !Number.isFinite(targetTop) ||
+    !Number.isFinite(targetBottom)
+  ) {
+    return 0;
+  }
+  const usableHeight = Math.max(0, usableViewportBottom - viewportTop);
+  if (usableHeight === 0) return 0;
+  const targetHeight = Math.max(0, targetBottom - targetTop);
+  if (targetHeight > usableHeight) {
+    return Math.round(targetTop - viewportTop);
+  }
+  if (targetTop < viewportTop) {
+    return Math.round(targetTop - viewportTop);
+  }
+  if (targetBottom > usableViewportBottom) {
+    return Math.round(targetBottom - usableViewportBottom);
+  }
+  return 0;
+}
+
 export interface UsableViewportHeightInput {
   viewportHeight: number;
   stickyDockHeight: number;
