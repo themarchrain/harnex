@@ -13,7 +13,6 @@ import {
   type DataPortabilityModuleId,
   type DataPortabilityModuleSelection,
 } from "@zcode/shared";
-import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert.js";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -95,10 +94,13 @@ export function formatPortabilityError(intl: IntlInstance, error: unknown): stri
     const detail = readErrorMessageDetail(error);
     return detail || intl.formatMessage({ id: "settings.backupRestore.error.unsafePath" });
   }
+  if (code === BACKUP_INVALID_ARCHIVE) {
+    const detail = readErrorMessageDetail(error);
+    return detail || intl.formatMessage({ id: "settings.backupRestore.error.invalidArchive" });
+  }
   const keyMap: Record<string, string> = {
     [BACKUP_PASSWORD_REQUIRED]: "settings.backupRestore.error.passwordRequired",
     [BACKUP_INVALID_PASSWORD]: "settings.backupRestore.error.invalidPassword",
-    [BACKUP_INVALID_ARCHIVE]: "settings.backupRestore.error.invalidArchive",
   };
   const matched = typeof code === "string" ? keyMap[code] : undefined;
   if (matched) return intl.formatMessage({ id: matched });
@@ -370,30 +372,29 @@ export function BackupExportCard(props: ExportCardProps) {
           {intl.formatMessage({ id: "settings.backupRestore.export.description" })}
         </CardDescription>
         <CardAction>
-          <ControlHintTooltip title={refreshLabel}>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              aria-label={refreshLabel}
-              data-testid="backup-export-refresh"
-              disabled={refreshFeedback.refreshing}
-              onClick={() => refreshFeedback.startRefresh(onRefreshSummary)}
-            >
-              <RefreshCw
-                className={cn("size-3.5", refreshFeedback.refreshing && "animate-spin")}
-                aria-hidden="true"
-              />
-            </Button>
-          </ControlHintTooltip>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="backup-export-refresh"
+            disabled={refreshFeedback.refreshing}
+            onClick={() => refreshFeedback.startRefresh(onRefreshSummary)}
+          >
+            <RefreshCw
+              className={cn("size-3.5", refreshFeedback.refreshing && "animate-spin")}
+              aria-hidden="true"
+            />
+            {refreshLabel}
+          </Button>
         </CardAction>
       </CardHeader>
       <CardContent className="space-y-3">
         {summaryError ? (
-          <Alert variant="warning">
+          <Alert variant="warning" data-testid="backup-export-summary-error">
             <AlertTriangle className="size-4" />
-            <AlertDescription>
-              {intl.formatMessage({ id: "settings.backupRestore.export.summaryError" })}
+            <AlertDescription className="space-y-1">
+              <div>{intl.formatMessage({ id: "settings.backupRestore.export.summaryError" })}</div>
+              <div className="break-words text-ui-xs">{summaryError}</div>
             </AlertDescription>
           </Alert>
         ) : null}
@@ -513,6 +514,11 @@ export function BackupExportCard(props: ExportCardProps) {
                   },
                 )}
               </div>
+              <WarningsNotice
+                warnings={exportResult.warnings ?? []}
+                title={intl.formatMessage({ id: "settings.backupRestore.restore.warningsTitle" })}
+                testId="backup-export-result-warnings"
+              />
             </AlertDescription>
           </Alert>
         ) : null}

@@ -216,8 +216,9 @@ export function BackupRestoreSection(props: BackupRestoreSectionProps) {
           setEncrypted(result.encrypted);
           setManifest(null);
           setNeedsReunlock(false);
+          const detail = result.message?.trim();
           setInspectError(
-            intl.formatMessage({ id: "settings.backupRestore.restore.invalidArchive" }),
+            detail || intl.formatMessage({ id: "settings.backupRestore.restore.invalidArchive" }),
           );
           setInspectState("invalidArchive");
           return;

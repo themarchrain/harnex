@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IDataPortabilityService } from "@zcode/services";
 import {
+  BACKUP_INVALID_ARCHIVE,
   BACKUP_INVALID_PASSWORD,
   DATA_PORTABILITY_UNSAFE_PATH,
   type BackupArchiveManifest,
@@ -163,16 +164,99 @@ describe("BackupRestoreSection", () => {
     expect(container.querySelector("h2")).toBeNull();
   });
 
-  it("omits internal heading and renders icon-only refresh button on export card", async () => {
-    const service = createFakeService();
-    await renderSection(service);
-    expect(container.querySelector("h2")).toBeNull();
-    const refreshButton = container.querySelector(
-      '[data-testid="backup-export-refresh"]',
-    ) as HTMLButtonElement;
-    expect(refreshButton.getAttribute("aria-label")).toBe("刷新概要");
-    expect(refreshButton.textContent?.trim()).toBe("");
-    expect(container.querySelector('[data-testid="backup-export-format-hint"]')).not.toBeNull();
+  it("omits internal heading and renders labeled refresh button with spinning RefreshCw on export card", async () => {
+    vi.useFakeTimers();
+    try {
+      const service = createFakeService();
+      await renderSection(service);
+      expect(container.querySelector("h2")).toBeNull();
+      const refreshButton = container.querySelector(
+        '[data-testid="backup-export-refresh"]',
+      ) as HTMLButtonElement;
+      expect(refreshButton.textContent).toContain("刷新概要");
+      expect(container.querySelector('[data-testid="backup-export-format-hint"]')).not.toBeNull();
+
+      await act(async () => {
+        refreshButton.click();
+        await flushMicrotasks();
+      });
+      const icon = refreshButton.querySelector("svg.lucide-refresh-cw");
+      expect(refreshButton.disabled).toBe(true);
+      expect(icon?.classList.contains("animate-spin")).toBe(true);
+
+      await act(async () => {
+        vi.advanceTimersByTime(350);
+      });
+      expect(refreshButton.disabled).toBe(false);
+      expect(icon?.classList.contains("animate-spin")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows concrete invalidArchive message returned by inspectBackup", async () => {
+    const reason = "Refusing symlink entry in zip archive: skills/bad";
+    const service = createFakeService({
+      inspectBackup: vi.fn(async () => ({
+        status: "invalidArchive" as const,
+        encrypted: false,
+        errorCode: BACKUP_INVALID_ARCHIVE,
+        message: reason,
+      })),
+    });
+    const platform = createTestPlatform({
+      selectBackupFile: async () => "/sandbox/bad.zip",
+    });
+    await renderSection(service, platform);
+
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="backup-restore-select-file"]') as HTMLButtonElement
+      ).click();
+      await flushMicrotasks();
+    });
+    expect(
+      container.querySelector('[data-testid="backup-restore-invalid-archive"]')?.textContent,
+    ).toContain(reason);
+  });
+
+  it("shows concrete summaryError details and export result warnings", async () => {
+    const summaryFailure = "Permission denied reading /sandbox/.harnex/settings.json";
+    const exportWarning = "Skipped dangling symlink skills/broken -> /missing/target";
+    const service = createFakeService({
+      getLocalSummary: vi.fn(async () => {
+        throw new Error(summaryFailure);
+      }),
+      exportBackup: vi.fn(async (request) => ({
+        outputPath: request.outputPath,
+        byteSize: 2048,
+        encrypted: false,
+        manifest: {
+          ...ENCRYPTED_MANIFEST,
+          encrypted: false,
+          includesApiKeys: false,
+        },
+        warnings: [exportWarning],
+      })),
+    });
+    const platform = createTestPlatform({
+      saveBackupFile: async () => "/sandbox/out-with-warnings.zip",
+    });
+    await renderSection(service, platform);
+
+    expect(
+      container.querySelector('[data-testid="backup-export-summary-error"]')?.textContent,
+    ).toContain(summaryFailure);
+
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="backup-export-submit"]') as HTMLButtonElement
+      ).click();
+      await flushMicrotasks();
+    });
+    expect(
+      container.querySelector('[data-testid="backup-export-result-warnings"]')?.textContent,
+    ).toContain(exportWarning);
   });
 
   it("surfaces concrete DATA_PORTABILITY_UNSAFE_PATH messages and renders restore warnings", async () => {
