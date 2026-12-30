@@ -114,6 +114,7 @@ export interface BackupExportResult {
   byteSize: number;
   encrypted: boolean;
   manifest: BackupArchiveManifest;
+  warnings?: string[];
 }
 
 export interface BackupInspectRequest {

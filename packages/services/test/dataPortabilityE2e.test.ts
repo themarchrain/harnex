@@ -117,6 +117,25 @@ async function collectTreeHashes(
   return { files, symlinks };
 }
 
+function isPortableAssetPath(relPath: string): boolean {
+  return (
+    relPath === "AGENTS.md" ||
+    relPath.startsWith("skills/") ||
+    relPath.startsWith("commands/") ||
+    relPath.startsWith("agents/") ||
+    relPath.startsWith("cli/plugins/") ||
+    relPath.startsWith("cli/memories/")
+  );
+}
+
+function extractPortableAssetHashes(files: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const rel of Object.keys(files).sort()) {
+    if (isPortableAssetPath(rel)) out[rel] = files[rel]!;
+  }
+  return out;
+}
+
 function readTableRows(dbPath: string, table: string, orderBy: string): unknown[] {
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
@@ -253,17 +272,20 @@ describe("dataPortability end-to-end encrypted 5-module round trip", () => {
       await seedCliDb(srcPaths.cliDbPath);
 
       // Module 2: portable settings mixed with machine-bound and forbidden fields.
+      const portableSettings = {
+        locale: "en-US",
+        localePreference: "en-US",
+        scrollSentMessageToTopEnabled: false,
+        memoryEnabled: true,
+        messageStreamShowReasoning: false,
+        taskAutoArchiveEnabled: true,
+        taskAutoArchiveOlderThanDays: 14,
+        desktopZoomLevel: 2,
+      };
       await writeFile(
         srcPaths.settingsFilePath,
         JSON.stringify({
-          locale: "en-US",
-          localePreference: "en-US",
-          scrollSentMessageToTopEnabled: false,
-          memoryEnabled: true,
-          messageStreamShowReasoning: false,
-          taskAutoArchiveEnabled: true,
-          taskAutoArchiveOlderThanDays: 14,
-          desktopZoomLevel: 2,
+          ...portableSettings,
           dataBaseDir: machineABase,
           activeAccountId: "acct-must-drop",
           telemetryEnabled: true,
@@ -273,6 +295,25 @@ describe("dataPortability end-to-end encrypted 5-module round trip", () => {
       );
 
       // Module 3: provider config + real AES-256-GCM encrypted credentials using Machine A's key.
+      const customProviderRules = [
+        {
+          providerId: "custom-openai",
+          providerName: "Synthetic OpenAI",
+          config: {
+            access: { type: "api-key", apiKey: "sk-synth-inline-openai-001" },
+            api: { type: "openai-chat-completions", baseUrl: "https://example.invalid/v1" },
+          },
+        },
+        {
+          providerId: "custom-anthropic",
+          providerName: "Synthetic Anthropic",
+          config: {
+            access: { type: "api-key", apiKey: "sk-synth-inline-anthropic-002" },
+            api: { type: "anthropic-messages", baseUrl: "https://example.invalid" },
+          },
+        },
+      ];
+      const customModelRules = [{ providerId: "custom-openai", modelId: "gpt-synth", config: {} }];
       await writeFile(
         srcPaths.providerConfigFilePath,
         JSON.stringify({
@@ -287,30 +328,12 @@ describe("dataPortability end-to-end encrypted 5-module round trip", () => {
                     access: { type: "zhipu-account", accountType: "bigmodel", mode: "start-plan" },
                   },
                 },
-                {
-                  providerId: "custom-openai",
-                  providerName: "Synthetic OpenAI",
-                  config: {
-                    access: { type: "api-key", apiKey: "sk-synth-inline-openai-001" },
-                    api: {
-                      type: "openai-chat-completions",
-                      baseUrl: "https://example.invalid/v1",
-                    },
-                  },
-                },
-                {
-                  providerId: "custom-anthropic",
-                  providerName: "Synthetic Anthropic",
-                  config: {
-                    access: { type: "api-key", apiKey: "sk-synth-inline-anthropic-002" },
-                    api: { type: "anthropic-messages", baseUrl: "https://example.invalid" },
-                  },
-                },
+                ...customProviderRules,
               ],
             },
             modelConfigRules: {
               providerModelRules: [
-                { providerId: "custom-openai", modelId: "gpt-synth", config: {} },
+                ...customModelRules,
                 { providerId: "account:bigmodel", modelId: "glm-drop", config: {} },
               ],
               manualProviderModelRules: [],
@@ -539,6 +562,22 @@ describe("dataPortability end-to-end encrypted 5-module round trip", () => {
         parts: readTableRows(srcPaths.cliDbPath, "part", "id"),
         todos: readTableRows(srcPaths.cliDbPath, "todo", "session_id, position"),
         cliMigrations: readTableRows(srcPaths.cliDbPath, "schema_migration", "id"),
+        expectedSettings: {
+          ...portableSettings,
+          uiLocale: "en-US",
+          uiLocalePreference: "en-US",
+        },
+        expectedProviderConfig: {
+          schemaVersion: 1,
+          config: {
+            providerOrder: ["custom-openai", "custom-anthropic"],
+            providerConfigRules: { providerRules: customProviderRules },
+            modelConfigRules: {
+              providerModelRules: customModelRules,
+              manualProviderModelRules: [],
+            },
+          },
+        },
         assetHashes: expectedFilesBeforeExport,
         apiKeys: expectedApiKeys,
         symlinkSources: expectedSymlinkSources,
@@ -560,6 +599,16 @@ describe("dataPortability end-to-end encrypted 5-module round trip", () => {
       expect(exported.encrypted).toBe(true);
       expect(exported.manifest.includesApiKeys).toBe(true);
       expect(exported.manifest.symlinkSources).toEqual(expectedSymlinkSources);
+      const exportWarningText = (exported.warnings ?? []).join("\n");
+      for (const link of expectedSymlinkSources) {
+        expect(exportWarningText).toContain(link.archivePath);
+        expect(exportWarningText).toContain(link.targetPath);
+      }
+      expect(exportWarningText).toMatch(/dangling/i);
+      expect(exportWarningText).toMatch(/cyclic/i);
+      expect(exportWarningText).toContain(
+        "Excluded removed plugins: zcode-site@zcode-plugins-official",
+      );
 
       const rawArchive = await readFile(archivePath);
       expect(isEncryptedArchiveEnvelope(rawArchive)).toBe(true);
@@ -691,46 +740,13 @@ describe("dataPortability end-to-end encrypted 5-module round trip", () => {
         sourceSnapshot.cliMigrations,
       );
 
-      // Deep compare 2: whitelisted settings match; forbidden fields stripped.
+      // Deep compare 2: full portable settings object matches; forbidden fields stripped.
       const restoredSettings = JSON.parse(await readFile(dstPaths.settingsFilePath, "utf-8"));
-      expect(restoredSettings).toMatchObject({
-        locale: "en-US",
-        uiLocale: "en-US",
-        localePreference: "en-US",
-        uiLocalePreference: "en-US",
-        scrollSentMessageToTopEnabled: false,
-        memoryEnabled: true,
-        messageStreamShowReasoning: false,
-        taskAutoArchiveEnabled: true,
-        taskAutoArchiveOlderThanDays: 14,
-        desktopZoomLevel: 2,
-      });
-      expect(restoredSettings.dataBaseDir).toBeUndefined();
-      expect(restoredSettings.activeAccountId).toBeUndefined();
-      expect(restoredSettings.telemetryEnabled).toBeUndefined();
-      expect(restoredSettings["zcode-site-enabled"]).toBeUndefined();
+      expect(restoredSettings).toEqual(sourceSnapshot.expectedSettings);
 
-      // Deep compare 3: sanitized provider config matches (account entry removed, inline keys kept).
-      const restoredProvider = JSON.parse(
-        await readFile(dstPaths.providerConfigFilePath, "utf-8"),
-      ) as {
-        config: {
-          providerOrder: string[];
-          providerConfigRules: { providerRules: Array<Record<string, unknown>> };
-          modelConfigRules: { providerModelRules: Array<{ providerId: string }> };
-        };
-      };
-      expect(restoredProvider.config.providerOrder).toEqual(["custom-openai", "custom-anthropic"]);
-      expect(
-        restoredProvider.config.providerConfigRules.providerRules.map((rule) => rule.providerId),
-      ).toEqual(["custom-openai", "custom-anthropic"]);
-      const openAiRule = restoredProvider.config.providerConfigRules.providerRules[0]!;
-      expect(
-        ((openAiRule.config as Record<string, unknown>).access as Record<string, unknown>).apiKey,
-      ).toBe("sk-synth-inline-openai-001");
-      expect(
-        restoredProvider.config.modelConfigRules.providerModelRules.map((item) => item.providerId),
-      ).toEqual(["custom-openai"]);
+      // Deep compare 3: full sanitized provider config structure matches (account entry removed, inline keys kept).
+      const restoredProvider = JSON.parse(await readFile(dstPaths.providerConfigFilePath, "utf-8"));
+      expect(restoredProvider).toEqual(sourceSnapshot.expectedProviderConfig);
 
       // Deep compare 4: credentials decrypted by Machine B's independent cipher match 100%.
       const dstCredRawText = await readFile(dstPaths.credentialsFilePath, "utf-8");
@@ -744,16 +760,10 @@ describe("dataPortability end-to-end encrypted 5-module round trip", () => {
       expect(await machineBCredService.load("zcodejwttoken")).toBeNull();
       expect(await machineBCredService.load("bot:telegram:token")).toBeNull();
 
-      // Deep compare 5: agent assets and workspace memories hashes match 100% with zero symlinks on target.
+      // Deep compare 5: full portable asset set and hashes match 100% with zero symlinks on target.
       const dstTree = await collectTreeHashes(dstRoot);
       expect(dstTree.symlinks).toEqual([]);
-      for (const [rel, expectedHash] of Object.entries(sourceSnapshot.assetHashes)) {
-        expect(dstTree.files[rel]).toBe(expectedHash);
-      }
-      expect(dstTree.files["cli/plugins/demo-plugin/data/runtime.json"]).toBeUndefined();
-      expect(dstTree.files["cli/plugins/demo-plugin/cache/tmp.bin"]).toBeUndefined();
-      expect(dstTree.files["skills/dangling.md"]).toBeUndefined();
-      expect(dstTree.files["skills/dangling-skill"]).toBeUndefined();
+      expect(extractPortableAssetHashes(dstTree.files)).toEqual(sourceSnapshot.assetHashes);
 
       const restoredCliConfig = JSON.parse(await readFile(dstPaths.cliConfigFilePath, "utf-8"));
       expect(restoredCliConfig).toEqual({
@@ -775,15 +785,9 @@ describe("dataPortability end-to-end encrypted 5-module round trip", () => {
         true,
       );
     } finally {
-      if (prevCredFileEnv.HARNEX_CREDENTIALS_FILE === undefined) {
-        delete process.env.HARNEX_CREDENTIALS_FILE;
-      } else {
-        process.env.HARNEX_CREDENTIALS_FILE = prevCredFileEnv.HARNEX_CREDENTIALS_FILE;
-      }
-      if (prevCredFileEnv.ZCODE_CREDENTIALS_FILE === undefined) {
-        delete process.env.ZCODE_CREDENTIALS_FILE;
-      } else {
-        process.env.ZCODE_CREDENTIALS_FILE = prevCredFileEnv.ZCODE_CREDENTIALS_FILE;
+      for (const [k, v] of Object.entries(prevCredFileEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
       }
     }
   });

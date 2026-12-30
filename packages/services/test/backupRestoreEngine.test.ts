@@ -1197,13 +1197,22 @@ describe("backupRestoreEngine", () => {
       process.platform === "win32" ? "junction" : undefined,
     );
 
+    await symlink(
+      join(srcRoot, "skills", "demo-skill"),
+      join(srcRoot, "skills", "demo-skill", "self-loop"),
+      process.platform === "win32" ? "junction" : undefined,
+    );
+
+    let brokenRelPath: string;
     if (process.platform === "win32") {
       const doomed = join(root, "doomed-target");
       await mkdir(doomed, { recursive: true });
       await symlink(doomed, join(srcRoot, "skills", "broken-skill"), "junction");
       await rm(doomed, { recursive: true, force: true });
+      brokenRelPath = "skills/broken-skill";
     } else {
       await symlink(join(root, "gone.md"), join(srcRoot, "skills", "broken-link.md"));
+      brokenRelPath = "skills/broken-link.md";
     }
 
     const srcEngine = createBackupRestoreEngine({
@@ -1212,6 +1221,19 @@ describe("backupRestoreEngine", () => {
       appVersion: "0.0.1",
       now: () => Date.UTC(2026, 11, 30, 8, 0, 0),
     });
+    const cleanExport = await srcEngine.exportBackup({
+      outputPath: join(root, "clean-settings-only.zip"),
+      selection: {
+        sessions: false,
+        settings: true,
+        providers: false,
+        includeApiKeys: false,
+        agentAssets: false,
+        memories: false,
+      },
+    });
+    expect(cleanExport.warnings).toEqual([]);
+
     const exported = await srcEngine.exportBackup({
       outputPath: archivePath,
       selection: {
@@ -1220,12 +1242,22 @@ describe("backupRestoreEngine", () => {
         providers: false,
         includeApiKeys: false,
         agentAssets: true,
-        memories: false,
+        memories: true,
       },
     });
     expect(exported.manifest.symlinkSources).toEqual([
       { archivePath: "skills/shared-skill/SKILL.md", targetPath: sharedSkillReal },
     ]);
+    const exportWarnings = exported.warnings ?? [];
+    expect(new Set(exportWarnings).size).toBe(exportWarnings.length);
+    const joinedExportWarnings = exportWarnings.join("\n");
+    expect(joinedExportWarnings).toContain("skills/shared-skill/SKILL.md");
+    expect(joinedExportWarnings).toContain(sharedSkillReal);
+    expect(joinedExportWarnings).toMatch(new RegExp(`dangling.*${brokenRelPath}`));
+    expect(joinedExportWarnings).toMatch(/cyclic.*skills\/demo-skill\/self-loop/);
+    expect(joinedExportWarnings).toContain(
+      "Excluded removed plugins: image-search-plugin@zcode-plugins-official, zcode-site@zcode-plugins-official",
+    );
 
     const dstEngine = createBackupRestoreEngine({
       getPaths: () => createDataPathsFromRoot(dstRoot),

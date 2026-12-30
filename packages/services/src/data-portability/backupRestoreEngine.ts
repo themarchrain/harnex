@@ -24,6 +24,7 @@ import {
   applyCliConfigMerge,
   applyDirectoryAssetsMerge,
   collectPortableAssetEntries,
+  extractPortableCliConfig,
   formatMaterializedSymlinkWarning,
   previewCliConfigMerge,
   previewDirectoryAssetsMerge,
@@ -549,16 +550,24 @@ export function createBackupRestoreEngine(
         }
       }
       const symlinkSources: Array<{ archivePath: string; targetPath: string }> = [];
+      const exportWarnings: string[] = [];
 
       if (selection.agentAssets) {
         const assetResult = await collectPortableAssetEntries(paths.dataRootDir, "agentAssets");
         agentAssetCount += assetResult.files.length;
         symlinkSources.push(...assetResult.symlinkSources);
+        exportWarnings.push(...assetResult.warnings);
         for (const file of assetResult.files) {
           entries.push({ archivePath: file.relativePath, filePath: file.resolvedPath });
         }
         const rawCliConfig = await readJsonOrNull(paths.cliConfigFilePath);
         const payload = rawCliConfig ? buildPortableCliConfigPayload(rawCliConfig) : null;
+        if (rawCliConfig) {
+          const { filteredPluginIds } = extractPortableCliConfig(rawCliConfig);
+          if (filteredPluginIds.length > 0) {
+            exportWarnings.push(`Excluded removed plugins: ${filteredPluginIds.join(", ")}`);
+          }
+        }
         if (rawCliConfig && payload) {
           agentAssetCount += countCliConfigAssets(rawCliConfig);
           entries.push({
@@ -573,6 +582,7 @@ export function createBackupRestoreEngine(
           memoryResult.files.map((item) => item.relativePath),
         );
         symlinkSources.push(...memoryResult.symlinkSources);
+        exportWarnings.push(...memoryResult.warnings);
         for (const file of memoryResult.files) {
           entries.push({ archivePath: file.relativePath, filePath: file.resolvedPath });
         }
@@ -581,6 +591,7 @@ export function createBackupRestoreEngine(
         (a, b) =>
           a.archivePath.localeCompare(b.archivePath) || a.targetPath.localeCompare(b.targetPath),
       );
+      const warnings = [...new Set(exportWarnings)];
 
       const manifest: BackupArchiveManifest = {
         formatVersion: 1,
@@ -622,6 +633,7 @@ export function createBackupRestoreEngine(
         byteSize: size,
         encrypted: selection.includeApiKeys,
         manifest,
+        warnings,
       };
     } finally {
       await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
