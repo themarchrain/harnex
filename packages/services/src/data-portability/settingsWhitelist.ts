@@ -250,8 +250,11 @@ function applyPersistedLocaleFields(
   if (!localeChanged && !preferenceChanged) {
     return;
   }
-  const effectiveLocale = resolvePersistedUiLocale(merged);
-  const effectivePreference = resolvePersistedUiLocalePreference(merged);
+  // 当本次合并已直接覆盖 locale 或 localePreference 时，不能再优先读取目标端残留的旧 uiLocale / uiLocalePreference。
+  const effectiveLocale = localeChanged ? merged.locale : resolvePersistedUiLocale(merged);
+  const effectivePreference = preferenceChanged
+    ? merged.localePreference
+    : resolvePersistedUiLocalePreference(merged);
 
   if (localeChanged && isLocale(effectiveLocale)) {
     const persisted = toPersistedSettingsLocaleFields({

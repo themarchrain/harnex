@@ -421,14 +421,16 @@ describe("zipArchive", () => {
     const targetZip = join(root, "existing.zip");
     await writeFile(targetZip, "previous-backup-content", "utf-8");
 
-    const realFile = join(root, "target.txt");
-    await writeFile(realFile, "secret", "utf-8");
-    const linkFile = join(root, "bad-link.txt");
-    await symlink(realFile, linkFile);
-
     await expect(
-      packEntriesToZipFile([{ archivePath: "bad-link.txt", filePath: linkFile }], targetZip),
+      packEntriesToZipFile([{ archivePath: "../escape.txt", content: "secret" }], targetZip),
     ).rejects.toMatchObject({ code: DATA_PORTABILITY_UNSAFE_PATH });
+
+    expect(await readFile(targetZip, "utf-8")).toBe("previous-backup-content");
+
+    const missingSource = join(root, "missing-source.txt");
+    await expect(
+      packEntriesToZipFile([{ archivePath: "missing.txt", filePath: missingSource }], targetZip),
+    ).rejects.toMatchObject({ code: "ENOENT" });
 
     expect(await readFile(targetZip, "utf-8")).toBe("previous-backup-content");
   });
@@ -941,6 +943,33 @@ describe("settingsWhitelist and providerConfigPortability", () => {
     expect(unchanged.willSkip).toBe(2);
   });
 
+  it("overwrites stale non-zh/en uiLocale when source overrides locale", () => {
+    const localeOnly = mergeSettingsObject(
+      { locale: "en-US" },
+      { uiLocale: "ja-JP", dataBaseDir: "/target/home" },
+      "overwrite",
+    );
+    expect(localeOnly.overwrittenKeys).toEqual(["locale"]);
+    expect(localeOnly.merged).toEqual({
+      dataBaseDir: "/target/home",
+      locale: "en-US",
+      uiLocale: "en-US",
+    });
+
+    const withPreference = mergeSettingsObject(
+      { locale: "en-US", localePreference: "en-US" },
+      { uiLocale: "ja-JP", uiLocalePreference: "ja-JP" },
+      "overwrite",
+    );
+    expect(withPreference.overwrittenKeys).toEqual(["locale", "localePreference"]);
+    expect(withPreference.merged).toEqual({
+      locale: "en-US",
+      uiLocale: "en-US",
+      localePreference: "en-US",
+      uiLocalePreference: "en-US",
+    });
+  });
+
   it("separates settingsFilePath, dataRootDir, and userHomeRootDir when env dirs differ", async () => {
     const root = await makeTempDir();
     const settingsHome = join(root, "settings-home");
@@ -1236,10 +1265,18 @@ describe("agentAssetsAndMemories", () => {
       ),
     ).toBe("mem-note");
 
-    // Symlinks must fail closed.
-    const outsideFile = join(root, "outside.txt");
-    await writeFile(outsideFile, "secret", "utf-8");
-    await symlink(outsideFile, join(srcRoot, "skills", "s1", "escape-link.md"));
+    // Symlinks must fail closed. On unprivileged Windows, create a directory junction
+    // because lstat().isSymbolicLink() reports true without Developer Mode file-symlink rights.
+    if (process.platform === "win32") {
+      const outsideDir = join(root, "outside-dir");
+      await mkdir(outsideDir, { recursive: true });
+      await writeFile(join(outsideDir, "secret.md"), "secret", "utf-8");
+      await symlink(outsideDir, join(srcRoot, "skills", "s1", "escape-link"), "junction");
+    } else {
+      const outsideFile = join(root, "outside.txt");
+      await writeFile(outsideFile, "secret", "utf-8");
+      await symlink(outsideFile, join(srcRoot, "skills", "s1", "escape-link.md"));
+    }
     await expect(
       previewDirectoryAssetsMerge(srcRoot, dstRoot, "agentAssets", "merge"),
     ).rejects.toMatchObject({ code: DATA_PORTABILITY_UNSAFE_PATH });
