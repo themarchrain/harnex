@@ -5,10 +5,12 @@ import {
   computeUsableViewportHeight,
   consumeResponseSpacerGrowth,
   reconcileResponseSpacerOnViewportResize,
+  settleSendQueuedNowAck,
   shouldArmTopAnchorForSubmissionKind,
   shouldCancelTopAnchorAfterCommandAck,
   shouldCancelTopAnchorForEditResult,
 } from "@/v4/timelineResponseSpacer.js";
+import { shouldFocusTimelineAfterComposerSend } from "@/v4/promptScrollFocusPolicy.js";
 
 describe("timelineResponseSpacer", () => {
   it("exposes the default top breathing inset", () => {
@@ -283,6 +285,152 @@ describe("timelineResponseSpacer", () => {
       ).toBe(false);
       expect(shouldCancelTopAnchorForEditResult({ type: "editUserQuery" })).toBe(false);
       expect(shouldCancelTopAnchorForEditResult(undefined)).toBe(false);
+    });
+  });
+
+  describe("shouldFocusTimelineAfterComposerSend", () => {
+    it("always focuses timeline in draft mode", () => {
+      expect(
+        shouldFocusTimelineAfterComposerSend({
+          draftMode: true,
+          inputRoutingMode: "enqueue",
+          requestedDelivery: "queue",
+        }),
+      ).toBe(true);
+    });
+
+    it("prioritizes explicit requestedDelivery over inputRoutingMode and heldQueueDisposition", () => {
+      expect(
+        shouldFocusTimelineAfterComposerSend({
+          draftMode: false,
+          inputRoutingMode: "enqueue",
+          requestedDelivery: "startNow",
+        }),
+      ).toBe(true);
+      expect(
+        shouldFocusTimelineAfterComposerSend({
+          draftMode: false,
+          inputRoutingMode: "startNow",
+          requestedDelivery: "queue",
+        }),
+      ).toBe(false);
+      expect(
+        shouldFocusTimelineAfterComposerSend({
+          draftMode: false,
+          inputRoutingMode: "startNow",
+          requestedDelivery: "guide",
+        }),
+      ).toBe(false);
+      expect(
+        shouldFocusTimelineAfterComposerSend({
+          draftMode: false,
+          inputRoutingMode: "startNow",
+          requestedDelivery: "queue",
+          heldQueueDisposition: "clearQueueAndSend",
+        }),
+      ).toBe(false);
+    });
+
+    it("falls back to heldQueueDisposition and inputRoutingMode when requestedDelivery is omitted", () => {
+      expect(
+        shouldFocusTimelineAfterComposerSend({
+          draftMode: false,
+          inputRoutingMode: "enqueue",
+          heldQueueDisposition: "clearQueueAndSend",
+        }),
+      ).toBe(true);
+      expect(
+        shouldFocusTimelineAfterComposerSend({
+          draftMode: false,
+          inputRoutingMode: "startNow",
+        }),
+      ).toBe(true);
+      expect(
+        shouldFocusTimelineAfterComposerSend({
+          draftMode: false,
+          inputRoutingMode: "enqueue",
+        }),
+      ).toBe(false);
+      expect(
+        shouldFocusTimelineAfterComposerSend({
+          draftMode: false,
+          inputRoutingMode: null,
+        }),
+      ).toBe(false);
+    });
+  });
+
+  describe("settleSendQueuedNowAck", () => {
+    it("keeps anchor token when ack is accepted", async () => {
+      const cancelled: number[] = [];
+      const warnings: Array<[string, { error: string } | undefined]> = [];
+
+      await settleSendQueuedNowAck({
+        ack: Promise.resolve({ status: "accepted" }),
+        anchorToken: 7,
+        cancelTopAnchor: (token) => cancelled.push(token),
+        onWarn: (message, details) => warnings.push([message, details]),
+      });
+
+      expect(cancelled).toEqual([]);
+      expect(warnings).toEqual([]);
+    });
+
+    it("cancels anchor token on noop without warning and warns on rejected status", async () => {
+      const cancelled: number[] = [];
+      const warnings: Array<[string, { error: string } | undefined]> = [];
+
+      await settleSendQueuedNowAck({
+        ack: Promise.resolve({ status: "noop" }),
+        anchorToken: 8,
+        cancelTopAnchor: (token) => cancelled.push(token),
+        onWarn: (message, details) => warnings.push([message, details]),
+      });
+      expect(cancelled).toEqual([8]);
+      expect(warnings).toEqual([]);
+
+      await settleSendQueuedNowAck({
+        ack: Promise.resolve({ status: "rejected", reasonCode: "guard.busy" }),
+        anchorToken: 9,
+        cancelTopAnchor: (token) => cancelled.push(token),
+        onWarn: (message, details) => warnings.push([message, details]),
+      });
+      expect(cancelled).toEqual([8, 9]);
+      expect(warnings).toEqual([
+        ["[v4-pane] sendQueuedNow 被拒绝: rejected guard.busy", undefined],
+      ]);
+    });
+
+    it("cancels anchor token and logs warning when sendQueuedNow promise rejects", async () => {
+      const cancelled: number[] = [];
+      const warnings: Array<[string, { error: string } | undefined]> = [];
+
+      await settleSendQueuedNowAck({
+        ack: Promise.reject(new Error("transport closed")),
+        anchorToken: 12,
+        cancelTopAnchor: (token) => cancelled.push(token),
+        onWarn: (message, details) => warnings.push([message, details]),
+      });
+
+      expect(cancelled).toEqual([12]);
+      expect(warnings).toEqual([
+        ["[v4-pane] sendQueuedNow 提交失败", { error: "transport closed" }],
+      ]);
+    });
+
+    it("logs warning without calling cancel when anchorToken is zero on rejection", async () => {
+      const cancelled: number[] = [];
+      const warnings: Array<[string, { error: string } | undefined]> = [];
+
+      await settleSendQueuedNowAck({
+        ack: Promise.reject("raw failure"),
+        anchorToken: 0,
+        cancelTopAnchor: (token) => cancelled.push(token),
+        onWarn: (message, details) => warnings.push([message, details]),
+      });
+
+      expect(cancelled).toEqual([]);
+      expect(warnings).toEqual([["[v4-pane] sendQueuedNow 提交失败", { error: "raw failure" }]]);
     });
   });
 });

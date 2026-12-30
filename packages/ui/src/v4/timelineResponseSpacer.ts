@@ -132,6 +132,35 @@ export function shouldCancelTopAnchorAfterCommandAck(status: string): boolean {
 }
 
 /**
+ * 处理 sendQueuedNow 命令 Promise 的结算结果：非 accepted ACK 或 Promise 拒绝时
+ * 撤销已登记的待置顶令牌并上报 warning，避免过期焦点令牌遗留。
+ */
+export function settleSendQueuedNowAck(options: {
+  ack: Promise<{ status: string; reasonCode?: string | null }>;
+  anchorToken: number;
+  cancelTopAnchor: (token: number) => void;
+  onWarn: (message: string, details?: { error: string }) => void;
+}): Promise<void> {
+  return options.ack
+    .then((result) => {
+      if (shouldCancelTopAnchorAfterCommandAck(result.status)) {
+        if (options.anchorToken > 0) options.cancelTopAnchor(options.anchorToken);
+        if (result.status !== "noop") {
+          options.onWarn(
+            `[v4-pane] sendQueuedNow 被拒绝: ${result.status} ${result.reasonCode ?? ""}`,
+          );
+        }
+      }
+    })
+    .catch((error: unknown) => {
+      if (options.anchorToken > 0) options.cancelTopAnchor(options.anchorToken);
+      options.onWarn("[v4-pane] sendQueuedNow 提交失败", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
+}
+
+/**
  * 判定编辑重发返回值是否属于不会替换当前时间线轮次的分支，命中时必须撤销待置顶令牌。
  */
 export function shouldCancelTopAnchorForEditResult(result?: {

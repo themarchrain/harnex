@@ -769,6 +769,171 @@ describe("ConversationTimeline response spacer integration", () => {
     expect(state.scrollTop).toBe(580);
   });
 
+  it("keeps a tall message pinned at the top inset across streaming commits and height updates until user scrolls", async () => {
+    const turn1 = makeTurnRows(1, 1, "历史");
+    const makeTallTurnRows = (assistantText: string): ConversationRow[] => [
+      {
+        turnId: "turn-2",
+        createdAt: 1_700_000_002_000,
+        createdAtSeq: 2,
+        rowId: 4,
+        kind: "turnHeader",
+        origin: "userInput",
+        state: "running",
+        startedAt: 1_700_000_002_000,
+      } as ConversationRow,
+      {
+        turnId: "turn-2",
+        createdAt: 1_700_000_002_000,
+        createdAtSeq: 2,
+        rowId: 5,
+        kind: "userInput",
+        origin: "realUser",
+        entityId: "user-2",
+        text: "超高多行消息",
+        actions: {},
+      } as ConversationRow,
+      {
+        turnId: "turn-2",
+        createdAt: 1_700_000_002_000,
+        createdAtSeq: 2,
+        rowId: 6,
+        kind: "assistantText",
+        entityId: "assistant-2",
+        state: "streaming",
+        text: assistantText,
+      } as ConversationRow,
+    ];
+    const topAnchorRef = { current: null as SubmittedTurnTopAnchorHandle | null };
+    const state: LayoutState = {
+      viewportHeight: 500,
+      dockHeight: 100,
+      historyHeight: 600,
+      liveTailHeight: 450,
+      headerHeight: 0,
+      scrollTop: 0,
+    };
+
+    await renderTimeline({
+      rows: turn1,
+      totalCount: turn1.length,
+      sessionKey: "session-tall-sticky",
+      scrollMemoryKey: "ws::session:session-tall-sticky",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    const scrollEl = document.querySelector(`[data-testid="${TID_V4_TIMELINE}"]`) as HTMLElement;
+    installLayoutMetrics(
+      scrollEl,
+      () => document.querySelector('[data-v4-response-spacer="true"]') as HTMLElement | null,
+      state,
+    );
+
+    topAnchorRef.current?.arm({ isDraft: false });
+    await renderTimeline({
+      rows: [...turn1, ...makeTallTurnRows("流式 1")],
+      totalCount: turn1.length + 3,
+      sessionKey: "session-tall-sticky",
+      scrollMemoryKey: "ws::session:session-tall-sticky",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    expect(getSpacerHeightPx()).toBe(0);
+    expect(state.scrollTop).toBe(580);
+
+    // Subsequent streaming commits grow the live tail: must stay pinned at top inset (580), not jump to bottom.
+    const liveTailEl = document.querySelector('[data-v4-live-tail="true"]') as HTMLElement;
+    state.liveTailHeight = 620;
+    await renderTimeline({
+      rows: [...turn1, ...makeTallTurnRows("流式 1 + 2")],
+      totalCount: turn1.length + 3,
+      sessionKey: "session-tall-sticky",
+      scrollMemoryKey: "ws::session:session-tall-sticky",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    expect(state.scrollTop).toBe(580);
+
+    state.liveTailHeight = 780;
+    await act(async () => {
+      triggerResize(liveTailEl, 780);
+    });
+    expect(state.scrollTop).toBe(580);
+
+    // If history above shifts taller before user scrolls, viewport tracks the tall message top inset.
+    state.historyHeight = 660;
+    await renderTimeline({
+      rows: [...turn1, ...makeTallTurnRows("流式 1 + 2 + 3")],
+      totalCount: turn1.length + 3,
+      sessionKey: "session-tall-sticky",
+      scrollMemoryKey: "ws::session:session-tall-sticky",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    expect(state.scrollTop).toBe(640);
+
+    // User active wheel scroll down releases the tall top-anchor hold so following resumes stick-to-bottom.
+    await act(async () => {
+      scrollEl.dispatchEvent(new WheelEvent("wheel", { deltaY: 120, bubbles: true }));
+    });
+    state.liveTailHeight = 900;
+    await renderTimeline({
+      rows: [...turn1, ...makeTallTurnRows("流式释放后")],
+      totalCount: turn1.length + 3,
+      sessionKey: "session-tall-sticky",
+      scrollMemoryKey: "ws::session:session-tall-sticky",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    // max scrollTop = (660 + 900 + 0 + 100) - 500 = 1160.
+    expect(state.scrollTop).toBe(1160);
+
+    // Re-anchor a tall turn, then verify user upscroll releases hold without snapping back to top or bottom.
+    const turn3 = makeTurnRows(3, 7, "第二个超高消息");
+    state.historyHeight = 1600;
+    state.liveTailHeight = 500;
+    topAnchorRef.current?.arm({ isDraft: false });
+    await renderTimeline({
+      rows: [...turn1, ...makeTallTurnRows("完成"), ...turn3],
+      totalCount: turn1.length + 6,
+      sessionKey: "session-tall-sticky",
+      scrollMemoryKey: "ws::session:session-tall-sticky",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    expect(getSpacerHeightPx()).toBe(0);
+    expect(state.scrollTop).toBe(1580);
+
+    await act(async () => {
+      scrollEl.dispatchEvent(new WheelEvent("wheel", { deltaY: -120, bubbles: true }));
+    });
+    state.scrollTop = 900;
+    state.liveTailHeight = 760;
+    await renderTimeline({
+      rows: [...turn1, ...makeTallTurnRows("完成"), ...turn3],
+      totalCount: turn1.length + 6,
+      sessionKey: "session-tall-sticky",
+      scrollMemoryKey: "ws::session:session-tall-sticky",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    expect(state.scrollTop).toBe(900);
+  });
+
   it("clears orphaned spacer when an unanchored turn advances and resumes stick-to-bottom", async () => {
     const turn1 = makeTurnRows(1, 1, "历史");
     const turn2 = makeTurnRows(2, 4, "手动发送");

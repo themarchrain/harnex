@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import {
   TID_WORKFLOWS_CREATE_VIA_CHAT,
@@ -50,8 +50,8 @@ interface SavedWorkflowProjectGroupProps {
   project: AutomationWorkspaceOption;
   /** 活动 workspace 的组带「当前」小标；只影响标记，不影响任何 target。 */
   isCurrent: boolean;
-  /** 页级刷新计数器；变化（非首挂）时本组绕过缓存重拉。 */
-  refreshSeq: number;
+  /** 向页注册异步刷新回调，卸载时执行返回函数注销。 */
+  onRegisterRefresh: (key: string, refresher: () => Promise<void>) => () => void;
   mode: SavedWorkflowGroupMode;
   onStateChange: (workspaceKey: string, state: SavedWorkflowGroupState) => void;
   onOpenDetail: (name: string) => void;
@@ -73,7 +73,7 @@ interface SavedWorkflowProjectGroupProps {
 export function SavedWorkflowProjectGroup({
   project,
   isCurrent,
-  refreshSeq,
+  onRegisterRefresh,
   mode,
   onStateChange,
   onOpenDetail,
@@ -128,13 +128,11 @@ export function SavedWorkflowProjectGroup({
     void refresh();
   }, [refresh]);
 
-  // 页级刷新：refreshSeq 变化（非首挂）时绕过缓存重拉。
-  const lastRefreshSeq = useRef(refreshSeq);
+  // 页级刷新：向页注册异步绕缓存重拉回调，卸载时注销。
+  const refreshBypassCache = useCallback(() => refresh({ bypassCache: true }), [refresh]);
   useEffect(() => {
-    if (lastRefreshSeq.current === refreshSeq) return;
-    lastRefreshSeq.current = refreshSeq;
-    void refresh({ bypassCache: true });
-  }, [refresh, refreshSeq]);
+    return onRegisterRefresh(workspaceKey, refreshBypassCache);
+  }, [onRegisterRefresh, refreshBypassCache, workspaceKey]);
 
   useSavedWorkflowsDirectoryWatch({
     fileWatcherService,

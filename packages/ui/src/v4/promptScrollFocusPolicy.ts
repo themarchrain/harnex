@@ -4,16 +4,18 @@ import type { ConversationComposerSendOptions } from "@/v4/ConversationComposer.
 export interface PromptScrollFocusPolicyInput {
   draftMode: boolean;
   inputRoutingMode: InputRouting["mode"] | null;
+  requestedDelivery?: ConversationComposerSendOptions["requestedDelivery"];
   heldQueueDisposition?: ConversationComposerSendOptions["heldQueueDisposition"];
 }
 
 /**
- * 新 prompt 只有真正走立即发送路径时才聚焦时间线底部。
- * 原因：enqueue 表达未来意图，用户此刻可能正在阅读上文，入队不能抢走阅读位置；
- * held choice 的两个显式 disposition 都会立即 startNow，因此与普通直发相同。
+ * 新 prompt 只有真正走立即发送路径时才聚焦时间线底部或触发置顶。
+ * 原因：显式 requestedDelivery 优先反映本次发送意图（queue/guide 不抢阅读位置，startNow 立即聚焦）；
+ * 未指定 requestedDelivery 时，held choice 的显式 disposition 会立即 startNow，其余按路由模式裁决。
  */
 export function shouldFocusTimelineAfterComposerSend(input: PromptScrollFocusPolicyInput): boolean {
   if (input.draftMode) return true;
+  if (input.requestedDelivery !== undefined) return input.requestedDelivery === "startNow";
   if (input.heldQueueDisposition) return true;
   return input.inputRoutingMode === "startNow";
 }

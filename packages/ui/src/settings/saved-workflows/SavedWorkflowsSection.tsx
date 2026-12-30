@@ -116,9 +116,29 @@ export function SavedWorkflowsSection({
   );
 
   const [view, setView] = useState<SavedWorkflowsView>({ mode: "list" });
-  const [refreshSeq, setRefreshSeq] = useState(0);
+  const refreshersRef = useRef<Map<string, () => Promise<void>>>(new Map());
   const [readiness, setReadiness] = useState<Record<string, SavedWorkflowGroupState>>({});
   const { refreshing, startRefresh } = useMinimumRefreshFeedback();
+
+  const registerRefresher = useCallback((key: string, refresher: () => Promise<void>) => {
+    refreshersRef.current.set(key, refresher);
+    return () => {
+      if (refreshersRef.current.get(key) === refresher) refreshersRef.current.delete(key);
+    };
+  }, []);
+  const refreshAllGroups = useCallback(async (): Promise<void> => {
+    const callbacks = [...refreshersRef.current.values()];
+    if (callbacks.length === 0) return;
+    await Promise.allSettled(
+      callbacks.map((fn) => {
+        try {
+          return Promise.resolve(fn());
+        } catch (error) {
+          return Promise.reject(error);
+        }
+      }),
+    );
+  }, []);
 
   // 活动 workspace（由调用方以 prop 传入）：打「当前」标记、全局组默认落点与全局空态的创建目标。
   const activeKey = useMemo(
@@ -149,7 +169,9 @@ export function SavedWorkflowsSection({
 
   // 全局组「移到项目…」搬走一份文件后两组都要重拉。项目组没有会改动两组内容的动作（「提升为全局」
   // 只是开会话，全局档由模型另存，靠全局组的目录监听自然出现），所以只有全局组回调它。
-  const handleMoved = useCallback(() => setRefreshSeq((seq) => seq + 1), []);
+  const handleMoved = useCallback(() => {
+    void refreshAllGroups();
+  }, [refreshAllGroups]);
 
   // 深链：把 openWorkflow 落到对应详情页，然后消费。project 不在候选里就只消费不跳转。
   const consumedRef = useRef<SavedWorkflowsOpenTarget | null>(null);
@@ -205,7 +227,7 @@ export function SavedWorkflowsSection({
   }, [emptyCardTarget, locale, onCreateViaChat]);
 
   const globalGroupCommonProps = {
-    refreshSeq,
+    onRegisterRefresh: registerRefresher,
     onStateChange: handleStateChange,
     onNavigateToLaunchedRun,
     onCreateViaChat,
@@ -235,7 +257,7 @@ export function SavedWorkflowsSection({
           key={view.workspaceKey}
           project={project}
           isCurrent={activeKey === view.workspaceKey}
-          refreshSeq={refreshSeq}
+          onRegisterRefresh={registerRefresher}
           mode={{ kind: "detail", name: view.name }}
           onStateChange={handleStateChange}
           onOpenDetail={(name) =>
@@ -311,7 +333,7 @@ export function SavedWorkflowsSection({
               aria-label={intl.formatMessage({ id: "workflows.hub.refresh" })}
               data-testid={TID_WORKFLOWS_REFRESH}
               disabled={refreshing}
-              onClick={() => startRefresh(() => setRefreshSeq((seq) => seq + 1))}
+              onClick={() => startRefresh(refreshAllGroups)}
             >
               {refreshing ? (
                 <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
@@ -378,7 +400,7 @@ export function SavedWorkflowsSection({
               key={workspaceKey}
               project={project}
               isCurrent={activeKey === workspaceKey}
-              refreshSeq={refreshSeq}
+              onRegisterRefresh={registerRefresher}
               mode={{ kind: "list" }}
               onStateChange={handleStateChange}
               onOpenDetail={(name) =>

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useEffect } from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,6 +23,14 @@ const mocks = vi.hoisted(() => ({
   appUsageLifetimeRefresh: vi.fn(),
   worktreeList: vi.fn(),
   worktreeMeasure: vi.fn(),
+  savedWorkflowProjects: [] as Array<{
+    projectId: string;
+    hostId: string;
+    label: string;
+    workspacePath: string;
+  }>,
+  globalRefreshImpl: null as null | (() => Promise<void>),
+  projectRefreshImpls: new Map<string, () => Promise<void>>(),
 }));
 
 vi.mock("@/hooks/useUsageStats.js", () => ({
@@ -55,7 +64,7 @@ vi.mock("@/settings/usage-stats/AppUsageModelUsagePieChart.js", () => ({
 }));
 
 vi.mock("@/project-sidebar/useSavedWorkflowProjectOptions.js", () => ({
-  useSavedWorkflowProjectOptions: () => [],
+  useSavedWorkflowProjectOptions: () => mocks.savedWorkflowProjects,
 }));
 
 vi.mock("@/hooks/useDynamicWorkflowAvailability.js", () => ({
@@ -68,11 +77,38 @@ vi.mock("@/store/TabStoreProvider.js", () => ({
 }));
 
 vi.mock("@/settings/saved-workflows/SavedWorkflowGlobalGroup.js", () => ({
-  SavedWorkflowGlobalGroup: () => <div data-testid="mock-global-group" />,
+  SavedWorkflowGlobalGroup: ({
+    onRegisterRefresh,
+  }: {
+    onRegisterRefresh: (key: string, refresher: () => Promise<void>) => () => void;
+  }) => {
+    useEffect(() => {
+      const refresher = () =>
+        mocks.globalRefreshImpl ? mocks.globalRefreshImpl() : Promise.resolve();
+      return onRegisterRefresh("global", refresher);
+    }, [onRegisterRefresh]);
+    return <div data-testid="mock-global-group" />;
+  },
 }));
 
 vi.mock("@/settings/saved-workflows/SavedWorkflowProjectGroup.js", () => ({
-  SavedWorkflowProjectGroup: () => <div data-testid="mock-project-group" />,
+  SavedWorkflowProjectGroup: ({
+    project,
+    onRegisterRefresh,
+  }: {
+    project: { workspacePath: string };
+    onRegisterRefresh: (key: string, refresher: () => Promise<void>) => () => void;
+  }) => {
+    useEffect(() => {
+      const key = project.workspacePath;
+      const refresher = () => {
+        const impl = mocks.projectRefreshImpls.get(key);
+        return impl ? impl() : Promise.resolve();
+      };
+      return onRegisterRefresh(key, refresher);
+    }, [onRegisterRefresh, project.workspacePath]);
+    return <div data-testid="mock-project-group" />;
+  },
 }));
 
 vi.mock("@/settings-scope/index.js", () => ({
@@ -163,6 +199,9 @@ beforeEach(() => {
   mocks.appUsageLifetimeRefresh.mockReset();
   mocks.worktreeList.mockReset();
   mocks.worktreeMeasure.mockReset();
+  mocks.savedWorkflowProjects = [];
+  mocks.globalRefreshImpl = null;
+  mocks.projectRefreshImpls.clear();
 });
 
 afterEach(async () => {
@@ -446,6 +485,90 @@ describe("Settings refresh buttons alignment", () => {
     });
     expect(button.disabled).toBe(false);
     expect(button.querySelector("svg.animate-spin")).toBeNull();
+  });
+
+  it("waits for all mounted SavedWorkflowsSection group refreshes before restoring the button", async () => {
+    const globalDeferred = createDeferred();
+    const projectADeferred = createDeferred();
+    const projectBDeferred = createDeferred();
+    const projectACall = vi.fn(() => projectADeferred.promise);
+    const projectBCall = vi.fn(() => projectBDeferred.promise);
+    const globalCall = vi.fn(() => globalDeferred.promise);
+
+    mocks.savedWorkflowProjects = [
+      { projectId: "p1", hostId: "local", label: "A", workspacePath: "/tmp/wf-a" },
+      { projectId: "p2", hostId: "local", label: "B", workspacePath: "/tmp/wf-b" },
+    ];
+    mocks.globalRefreshImpl = globalCall;
+    mocks.projectRefreshImpls.set("/tmp/wf-a", projectACall);
+    mocks.projectRefreshImpls.set("/tmp/wf-b", projectBCall);
+
+    await mountElement(<SavedWorkflowsSection />);
+    const button = mounted!.container.querySelector(
+      'button[aria-label*="刷新"]',
+    ) as HTMLButtonElement;
+
+    await act(async () => {
+      button.click();
+      button.click();
+      vi.advanceTimersByTime(MINIMUM_REFRESH_FEEDBACK_MS + 150);
+      await Promise.resolve();
+    });
+    expect(globalCall).toHaveBeenCalledTimes(1);
+    expect(projectACall).toHaveBeenCalledTimes(1);
+    expect(projectBCall).toHaveBeenCalledTimes(1);
+    expect(button.disabled).toBe(true);
+    expect(button.querySelector("svg.animate-spin")).not.toBeNull();
+
+    // Reject one group and resolve another while project B is still pending -> must stay disabled.
+    await act(async () => {
+      globalDeferred.reject(new Error("global refresh failed"));
+      projectADeferred.resolve();
+      await Promise.resolve();
+    });
+    expect(button.disabled).toBe(true);
+    expect(button.querySelector("svg.animate-spin")).not.toBeNull();
+
+    // Once the last pending group resolves past 350ms, the button recovers.
+    await act(async () => {
+      projectBDeferred.resolve();
+      await Promise.resolve();
+    });
+    expect(button.disabled).toBe(false);
+    expect(button.querySelector("svg.animate-spin")).toBeNull();
+
+    // Unmounting project B unregisters its refresher so the next refresh only calls mounted groups.
+    const nextGlobal = createDeferred();
+    const nextProjectA = createDeferred();
+    globalCall.mockReturnValueOnce(nextGlobal.promise);
+    projectACall.mockReturnValueOnce(nextProjectA.promise);
+    mocks.savedWorkflowProjects = [
+      { projectId: "p1", hostId: "local", label: "A", workspacePath: "/tmp/wf-a" },
+    ];
+    await act(async () => {
+      mounted!.root.render(
+        <TooltipProvider>
+          <ZCodeIntlProvider initialLocale="zh-CN">
+            <SavedWorkflowsSection />
+          </ZCodeIntlProvider>
+        </TooltipProvider>,
+      );
+    });
+    await act(async () => {
+      button.click();
+      await Promise.resolve();
+    });
+    expect(globalCall).toHaveBeenCalledTimes(2);
+    expect(projectACall).toHaveBeenCalledTimes(2);
+    expect(projectBCall).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      nextGlobal.resolve();
+      nextProjectA.resolve();
+      vi.advanceTimersByTime(MINIMUM_REFRESH_FEEDBACK_MS);
+      await Promise.resolve();
+    });
+    expect(button.disabled).toBe(false);
   });
 
   it("spins and disables WorktreesSettingsSection refresh for at least 350ms", async () => {

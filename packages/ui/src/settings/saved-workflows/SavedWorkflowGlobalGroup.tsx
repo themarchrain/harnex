@@ -27,8 +27,8 @@ import type {
 } from "@/settings/saved-workflows/savedWorkflowContract.js";
 
 interface SavedWorkflowGlobalGroupProps {
-  /** 页级刷新计数器；变化（非首挂）时绕过缓存重拉。 */
-  refreshSeq: number;
+  /** 向页注册异步刷新回调，卸载时执行返回函数注销。 */
+  onRegisterRefresh: (key: string, refresher: () => Promise<void>) => () => void;
   mode: SavedWorkflowGroupMode;
   onStateChange: (key: "global", state: SavedWorkflowGroupState) => void;
   onOpenDetail: (name: string) => void;

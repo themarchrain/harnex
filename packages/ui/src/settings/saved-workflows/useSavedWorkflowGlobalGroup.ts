@@ -1,6 +1,6 @@
 // 全局工作流组的状态与动作。抽成 hook 让组件文件守住
 // max-lines 400；载体是 `useServices().zcodeAgentService`，RPC 一律带 `{ scope: "global" }`。
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ZCodeSavedWorkflowEntry, ZCodeSavedWorkflowRun } from "@zcode/shared";
 import { toast } from "@/components/ui/toast.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
@@ -34,7 +34,7 @@ import type {
 import { selectSavedWorkflowState, useSavedWorkflowStore } from "@/store/savedWorkflowStore.js";
 
 interface UseSavedWorkflowGlobalGroupParams {
-  refreshSeq: number;
+  onRegisterRefresh: (key: string, refresher: () => Promise<void>) => () => void;
   mode: SavedWorkflowGroupMode;
   onStateChange: (key: "global", state: { loaded: boolean; empty: boolean; count: number }) => void;
   onOpenDetail: (name: string) => void;
@@ -51,7 +51,7 @@ interface UseSavedWorkflowGlobalGroupParams {
 }
 
 export function useSavedWorkflowGlobalGroup({
-  refreshSeq,
+  onRegisterRefresh,
   mode,
   onStateChange,
   onOpenDetail,
@@ -89,12 +89,10 @@ export function useSavedWorkflowGlobalGroup({
     void refresh();
   }, [refresh]);
 
-  const lastRefreshSeq = useRef(refreshSeq);
+  const refreshBypassCache = useCallback(() => refresh({ bypassCache: true }), [refresh]);
   useEffect(() => {
-    if (lastRefreshSeq.current === refreshSeq) return;
-    lastRefreshSeq.current = refreshSeq;
-    void refresh({ bypassCache: true });
-  }, [refresh, refreshSeq]);
+    return onRegisterRefresh("global", refreshBypassCache);
+  }, [onRegisterRefresh, refreshBypassCache]);
 
   // 目录监听：list 回的绝对目录（`~/.harnex/workflows`）本机可直接 watch。
   useSavedWorkflowsDirectoryWatch({

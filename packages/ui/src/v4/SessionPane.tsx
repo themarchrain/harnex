@@ -147,6 +147,7 @@ import {
   type SubmittedTurnTopAnchorHandle,
 } from "@/v4/ConversationTimeline.js";
 import {
+  settleSendQueuedNowAck,
   shouldArmTopAnchorForSubmissionKind,
   shouldCancelTopAnchorAfterCommandAck,
   shouldCancelTopAnchorForEditResult,
@@ -3110,6 +3111,7 @@ export function SessionPane({
       const shouldFocusLatest = shouldFocusTimelineAfterComposerSend({
         draftMode: sessionId === null,
         inputRoutingMode: snapshotRef.current?.inputRouting.mode ?? null,
+        requestedDelivery: options?.requestedDelivery,
         heldQueueDisposition: options?.heldQueueDisposition,
       });
       const shouldArmTopAnchor = shouldFocusLatest && scrollSentMessageToTopEnabled;
@@ -3681,15 +3683,17 @@ export function SessionPane({
         focusTimelineToLatest();
       }
       const ack = dispatchCommand("sendQueuedNow", { queueItemId }, sessionId, current.revision);
-      void ack.then((result) => {
-        if (shouldCancelTopAnchorAfterCommandAck(result.status)) {
-          if (anchorToken > 0) timelineTopAnchorRef.current?.cancel(anchorToken);
-          if (result.status !== "noop") {
-            logger.warn(
-              `[v4-pane] sendQueuedNow 被拒绝: ${result.status} ${result.reasonCode ?? ""}`,
-            );
+      void settleSendQueuedNowAck({
+        ack,
+        anchorToken,
+        cancelTopAnchor: (token) => timelineTopAnchorRef.current?.cancel(token),
+        onWarn: (message, details) => {
+          if (details) {
+            logger.warn(message, details);
+          } else {
+            logger.warn(message);
           }
-        }
+        },
       });
     },
     [dispatchCommand, focusTimelineToLatest, scrollSentMessageToTopEnabled, sessionId],
