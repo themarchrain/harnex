@@ -113,23 +113,44 @@ describe("data portability settings navigation, search, and i18n wiring", () => 
     ]);
   });
 
-  it("registers desktop-only settings search entries", () => {
-    const backupEntry = SETTINGS_SEARCH_ITEMS.find(
-      (item) => item.id === "settings.backupRestore.nav",
-    );
-    const migrationEntry = SETTINGS_SEARCH_ITEMS.find(
-      (item) => item.id === "settings.dataMigration.nav",
-    );
-    expect(backupEntry).toEqual({
-      id: "settings.backupRestore.nav",
+  it("registers card-level desktop-only settings search entries without duplicating section nav items", () => {
+    expect(
+      SETTINGS_SEARCH_ITEMS.find((item) => item.id === "settings.backupRestore.nav"),
+    ).toBeUndefined();
+    expect(
+      SETTINGS_SEARCH_ITEMS.find((item) => item.id === "settings.dataMigration.nav"),
+    ).toBeUndefined();
+
+    expect(
+      SETTINGS_SEARCH_ITEMS.find((item) => item.id === "settings.backupRestore.export.title"),
+    ).toEqual({
+      id: "settings.backupRestore.export.title",
       section: "backupRestore",
-      description: "settings.backupRestore.description",
+      description: "settings.backupRestore.export.description",
       visibility: "desktop",
     });
-    expect(migrationEntry).toEqual({
-      id: "settings.dataMigration.nav",
+    expect(
+      SETTINGS_SEARCH_ITEMS.find((item) => item.id === "settings.backupRestore.restore.title"),
+    ).toEqual({
+      id: "settings.backupRestore.restore.title",
+      section: "backupRestore",
+      description: "settings.backupRestore.restore.description",
+      visibility: "desktop",
+    });
+    expect(
+      SETTINGS_SEARCH_ITEMS.find((item) => item.id === "settings.dataMigration.zcode.title"),
+    ).toEqual({
+      id: "settings.dataMigration.zcode.title",
       section: "dataMigration",
-      description: "settings.dataMigration.description",
+      description: "settings.dataMigration.zcode.description",
+      visibility: "desktop",
+    });
+    expect(
+      SETTINGS_SEARCH_ITEMS.find((item) => item.id === "settings.dataMigration.external.title"),
+    ).toEqual({
+      id: "settings.dataMigration.external.title",
+      section: "dataMigration",
+      description: "settings.dataMigration.external.description",
       visibility: "desktop",
     });
   });

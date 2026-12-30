@@ -410,15 +410,27 @@ export const SETTINGS_SEARCH_ITEMS = [
     visibility: "desktop",
   },
   {
-    id: "settings.backupRestore.nav",
+    id: "settings.backupRestore.export.title",
     section: "backupRestore",
-    description: "settings.backupRestore.description",
+    description: "settings.backupRestore.export.description",
     visibility: "desktop",
   },
   {
-    id: "settings.dataMigration.nav",
+    id: "settings.backupRestore.restore.title",
+    section: "backupRestore",
+    description: "settings.backupRestore.restore.description",
+    visibility: "desktop",
+  },
+  {
+    id: "settings.dataMigration.zcode.title",
     section: "dataMigration",
-    description: "settings.dataMigration.description",
+    description: "settings.dataMigration.zcode.description",
+    visibility: "desktop",
+  },
+  {
+    id: "settings.dataMigration.external.title",
+    section: "dataMigration",
+    description: "settings.dataMigration.external.description",
     visibility: "desktop",
   },
 ] as const satisfies readonly {
