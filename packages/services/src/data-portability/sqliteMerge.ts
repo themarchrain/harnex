@@ -437,9 +437,20 @@ export async function previewSqliteMerge(
   }
 }
 
+const SQLITE_SIDECAR_SUFFIXES = ["-journal", "-wal", "-shm"] as const;
+
+async function removeSqliteFileSet(dbPath: string): Promise<void> {
+  for (const filePath of [dbPath, ...SQLITE_SIDECAR_SUFFIXES.map((s) => `${dbPath}${s}`)]) {
+    await rm(filePath, { force: true }).catch(() => undefined);
+  }
+}
+
 /**
  * 在单一写事务内将源库快照按外键顺序与动态列交集 `INSERT OR IGNORE` 合并到目标库。
  * 重复执行幂等，不会覆盖或删除目标库既有行。
+ * 目标文件不存在或 `main` 库中没有用户表时视为全新目标：复制源库完整 schema 并跳过项目重映射。
+ * 若目标文件在本次调用前不存在且合并失败，关闭连接后删除本次创建的主库及
+ * `-journal`/`-wal`/`-shm` 伴随文件，再抛出原始错误，保证重试时仍按全新目标处理。
  */
 export async function applySqliteMerge(
   sourceDbPath: string,
@@ -450,7 +461,6 @@ export async function applySqliteMerge(
   const resolvedTarget = resolve(targetDbPath);
   const tempDir = await mkdtemp(join(tmpdir(), "harnex-sqlite-merge-"));
   const sourceSnapshotPath = join(tempDir, "source-snapshot.sqlite");
-  const warnings: string[] = [];
 
   try {
     await createConsistentSqliteSnapshot(resolvedSource, sourceSnapshotPath);
@@ -458,106 +468,122 @@ export async function applySqliteMerge(
     if (!targetExists) {
       await mkdir(dirname(resolvedTarget), { recursive: true });
     }
-
-    const targetDb = new DatabaseSync(resolvedTarget);
-    let attached = false;
-    let inTransaction = false;
     try {
-      if (targetExists) {
-        remapConflictingProjectsInSnapshot(sourceSnapshotPath, targetDb);
-      }
-      targetDb.exec(`ATTACH DATABASE '${escapeSqlString(sourceSnapshotPath)}' AS src`);
-      attached = true;
-      targetDb.exec("PRAGMA foreign_keys = ON");
-      targetDb.exec("BEGIN IMMEDIATE");
-      inTransaction = true;
-
-      if (!targetExists) {
-        copyFullSchemaAndLedgersFromAttachedSource(targetDb);
-      }
-
-      const sourceTables = listTables(targetDb, "src");
-      const targetTables = listTables(targetDb, "main");
-      const hasSessionPurgeSessionId =
-        targetTables.has("session_purge") &&
-        hasColumns(targetDb, "main", "session_purge", ["session_id"]);
-      const stats: SqliteTableMergeStat[] = [];
-
-      for (const table of options.tables) {
-        if (
-          options.excludedTables.has(table) ||
-          !sourceTables.has(table) ||
-          !targetTables.has(table)
-        ) {
-          continue;
-        }
-        const sourceCols = readTableColumns(targetDb, "src", table);
-        const targetCols = readTableColumns(targetDb, "main", table);
-        const { commonCols, missingRequiredTargetCols } = resolveCommonColumns(
-          sourceCols,
-          targetCols,
-        );
-        if (commonCols.length === 0) {
-          warnings.push(`Skipped table ${table}: no common columns`);
-          continue;
-        }
-        if (missingRequiredTargetCols.length > 0) {
-          warnings.push(
-            `Skipped table ${table}: missing required target columns (${missingRequiredTargetCols.join(", ")})`,
-          );
-          continue;
-        }
-
-        const quotedTable = quoteIdentifier(table);
-        const countRow = targetDb
-          .prepare(`SELECT COUNT(*) AS count FROM src.${quotedTable}`)
-          .get() as { count: number | bigint };
-        const sourceRows = toCount(countRow?.count);
-        const colListSql = commonCols.map(quoteIdentifier).join(", ");
-        const commonColSet = new Set(commonCols);
-        const purgeGuard = buildPurgeGuardPredicate(
-          table,
-          targetTables,
-          commonColSet,
-          hasSessionPurgeSessionId,
-        );
-        const whereSql = purgeGuard ? ` WHERE ${purgeGuard}` : "";
-        const result = targetDb
-          .prepare(
-            `INSERT OR IGNORE INTO main.${quotedTable} (${colListSql}) SELECT ${colListSql} FROM src.${quotedTable}${whereSql}`,
-          )
-          .run();
-        const willAdd = toCount(result.changes);
-        const willSkip = Math.max(0, sourceRows - willAdd);
-        stats.push({ table, sourceRows, willAdd, willSkip });
-      }
-
-      targetDb.exec("COMMIT");
-      inTransaction = false;
-      targetDb.exec("DETACH DATABASE src");
-      attached = false;
-      return summarizeTables(stats, warnings);
+      return mergeSnapshotIntoTarget(sourceSnapshotPath, resolvedTarget, options);
     } catch (error) {
-      if (inTransaction) {
-        try {
-          targetDb.exec("ROLLBACK");
-        } catch {
-          // ignore rollback errors so original failure surfaces
-        }
-      }
-      if (attached) {
-        try {
-          targetDb.exec("DETACH DATABASE src");
-        } catch {
-          // ignore detach errors during unwind
-        }
+      if (!targetExists) {
+        await removeSqliteFileSet(resolvedTarget);
       }
       throw error;
-    } finally {
-      targetDb.close();
     }
   } finally {
     await rm(tempDir, { recursive: true, force: true });
+  }
+}
+
+function mergeSnapshotIntoTarget(
+  sourceSnapshotPath: string,
+  resolvedTarget: string,
+  options: SqliteMergeOptions,
+): SqliteMergeResult {
+  const warnings: string[] = [];
+  const targetDb = new DatabaseSync(resolvedTarget);
+  let attached = false;
+  let inTransaction = false;
+  try {
+    const freshTarget = listTables(targetDb, "main").size === 0;
+    if (!freshTarget) {
+      remapConflictingProjectsInSnapshot(sourceSnapshotPath, targetDb);
+    }
+    targetDb.exec(`ATTACH DATABASE '${escapeSqlString(sourceSnapshotPath)}' AS src`);
+    attached = true;
+    targetDb.exec("PRAGMA foreign_keys = ON");
+    targetDb.exec("BEGIN IMMEDIATE");
+    inTransaction = true;
+
+    if (freshTarget) {
+      copyFullSchemaAndLedgersFromAttachedSource(targetDb);
+    }
+
+    const sourceTables = listTables(targetDb, "src");
+    const targetTables = listTables(targetDb, "main");
+    const hasSessionPurgeSessionId =
+      targetTables.has("session_purge") &&
+      hasColumns(targetDb, "main", "session_purge", ["session_id"]);
+    const stats: SqliteTableMergeStat[] = [];
+
+    for (const table of options.tables) {
+      if (
+        options.excludedTables.has(table) ||
+        !sourceTables.has(table) ||
+        !targetTables.has(table)
+      ) {
+        continue;
+      }
+      const sourceCols = readTableColumns(targetDb, "src", table);
+      const targetCols = readTableColumns(targetDb, "main", table);
+      const { commonCols, missingRequiredTargetCols } = resolveCommonColumns(
+        sourceCols,
+        targetCols,
+      );
+      if (commonCols.length === 0) {
+        warnings.push(`Skipped table ${table}: no common columns`);
+        continue;
+      }
+      if (missingRequiredTargetCols.length > 0) {
+        warnings.push(
+          `Skipped table ${table}: missing required target columns (${missingRequiredTargetCols.join(", ")})`,
+        );
+        continue;
+      }
+
+      const quotedTable = quoteIdentifier(table);
+      const countRow = targetDb
+        .prepare(`SELECT COUNT(*) AS count FROM src.${quotedTable}`)
+        .get() as { count: number | bigint };
+      const sourceRows = toCount(countRow?.count);
+      const colListSql = commonCols.map(quoteIdentifier).join(", ");
+      const commonColSet = new Set(commonCols);
+      const purgeGuard = buildPurgeGuardPredicate(
+        table,
+        targetTables,
+        commonColSet,
+        hasSessionPurgeSessionId,
+      );
+      const whereSql = purgeGuard ? ` WHERE ${purgeGuard}` : "";
+      const result = targetDb
+        .prepare(
+          `INSERT OR IGNORE INTO main.${quotedTable} (${colListSql}) SELECT ${colListSql} FROM src.${quotedTable}${whereSql}`,
+        )
+        .run();
+      const willAdd = toCount(result.changes);
+      const willSkip = Math.max(0, sourceRows - willAdd);
+      stats.push({ table, sourceRows, willAdd, willSkip });
+    }
+
+    targetDb.exec("COMMIT");
+    inTransaction = false;
+    targetDb.exec("DETACH DATABASE src");
+    attached = false;
+    return summarizeTables(stats, warnings);
+  } catch (error) {
+    if (inTransaction) {
+      try {
+        targetDb.exec("ROLLBACK");
+      } catch {
+        // ignore rollback errors so original failure surfaces
+      }
+    }
+    if (attached) {
+      try {
+        targetDb.exec("DETACH DATABASE src");
+      } catch {
+        // ignore detach errors during unwind
+      }
+    }
+    throw error;
+  } finally {
+    targetDb.close();
   }
 }
 
@@ -576,74 +602,13 @@ export interface SessionsDualDbMergeResult {
   warnings: string[];
 }
 
-interface TasksIndexRollbackState {
-  targetPath: string;
-  existed: boolean;
-  backupMainPath: string;
-  sidecars: Array<{ path: string; existed: boolean; backupPath: string }>;
-}
-
-async function captureTasksIndexRollbackState(
-  targetPath: string,
-  rollbackDir: string,
-): Promise<TasksIndexRollbackState> {
-  const backupMainPath = join(rollbackDir, "tasks-index.sqlite");
-  const existed = await assertRegularFileIfPresent(targetPath, false);
-  const sidecars: TasksIndexRollbackState["sidecars"] = [];
-  if (existed) {
-    await copyFile(targetPath, backupMainPath);
-    for (const suffix of ["-wal", "-shm"] as const) {
-      const sidecarPath = `${targetPath}${suffix}`;
-      const backupPath = join(rollbackDir, `tasks-index.sqlite${suffix}`);
-      const sidecarExists = await assertRegularFileIfPresent(sidecarPath, false);
-      if (sidecarExists) {
-        await copyFile(sidecarPath, backupPath);
-      }
-      sidecars.push({ path: sidecarPath, existed: sidecarExists, backupPath });
-    }
-  }
-  return { targetPath, existed, backupMainPath, sidecars };
-}
-
-async function restoreTasksIndexRollbackState(state: TasksIndexRollbackState): Promise<void> {
-  if (!state.existed) {
-    await rm(state.targetPath, { force: true });
-    await rm(`${state.targetPath}-wal`, { force: true });
-    await rm(`${state.targetPath}-shm`, { force: true });
-    return;
-  }
-  const staged: Array<{ tmpPath: string; destPath: string }> = [];
-  try {
-    const tag = `${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}`;
-    const tmpMain = join(
-      dirname(state.targetPath),
-      `.${basename(state.targetPath)}.${tag}.rollback`,
-    );
-    await copyFile(state.backupMainPath, tmpMain);
-    staged.push({ tmpPath: tmpMain, destPath: state.targetPath });
-    for (const sidecar of state.sidecars) {
-      if (!sidecar.existed) {
-        await rm(sidecar.path, { force: true });
-        continue;
-      }
-      const tmpSidecar = join(dirname(sidecar.path), `.${basename(sidecar.path)}.${tag}.rollback`);
-      await copyFile(sidecar.backupPath, tmpSidecar);
-      staged.push({ tmpPath: tmpSidecar, destPath: sidecar.path });
-    }
-    for (const item of staged) {
-      await rename(item.tmpPath, item.destPath);
-    }
-  } finally {
-    await Promise.all(
-      staged.map((item) => rm(item.tmpPath, { force: true }).catch(() => undefined)),
-    );
-  }
-}
-
 /**
- * 协调 `tasks-index.sqlite` 与 `cli/db/db.sqlite` 的双库增量合并：
- * 在写入前备份目标 `tasks-index.sqlite`（含 `-wal`/`-shm`），若后续 `cli/db/db.sqlite` 合并失败，
- * 自动恢复目标 `tasks-index.sqlite` 至合并前原状（原不存在则清理新建主库及伴随文件）后再抛出原始错误。
+ * 协调 `cli/db/db.sqlite` 与 `tasks-index.sqlite` 的双库增量合并，先合并 CLI 库，后合并 tasks-index。
+ * 两库之间没有跨库外键、触发器或写入前置条件，每个库各自在单一写事务内提交，且不对任何在用数据库文件
+ * 做复制或替换。失败语义：
+ * - CLI 合并失败时其事务已回滚，tasks-index 尚未写入，直接抛出原始错误；
+ * - CLI 已提交而 tasks-index 合并失败时抛出原始错误，重试时 CLI 库由 `INSERT OR IGNORE` 跳过已有行，
+ *   tasks-index 幂等补齐，两库最终数据完整且无重复行。
  */
 export async function applySessionsDualDbMerge(
   input: SessionsDualDbMergeInput,
@@ -653,44 +618,17 @@ export async function applySessionsDualDbMerge(
   if (!sourceTasks && !sourceCli) {
     return { tasksIndex: null, cliDb: null, totalWillAdd: 0, totalWillSkip: 0, warnings: [] };
   }
-  const resolvedTargetTasks = resolve(input.targetTasksIndexPath);
-  const rollbackDir = sourceTasks
-    ? await mkdtemp(join(tmpdir(), "harnex-sessions-rollback-"))
+  const cliDb = sourceCli
+    ? await applySqliteMerge(sourceCli, input.targetCliDbPath, CLI_DB_MERGE_OPTIONS)
     : null;
-  try {
-    const rollbackState =
-      sourceTasks && rollbackDir
-        ? await captureTasksIndexRollbackState(resolvedTargetTasks, rollbackDir)
-        : null;
-    let tasksIndex: SqliteMergeResult | null = null;
-    let cliDb: SqliteMergeResult | null = null;
-    try {
-      if (sourceTasks) {
-        tasksIndex = await applySqliteMerge(
-          sourceTasks,
-          resolvedTargetTasks,
-          TASKS_INDEX_MERGE_OPTIONS,
-        );
-      }
-      if (sourceCli) {
-        cliDb = await applySqliteMerge(sourceCli, input.targetCliDbPath, CLI_DB_MERGE_OPTIONS);
-      }
-    } catch (error) {
-      if (rollbackState) {
-        await restoreTasksIndexRollbackState(rollbackState);
-      }
-      throw error;
-    }
-    return {
-      tasksIndex,
-      cliDb,
-      totalWillAdd: (tasksIndex?.totalWillAdd ?? 0) + (cliDb?.totalWillAdd ?? 0),
-      totalWillSkip: (tasksIndex?.totalWillSkip ?? 0) + (cliDb?.totalWillSkip ?? 0),
-      warnings: [...(tasksIndex?.warnings ?? []), ...(cliDb?.warnings ?? [])],
-    };
-  } finally {
-    if (rollbackDir) {
-      await rm(rollbackDir, { recursive: true, force: true }).catch(() => undefined);
-    }
-  }
+  const tasksIndex = sourceTasks
+    ? await applySqliteMerge(sourceTasks, input.targetTasksIndexPath, TASKS_INDEX_MERGE_OPTIONS)
+    : null;
+  return {
+    tasksIndex,
+    cliDb,
+    totalWillAdd: (tasksIndex?.totalWillAdd ?? 0) + (cliDb?.totalWillAdd ?? 0),
+    totalWillSkip: (tasksIndex?.totalWillSkip ?? 0) + (cliDb?.totalWillSkip ?? 0),
+    warnings: [...(tasksIndex?.warnings ?? []), ...(cliDb?.warnings ?? [])],
+  };
 }

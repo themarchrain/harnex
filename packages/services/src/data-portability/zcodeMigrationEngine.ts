@@ -435,7 +435,11 @@ export function createZCodeMigrationEngine(
           if (trimmed.length > 0 && isAbsolute(trimmed)) {
             const resolvedBase = resolve(trimmed);
             const nestedZCodeDir = join(resolvedBase, ".zcode");
-            if (await isRegularDirectoryIfExists(nestedZCodeDir)) {
+            // 嵌套 .zcode 必须同时存在且具备有效数据布局，空目录不能遮蔽 base 本身的直接布局。
+            if (
+              (await isRegularDirectoryIfExists(nestedZCodeDir)) &&
+              (await hasZCodeDataLayout(nestedZCodeDir))
+            ) {
               return {
                 defaultDir,
                 detectedDir: nestedZCodeDir,

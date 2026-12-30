@@ -1014,7 +1014,7 @@ describe("zcodeMigrationEngine", () => {
     expect(symlinkScan.summary.settingsFieldCount).toBe(0);
   });
 
-  it("rolls back target tasks-index.sqlite when cli db merge fails during applyZCodeMigration", async () => {
+  it("leaves target tasks-index.sqlite untouched when cli db merge fails during applyZCodeMigration", async () => {
     const sourceDir = await makeTempDir("harnex-src-rollback-");
     const targetDir = await makeTempDir("harnex-dst-rollback-");
     await seedRichZCodeSource(sourceDir, { osKey: randomBytes(32), envSecret: "R".repeat(48) });
@@ -1058,5 +1058,46 @@ describe("zcodeMigrationEngine", () => {
     const verifyTasks = new DatabaseSync(targetPaths.tasksIndexDbPath, { readOnly: true });
     expect(verifyTasks.prepare("SELECT task_id FROM tasks").all()).toEqual([{ task_id: "t-orig" }]);
     verifyTasks.close();
+  });
+
+  it("ignores an empty nested .zcode directory during auto detection", async () => {
+    const homeDir = await makeTempDir("harnex-detect-home-");
+    const targetRoot = await makeTempDir("harnex-detect-target-");
+    const defaultDir = join(homeDir, ".zcode");
+    await mkdir(join(defaultDir, "v2"), { recursive: true });
+    const engine = createZCodeMigrationEngine({
+      getTargetPaths: () => createDataPathsFromRoot(targetRoot),
+      targetCredentialService: createFakeCredentialService(),
+      getDefaultUserHomeDir: () => homeDir,
+    });
+
+    const baseWithDirectLayout = await makeTempDir("harnex-detect-base-layout-");
+    await mkdir(join(baseWithDirectLayout, ".zcode"));
+    await mkdir(join(baseWithDirectLayout, "cli"));
+    await writeFile(
+      join(defaultDir, "v2", "setting.json"),
+      JSON.stringify({ dataBaseDir: baseWithDirectLayout }),
+      "utf8",
+    );
+    await expect(engine.detectZCodeSource()).resolves.toEqual({
+      defaultDir,
+      detectedDir: resolve(baseWithDirectLayout),
+      customDataBaseDirFromSettings: resolve(baseWithDirectLayout),
+      exists: true,
+    });
+
+    const baseWithoutLayout = await makeTempDir("harnex-detect-base-empty-");
+    await mkdir(join(baseWithoutLayout, ".zcode"));
+    await writeFile(
+      join(defaultDir, "v2", "setting.json"),
+      JSON.stringify({ dataBaseDir: baseWithoutLayout }),
+      "utf8",
+    );
+    await expect(engine.detectZCodeSource()).resolves.toEqual({
+      defaultDir,
+      detectedDir: defaultDir,
+      customDataBaseDirFromSettings: null,
+      exists: true,
+    });
   });
 });

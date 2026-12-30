@@ -4,13 +4,14 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  readdir,
   rm,
   stat,
   symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { crc32, deflateRawSync } from "node:zlib";
 import { decodeProviderConfigFile } from "@zcode/provider-node";
@@ -1250,7 +1251,7 @@ describe("sqliteMerge", () => {
     freshVerify.close();
   });
 
-  it("rolls back target tasks-index.sqlite when cli db merge fails in applySessionsDualDbMerge", async () => {
+  it("leaves target tasks-index.sqlite untouched when cli db merge fails in applySessionsDualDbMerge", async () => {
     const root = await makeTempDir();
     const srcTasksPath = join(root, "src-tasks.sqlite");
     const srcCliPath = join(root, "src-cli.sqlite");
@@ -1314,6 +1315,278 @@ describe("sqliteMerge", () => {
     await expect(lstat(missingTasksPath)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(lstat(`${missingTasksPath}-wal`)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(lstat(`${missingTasksPath}-shm`)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("removes a newly created cli target after a deterministic failure and imports every row on retry", async () => {
+    const root = await makeTempDir();
+    const srcCli = join(root, "src", "cli", "db", "db.sqlite");
+    const srcTasks = join(root, "src", "tasks-index.sqlite");
+    const dstCli = join(root, "dst", "cli", "db", "db.sqlite");
+    const dstTasks = join(root, "dst", "tasks-index.sqlite");
+
+    await mkdir(dirname(srcCli), { recursive: true });
+    const srcCliDb = initCliDb(srcCli);
+    srcCliDb.exec(`
+      INSERT INTO schema_migration (id, checksum) VALUES ('0001_init', 'abc');
+      INSERT INTO session (id, project_id, title) VALUES ('s1', 'p1', 'Session 1');
+      INSERT INTO message (id, session_id, data) VALUES ('m1', 's1', '{}');
+      PRAGMA foreign_keys = OFF;
+      INSERT INTO message (id, session_id, data) VALUES ('m2', 's-missing', '{}');
+      PRAGMA foreign_keys = ON;
+    `);
+    srcCliDb.close();
+
+    const srcTasksDb = initTasksIndexDb(srcTasks);
+    srcTasksDb.exec(`
+      INSERT INTO tasks (workspace_key, task_id, title) VALUES ('/ws', 't1', 'Task 1');
+      INSERT INTO tasks (workspace_key, task_id, title) VALUES ('/ws', 't2', 'Task 2');
+    `);
+    srcTasksDb.close();
+
+    const input = {
+      sourceCliDbPath: srcCli,
+      targetCliDbPath: dstCli,
+      sourceTasksIndexPath: srcTasks,
+      targetTasksIndexPath: dstTasks,
+    };
+
+    await expect(applySessionsDualDbMerge(input)).rejects.toThrow(/FOREIGN KEY constraint failed/);
+    for (const targetPath of [dstCli, dstTasks]) {
+      for (const suffix of ["", "-journal", "-wal", "-shm"]) {
+        await expect(lstat(`${targetPath}${suffix}`)).rejects.toMatchObject({ code: "ENOENT" });
+      }
+    }
+
+    const fixer = new DatabaseSync(srcCli);
+    fixer.exec("INSERT INTO session (id, project_id, title) VALUES ('s-missing', 'p1', 'Restored')");
+    fixer.close();
+
+    const result = await applySessionsDualDbMerge(input);
+    expect(result.cliDb?.totalWillAdd).toBe(4);
+    expect(result.tasksIndex?.totalWillAdd).toBe(2);
+
+    const verifyCli = new DatabaseSync(dstCli, { readOnly: true });
+    expect(verifyCli.prepare("SELECT id FROM session ORDER BY id").all()).toEqual([
+      { id: "s-missing" },
+      { id: "s1" },
+    ]);
+    expect(verifyCli.prepare("SELECT id FROM message ORDER BY id").all()).toEqual([
+      { id: "m1" },
+      { id: "m2" },
+    ]);
+    expect(verifyCli.prepare("SELECT COUNT(*) AS count FROM schema_migration").get()).toEqual({
+      count: 1,
+    });
+    verifyCli.close();
+
+    const verifyTasks = new DatabaseSync(dstTasks, { readOnly: true });
+    expect(verifyTasks.prepare("SELECT COUNT(*) AS count FROM tasks").get()).toEqual({ count: 2 });
+    verifyTasks.close();
+  });
+
+  it("treats a pre-existing zero-byte target as fresh and imports schema, ledger and rows", async () => {
+    const root = await makeTempDir();
+    const srcCli = join(root, "src-cli.sqlite");
+    const dstCli = join(root, "dst", "db.sqlite");
+
+    const srcCliDb = initCliDb(srcCli);
+    srcCliDb.exec(`
+      CREATE INDEX message_session_idx ON message(session_id);
+      CREATE TRIGGER session_title_guard BEFORE INSERT ON session
+        WHEN NEW.title = '' BEGIN SELECT RAISE(ABORT, 'empty title'); END;
+      INSERT INTO schema_migration (id, checksum) VALUES ('0001_init', 'abc');
+      INSERT INTO session (id, project_id, title) VALUES ('s1', 'p1', 'One');
+      INSERT INTO session (id, project_id, title) VALUES ('s2', 'p1', 'Two');
+      INSERT INTO message (id, session_id, data) VALUES ('m1', 's2', '{}');
+    `);
+    srcCliDb.close();
+
+    await mkdir(dirname(dstCli), { recursive: true });
+    await writeFile(dstCli, "");
+
+    const result = await applySqliteMerge(srcCli, dstCli, CLI_DB_MERGE_OPTIONS);
+    expect(result.totalWillAdd).toBe(3);
+
+    const verify = new DatabaseSync(dstCli, { readOnly: true });
+    expect(verify.prepare("SELECT COUNT(*) AS count FROM session").get()).toEqual({ count: 2 });
+    expect(verify.prepare("SELECT COUNT(*) AS count FROM message").get()).toEqual({ count: 1 });
+    expect(verify.prepare("SELECT COUNT(*) AS count FROM schema_migration").get()).toEqual({
+      count: 1,
+    });
+    const objects = verify
+      .prepare("SELECT type, name FROM sqlite_master WHERE type IN ('index', 'trigger') ORDER BY name")
+      .all();
+    verify.close();
+    expect(objects).toEqual(
+      expect.arrayContaining([
+        { type: "index", name: "message_session_idx" },
+        { type: "trigger", name: "session_title_guard" },
+      ]),
+    );
+  });
+
+  it("leaves a live WAL tasks-index untouched when the cli merge fails", async () => {
+    const root = await makeTempDir();
+    const srcCli = join(root, "src-cli.sqlite");
+    const srcTasks = join(root, "src-tasks.sqlite");
+    const dstDir = join(root, "dst");
+    await mkdir(dstDir, { recursive: true });
+    const dstCli = join(dstDir, "cli.sqlite");
+    const dstTasks = join(dstDir, "tasks-index.sqlite");
+
+    const srcCliDb = initCliDb(srcCli);
+    srcCliDb.exec("INSERT INTO session (id, project_id, title) VALUES ('s1', 'p1', 'One')");
+    srcCliDb.close();
+
+    const srcTasksDb = initTasksIndexDb(srcTasks);
+    srcTasksDb.exec(
+      "INSERT INTO tasks (workspace_key, task_id, title) VALUES ('/ws', 't-new', 'New')",
+    );
+    srcTasksDb.close();
+
+    const dstTasksDb = initTasksIndexDb(dstTasks);
+    dstTasksDb.exec(`
+      PRAGMA journal_mode = WAL;
+      INSERT INTO tasks (workspace_key, task_id, title) VALUES ('/ws', 't-orig', 'Original');
+    `);
+    dstTasksDb.close();
+
+    const dstCliDb = initCliDb(dstCli);
+    dstCliDb.exec(`
+      CREATE TRIGGER fail_insert BEFORE INSERT ON session
+      BEGIN SELECT RAISE(ABORT, 'simulated-cli-failure'); END;
+    `);
+    dstCliDb.close();
+
+    const holder = new DatabaseSync(dstTasks);
+    try {
+      holder.exec(
+        "INSERT INTO tasks (workspace_key, task_id, title) VALUES ('/ws', 't-live', 'Live')",
+      );
+      const dirBefore = (await readdir(dstDir)).sort();
+      expect(dirBefore).toContain("tasks-index.sqlite-wal");
+
+      let caught: (Error & { code?: unknown }) | undefined;
+      try {
+        await applySessionsDualDbMerge({
+          sourceCliDbPath: srcCli,
+          targetCliDbPath: dstCli,
+          sourceTasksIndexPath: srcTasks,
+          targetTasksIndexPath: dstTasks,
+        });
+      } catch (error) {
+        caught = error as Error & { code?: unknown };
+      }
+      expect(caught).toBeDefined();
+      expect(caught?.message).toContain("simulated-cli-failure");
+      expect(caught?.code).not.toBe("EPERM");
+      expect(caught?.message).not.toMatch(/EPERM|EBUSY|rename|copyfile/i);
+
+      expect(holder.prepare("SELECT COUNT(*) AS count FROM tasks").get()).toEqual({ count: 2 });
+      holder.exec(
+        "INSERT INTO tasks (workspace_key, task_id, title) VALUES ('/ws', 't-after', 'After')",
+      );
+      expect((await readdir(dstDir)).sort()).toEqual(dirBefore);
+    } finally {
+      holder.close();
+    }
+
+    const verifyCli = new DatabaseSync(dstCli, { readOnly: true });
+    expect(verifyCli.prepare("SELECT COUNT(*) AS count FROM session").get()).toEqual({ count: 0 });
+    verifyCli.close();
+  });
+
+  it("completes both databases without duplicates on retry after tasks-index fails post cli commit", async () => {
+    const root = await makeTempDir();
+    const srcCli = join(root, "src-cli.sqlite");
+    const srcTasks = join(root, "src-tasks.sqlite");
+    const dstCli = join(root, "dst", "cli.sqlite");
+    const dstTasks = join(root, "dst", "tasks-index.sqlite");
+    await mkdir(dirname(dstCli), { recursive: true });
+
+    const srcCliDb = initCliDb(srcCli);
+    srcCliDb.exec(`
+      INSERT INTO session (id, project_id, title) VALUES ('s1', 'p1', 'One');
+      INSERT INTO session (id, project_id, title) VALUES ('s2', 'p1', 'Two');
+      INSERT INTO message (id, session_id, data) VALUES ('m1', 's1', '{}');
+    `);
+    srcCliDb.close();
+
+    const srcTasksDb = initTasksIndexDb(srcTasks);
+    srcTasksDb.exec(`
+      INSERT INTO tasks (workspace_key, task_id, title) VALUES ('/ws', 't1', 'Task 1');
+      INSERT INTO tasks (workspace_key, task_id, title) VALUES ('/ws', 't2', 'Task 2');
+      INSERT INTO tasks (workspace_key, task_id, title) VALUES ('/ws', 't3', 'Task 3');
+    `);
+    srcTasksDb.close();
+
+    const dstCliDb = initCliDb(dstCli);
+    dstCliDb.exec("INSERT INTO session (id, project_id, title) VALUES ('s-local', 'p1', 'Local')");
+    dstCliDb.close();
+
+    const dstTasksDb = initTasksIndexDb(dstTasks);
+    dstTasksDb.exec(`
+      PRAGMA journal_mode = WAL;
+      INSERT INTO tasks (workspace_key, task_id, title) VALUES ('/ws', 't-local', 'Local');
+    `);
+    dstTasksDb.close();
+
+    const input = {
+      sourceCliDbPath: srcCli,
+      targetCliDbPath: dstCli,
+      sourceTasksIndexPath: srcTasks,
+      targetTasksIndexPath: dstTasks,
+    };
+
+    const locker = new DatabaseSync(dstTasks);
+    try {
+      locker.exec("BEGIN IMMEDIATE");
+      await expect(applySessionsDualDbMerge(input)).rejects.toThrow(/locked|busy/i);
+      locker.exec("ROLLBACK");
+    } finally {
+      locker.close();
+    }
+
+    const afterFailCli = new DatabaseSync(dstCli, { readOnly: true });
+    expect(afterFailCli.prepare("SELECT COUNT(*) AS count FROM session").get()).toEqual({
+      count: 3,
+    });
+    expect(afterFailCli.prepare("SELECT COUNT(*) AS count FROM message").get()).toEqual({
+      count: 1,
+    });
+    afterFailCli.close();
+
+    const afterFailTasks = new DatabaseSync(dstTasks, { readOnly: true });
+    expect(afterFailTasks.prepare("SELECT COUNT(*) AS count FROM tasks").get()).toEqual({
+      count: 1,
+    });
+    afterFailTasks.close();
+
+    const retry = await applySessionsDualDbMerge(input);
+    expect(retry.cliDb?.totalWillAdd).toBe(0);
+    expect(retry.cliDb?.totalWillSkip).toBe(3);
+    expect(retry.tasksIndex?.totalWillAdd).toBe(3);
+
+    const verifyCli = new DatabaseSync(dstCli, { readOnly: true });
+    expect(verifyCli.prepare("SELECT id FROM session ORDER BY id").all()).toEqual([
+      { id: "s-local" },
+      { id: "s1" },
+      { id: "s2" },
+    ]);
+    expect(verifyCli.prepare("SELECT COUNT(*) AS count FROM message").get()).toEqual({ count: 1 });
+    verifyCli.close();
+
+    const verifyTasks = new DatabaseSync(dstTasks, { readOnly: true });
+    expect(verifyTasks.prepare("SELECT task_id FROM tasks ORDER BY task_id").all()).toEqual([
+      { task_id: "t-local" },
+      { task_id: "t1" },
+      { task_id: "t2" },
+      { task_id: "t3" },
+    ]);
+    verifyTasks.close();
+
+    const again = await applySessionsDualDbMerge(input);
+    expect(again.totalWillAdd).toBe(0);
   });
 });
 

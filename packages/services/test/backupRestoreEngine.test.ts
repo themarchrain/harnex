@@ -1036,7 +1036,7 @@ describe("backupRestoreEngine", () => {
     expect(exported.manifest.summary.sessionCount).toBe(3);
   });
 
-  it("skips session_purge rows under real triggers and rolls back tasks-index.sqlite on cli merge failure", async () => {
+  it("skips session_purge rows under real triggers and leaves tasks-index.sqlite untouched on cli merge failure", async () => {
     const root = await makeTempDir();
     const srcRoot = join(root, "src");
     const dstRoot = join(root, "dst");
