@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { crc32, deflateRawSync } from "node:zlib";
+import { decodeProviderConfigFile } from "@zcode/provider-node";
 import {
   BACKUP_INVALID_ARCHIVE,
   BACKUP_INVALID_PASSWORD,
@@ -20,7 +21,7 @@ import {
   DATA_PORTABILITY_UNSAFE_PATH,
   normalizeDataPortabilitySelection,
 } from "@zcode/shared";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   BACKUP_ENVELOPE_MAGIC,
   CLI_DB_MERGE_OPTIONS,
@@ -47,6 +48,7 @@ import {
   previewSettingsMerge,
   previewSqliteMerge,
   readZipEntryBuffer,
+  sanitizeSettingsObject,
 } from "../src/data-portability/node.js";
 
 const tempDirs: string[] = [];
@@ -413,6 +415,23 @@ describe("zipArchive", () => {
       extractZipEntriesSafe(manyEntriesZip, outDir, { maxEntries: 2 }),
     ).rejects.toMatchObject({ code: BACKUP_INVALID_ARCHIVE });
   });
+
+  it("preserves an existing output archive when packEntriesToZipFile fails", async () => {
+    const root = await makeTempDir();
+    const targetZip = join(root, "existing.zip");
+    await writeFile(targetZip, "previous-backup-content", "utf-8");
+
+    const realFile = join(root, "target.txt");
+    await writeFile(realFile, "secret", "utf-8");
+    const linkFile = join(root, "bad-link.txt");
+    await symlink(realFile, linkFile);
+
+    await expect(
+      packEntriesToZipFile([{ archivePath: "bad-link.txt", filePath: linkFile }], targetZip),
+    ).rejects.toMatchObject({ code: DATA_PORTABILITY_UNSAFE_PATH });
+
+    expect(await readFile(targetZip, "utf-8")).toBe("previous-backup-content");
+  });
 });
 
 describe("sqliteMerge", () => {
@@ -626,6 +645,194 @@ describe("sqliteMerge", () => {
     });
     verify.close();
   });
+
+  it("copies full DDL and migration ledgers when initializing a brand-new database while keeping excluded tables empty", async () => {
+    const root = await makeTempDir();
+    const sourcePath = join(root, "src-fresh-tasks.sqlite");
+    const targetPath = join(root, "new-dir", "dst-fresh-tasks.sqlite");
+
+    const src = initTasksIndexDb(sourcePath, { includePurgeTable: true });
+    src.prepare("INSERT INTO hosts (host_id, kind) VALUES (?, ?)").run("h1", "local");
+    src
+      .prepare("INSERT INTO projects (project_id, host_id, name) VALUES (?, ?, ?)")
+      .run("p1", "h1", "Fresh Project");
+    src
+      .prepare("INSERT INTO tasks (workspace_key, task_id, title) VALUES (?, ?, ?)")
+      .run("/ws/fresh", "t1", "Fresh Task");
+    src
+      .prepare("INSERT INTO off_peak_tasks (off_peak_task_id, title) VALUES (?, ?)")
+      .run("op-1", "Do Not Copy");
+    src
+      .prepare("INSERT INTO task_purge (workspace_key, task_id, state) VALUES (?, ?, ?)")
+      .run("/ws/fresh", "t-del", "deleted");
+    src
+      .prepare("INSERT INTO tasks_schema_migration (id, checksum) VALUES (?, ?)")
+      .run("0001_init", "chk-tasks");
+    src
+      .prepare("INSERT INTO schema_migration (id, checksum) VALUES (?, ?)")
+      .run("0001_cli", "chk-schema");
+    src.close();
+
+    const applied = await applySqliteMerge(sourcePath, targetPath, TASKS_INDEX_MERGE_OPTIONS);
+    expect(applied.tables.find((row) => row.table === "tasks")?.willAdd).toBe(1);
+    expect(applied.tables.some((row) => row.table === "off_peak_tasks")).toBe(false);
+    expect(applied.tables.some((row) => row.table === "tasks_schema_migration")).toBe(false);
+
+    const verify = new DatabaseSync(targetPath, { readOnly: true });
+    expect(verify.prepare("SELECT id, checksum FROM tasks_schema_migration").all()).toEqual([
+      { id: "0001_init", checksum: "chk-tasks" },
+    ]);
+    expect(verify.prepare("SELECT id, checksum FROM schema_migration").all()).toEqual([
+      { id: "0001_cli", checksum: "chk-schema" },
+    ]);
+    expect(
+      verify
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name = ?")
+        .get("task_purge_insert_guard"),
+    ).toEqual({ name: "task_purge_insert_guard" });
+    expect(verify.prepare("SELECT COUNT(*) AS count FROM off_peak_tasks").get()).toEqual({
+      count: 0,
+    });
+    expect(verify.prepare("SELECT COUNT(*) AS count FROM task_purge").get()).toEqual({
+      count: 0,
+    });
+    expect(verify.prepare("SELECT task_id FROM tasks").all()).toEqual([{ task_id: "t1" }]);
+    verify.close();
+  });
+
+  it("remaps active same-name projects in isolated temp snapshot without orphan rows or mutating source", async () => {
+    const root = await makeTempDir();
+    const sourcePath = join(root, "src-proj-conflict.sqlite");
+    const targetPath = join(root, "dst-proj-conflict.sqlite");
+
+    const createProjectConflictSchema = (dbPath: string): DatabaseSync => {
+      const db = new DatabaseSync(dbPath);
+      db.exec(`
+        PRAGMA foreign_keys = ON;
+        CREATE TABLE hosts (
+          host_id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL
+        );
+        CREATE TABLE projects (
+          project_id TEXT PRIMARY KEY,
+          host_id TEXT NOT NULL REFERENCES hosts(host_id),
+          name TEXT NOT NULL,
+          deleted INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE UNIQUE INDEX idx_projects_host_name ON projects(host_id, name) WHERE deleted = 0;
+        CREATE TABLE project_roots (
+          project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+          root_path TEXT NOT NULL,
+          PRIMARY KEY (project_id, root_path)
+        );
+        CREATE TABLE tasks (
+          workspace_key TEXT NOT NULL,
+          task_id TEXT NOT NULL,
+          project_id TEXT,
+          title TEXT NOT NULL,
+          PRIMARY KEY (workspace_key, task_id)
+        );
+        CREATE TABLE automations (
+          automation_id TEXT PRIMARY KEY,
+          project_id TEXT,
+          title TEXT NOT NULL
+        );
+      `);
+      return db;
+    };
+
+    const src = createProjectConflictSchema(sourcePath);
+    src.prepare("INSERT INTO hosts (host_id, kind) VALUES (?, ?)").run("h-local", "local");
+    src
+      .prepare("INSERT INTO projects (project_id, host_id, name, deleted) VALUES (?, ?, ?, 0)")
+      .run("p-src", "h-local", "SharedApp");
+    src
+      .prepare("INSERT INTO project_roots (project_id, root_path) VALUES (?, ?)")
+      .run("p-src", "/repo/shared");
+    src
+      .prepare("INSERT INTO project_roots (project_id, root_path) VALUES (?, ?)")
+      .run("p-src", "/repo/extra");
+    src
+      .prepare("INSERT INTO tasks (workspace_key, task_id, project_id, title) VALUES (?, ?, ?, ?)")
+      .run("/repo/shared", "t-src", "p-src", "Source Task");
+    src
+      .prepare("INSERT INTO automations (automation_id, project_id, title) VALUES (?, ?, ?)")
+      .run("a-src", "p-src", "Source Automation");
+    src.close();
+
+    const dst = createProjectConflictSchema(targetPath);
+    dst.prepare("INSERT INTO hosts (host_id, kind) VALUES (?, ?)").run("h-local", "local");
+    dst
+      .prepare("INSERT INTO projects (project_id, host_id, name, deleted) VALUES (?, ?, ?, 0)")
+      .run("p-tgt", "h-local", "SharedApp");
+    dst
+      .prepare("INSERT INTO project_roots (project_id, root_path) VALUES (?, ?)")
+      .run("p-tgt", "/repo/shared");
+    dst.close();
+
+    const sourceBytesBefore = await readFile(sourcePath);
+    const preview = await previewSqliteMerge(sourcePath, targetPath, TASKS_INDEX_MERGE_OPTIONS);
+    expect(preview.tables.find((row) => row.table === "projects")).toEqual({
+      table: "projects",
+      sourceRows: 1,
+      willAdd: 0,
+      willSkip: 1,
+    });
+    expect(preview.tables.find((row) => row.table === "project_roots")).toEqual({
+      table: "project_roots",
+      sourceRows: 2,
+      willAdd: 1,
+      willSkip: 1,
+    });
+    expect(preview.tables.find((row) => row.table === "tasks")).toEqual({
+      table: "tasks",
+      sourceRows: 1,
+      willAdd: 1,
+      willSkip: 0,
+    });
+
+    const applied = await applySqliteMerge(sourcePath, targetPath, TASKS_INDEX_MERGE_OPTIONS);
+    expect(applied.tables.find((row) => row.table === "projects")).toEqual({
+      table: "projects",
+      sourceRows: 1,
+      willAdd: 0,
+      willSkip: 1,
+    });
+    expect(applied.tables.find((row) => row.table === "project_roots")).toEqual({
+      table: "project_roots",
+      sourceRows: 2,
+      willAdd: 1,
+      willSkip: 1,
+    });
+    expect(applied.tables.find((row) => row.table === "tasks")).toEqual({
+      table: "tasks",
+      sourceRows: 1,
+      willAdd: 1,
+      willSkip: 0,
+    });
+
+    const sourceBytesAfter = await readFile(sourcePath);
+    expect(sourceBytesAfter.equals(sourceBytesBefore)).toBe(true);
+
+    const verify = new DatabaseSync(targetPath, { readOnly: true });
+    expect(verify.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    expect(verify.prepare("SELECT project_id, name FROM projects").all()).toEqual([
+      { project_id: "p-tgt", name: "SharedApp" },
+    ]);
+    expect(
+      verify.prepare("SELECT project_id, root_path FROM project_roots ORDER BY root_path").all(),
+    ).toEqual([
+      { project_id: "p-tgt", root_path: "/repo/extra" },
+      { project_id: "p-tgt", root_path: "/repo/shared" },
+    ]);
+    expect(verify.prepare("SELECT task_id, project_id FROM tasks").all()).toEqual([
+      { task_id: "t-src", project_id: "p-tgt" },
+    ]);
+    expect(verify.prepare("SELECT automation_id, project_id FROM automations").all()).toEqual([
+      { automation_id: "a-src", project_id: "p-tgt" },
+    ]);
+    verify.close();
+  });
 });
 
 describe("settingsWhitelist and providerConfigPortability", () => {
@@ -674,11 +881,99 @@ describe("settingsWhitelist and providerConfigPortability", () => {
     expect(overwritten.willOverwrite).toBe(1);
     expect(overwritten.merged).toEqual({
       locale: "en-US",
+      uiLocale: "en-US",
       dataBaseDir: "/new/machine/home",
       memoryEnabled: true,
       scrollSentMessageToTopEnabled: false,
       messageStreamShowTodos: true,
     });
+  });
+
+  it("preserves explicit booleans and normalizes uiLocale without triggering schema migrations", () => {
+    const sourceRaw = {
+      locale: "en-US",
+      uiLocale: "ja-JP",
+      localePreference: "en-US",
+      uiLocalePreference: "ja-JP",
+      closeToTrayOnWindows: false,
+      messageStreamShowReasoning: false,
+      taskAutoArchiveEnabled: true,
+      taskAutoArchiveResetVersion: 1,
+    };
+
+    const sanitized = sanitizeSettingsObject(sourceRaw);
+    expect(sanitized.sanitized).toEqual({
+      locale: "ja-JP",
+      localePreference: "ja-JP",
+      closeToTrayOnWindows: false,
+      messageStreamShowReasoning: false,
+      taskAutoArchiveEnabled: true,
+      taskAutoArchiveResetVersion: 1,
+    });
+    expect(sanitizeSettingsObject({ taskAutoArchiveResetVersion: 2 }).filteredOutKeys).toContain(
+      "taskAutoArchiveResetVersion",
+    );
+
+    const merged = mergeSettingsObject(sourceRaw, { dataBaseDir: "/target/home" }, "merge");
+    expect(merged.merged).toEqual({
+      dataBaseDir: "/target/home",
+      locale: "en-US",
+      uiLocale: "ja-JP",
+      localePreference: "en-US",
+      uiLocalePreference: "ja-JP",
+      closeToTrayOnWindows: false,
+      messageStreamShowReasoning: false,
+      taskAutoArchiveEnabled: true,
+      taskAutoArchiveResetVersion: 1,
+    });
+
+    const unchanged = previewSettingsMerge(
+      sourceRaw,
+      {
+        locale: "en-US",
+        uiLocale: "ja-JP",
+        localePreference: "en-US",
+        uiLocalePreference: "ja-JP",
+      },
+      "overwrite",
+    );
+    expect(unchanged.willOverwrite).toBe(0);
+    expect(unchanged.willSkip).toBe(2);
+  });
+
+  it("separates settingsFilePath, dataRootDir, and userHomeRootDir when env dirs differ", async () => {
+    const root = await makeTempDir();
+    const settingsHome = join(root, "settings-home");
+    const dataBase = join(root, "data-base");
+    const userHome = join(root, "user-home");
+
+    const prevSettingsHome = process.env.HARNEX_DESKTOP_SETTINGS_HOME_DIR;
+    const prevDataBase = process.env.HARNEX_DATA_BASE_DIR;
+    const prevHome = process.env.HOME;
+    const prevUserProfile = process.env.USERPROFILE;
+
+    try {
+      process.env.HARNEX_DESKTOP_SETTINGS_HOME_DIR = settingsHome;
+      process.env.HARNEX_DATA_BASE_DIR = dataBase;
+      process.env.HOME = userHome;
+      process.env.USERPROFILE = userHome;
+      vi.resetModules();
+      const { createLocalDataPaths } = await import("../src/data-portability/paths.js");
+      const resolved = createLocalDataPaths();
+      expect(resolved.settingsFilePath).toBe(join(settingsHome, ".harnex", "v2", "setting.json"));
+      expect(resolved.dataRootDir).toBe(join(dataBase, ".harnex"));
+      expect(resolved.userHomeRootDir).toBe(userHome);
+    } finally {
+      if (prevSettingsHome === undefined) delete process.env.HARNEX_DESKTOP_SETTINGS_HOME_DIR;
+      else process.env.HARNEX_DESKTOP_SETTINGS_HOME_DIR = prevSettingsHome;
+      if (prevDataBase === undefined) delete process.env.HARNEX_DATA_BASE_DIR;
+      else process.env.HARNEX_DATA_BASE_DIR = prevDataBase;
+      if (prevHome === undefined) delete process.env.HOME;
+      else process.env.HOME = prevHome;
+      if (prevUserProfile === undefined) delete process.env.USERPROFILE;
+      else process.env.USERPROFILE = prevUserProfile;
+      vi.resetModules();
+    }
   });
 
   it("filters provider config account entries, honors includeApiKeys, and classifies credential keys", () => {
@@ -794,6 +1089,42 @@ describe("settingsWhitelist and providerConfigPortability", () => {
     );
     expect(overwrittenWithKeys.apiKeyOverwriteCount).toBe(1);
     expect(overwrittenWithKeys.apiKeyAddCount).toBe(1);
+    expect(() => decodeProviderConfigFile(overwrittenWithKeys.merged)).not.toThrow();
+
+    // When source rule omits access during overwrite without API keys, keep target access intact.
+    const sourceWithoutAccess = {
+      schemaVersion: 1,
+      config: {
+        providerOrder: ["custom-openai"],
+        providerConfigRules: {
+          providerRules: [
+            {
+              providerId: "custom-openai",
+              providerName: "Updated Name Only",
+              config: {
+                api: { type: "openai-chat-completions", baseUrl: "https://example.invalid/v1" },
+              },
+            },
+          ],
+        },
+        modelConfigRules: { providerModelRules: [], manualProviderModelRules: [] },
+      },
+    };
+    const mergedPreservingAccess = mergeProviderConfigObjects(
+      sourceWithoutAccess,
+      targetProviderConfig,
+      "overwrite",
+      { includeApiKeys: false },
+    );
+    expect(() => decodeProviderConfigFile(mergedPreservingAccess.merged)).not.toThrow();
+    const preservedRules = (
+      (mergedPreservingAccess.merged.config as Record<string, unknown>)
+        .providerConfigRules as Record<string, unknown>
+    ).providerRules as Array<Record<string, unknown>>;
+    expect((preservedRules[0]!.config as Record<string, unknown>).access).toEqual({
+      type: "api-key",
+      apiKey: "sk-synth-openai-target",
+    });
 
     // Allowed portable provider API key credential keys.
     expect(isPortableProviderApiKeyCredentialKey("provider:openai:api-key")).toBe(true);

@@ -2,10 +2,10 @@ import { dirname, join, resolve } from "node:path";
 import {
   getAppConfigDir,
   getCredentialsFilePath,
-  getDataBaseDir,
   getProviderWorkspaceConfigDir,
   getTasksIndexDatabasePath,
   getZCodeDataRootDir,
+  resolveAgentUserInstructionsHomeDir,
 } from "#src/paths.js";
 
 /**
@@ -91,9 +91,14 @@ export function createLocalDataPaths(overrides: Partial<LocalDataPaths> = {}): L
   const dataRootDir = resolve(getZCodeDataRootDir());
   const appConfigDir = resolve(getAppConfigDir());
   const cliDir = resolve(getProviderWorkspaceConfigDir());
+  // 与 settingService 保持一致：显式指定设置目录时，setting.json 与业务数据根分离解析。
+  const settingsHome = process.env.HARNEX_DESKTOP_SETTINGS_HOME_DIR?.trim();
+  const defaultSettingsFilePath = settingsHome
+    ? join(settingsHome, ".harnex", "v2", "setting.json")
+    : join(appConfigDir, "setting.json");
   return {
     dataRootDir,
-    settingsFilePath: resolve(overrides.settingsFilePath ?? join(appConfigDir, "setting.json")),
+    settingsFilePath: resolve(overrides.settingsFilePath ?? defaultSettingsFilePath),
     credentialsFilePath: resolve(overrides.credentialsFilePath ?? getCredentialsFilePath()),
     providerConfigFilePath: resolve(
       overrides.providerConfigFilePath ?? join(appConfigDir, "provider_config.json"),
@@ -104,7 +109,7 @@ export function createLocalDataPaths(overrides: Partial<LocalDataPaths> = {}): L
     memoriesProjectsDir: resolve(
       overrides.memoriesProjectsDir ?? join(cliDir, "memories", "projects"),
     ),
-    userHomeRootDir: resolve(overrides.userHomeRootDir ?? getDataBaseDir()),
+    userHomeRootDir: resolve(overrides.userHomeRootDir ?? resolveAgentUserInstructionsHomeDir()),
     backupRootDir: resolve(overrides.backupRootDir ?? join(appConfigDir, "backup")),
   };
 }

@@ -301,31 +301,148 @@ function resolveCommonColumns(
   return { commonCols, missingRequiredTargetCols };
 }
 
-function copyAllowedSchemaFromAttachedSource(
+const MIGRATION_LEDGER_TABLES = ["schema_migration", "tasks_schema_migration"] as const;
+
+function hasColumns(
   db: DatabaseSync,
-  options: SqliteMergeOptions,
-  allowedTableSet: ReadonlySet<string>,
-): void {
-  const tableRows = db
-    .prepare(
-      `SELECT name, sql FROM src.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND sql IS NOT NULL`,
-    )
-    .all() as Array<{ name: string; sql: string }>;
-  const createdTables = new Set<string>();
-  for (const row of tableRows) {
-    if (!allowedTableSet.has(row.name) || options.excludedTables.has(row.name)) {
-      continue;
-    }
-    db.exec(row.sql);
-    createdTables.add(row.name);
-  }
-  const indexRows = db
-    .prepare(`SELECT tbl_name, sql FROM src.sqlite_master WHERE type = 'index' AND sql IS NOT NULL`)
-    .all() as Array<{ tbl_name: string; sql: string }>;
-  for (const row of indexRows) {
-    if (createdTables.has(row.tbl_name)) {
+  schema: "main" | "src",
+  table: string,
+  requiredColumns: readonly string[],
+): boolean {
+  const existing = new Set(readTableColumns(db, schema, table).map((col) => col.name));
+  return requiredColumns.every((column) => existing.has(column));
+}
+
+function copyFullSchemaAndLedgersFromAttachedSource(db: DatabaseSync): void {
+  // 全新目标库必须携带完整 DDL（含索引与触发器）以及迁移账本行，
+  // 否则后续启动迁移器会在空账本上重复建表并报 table already exists。
+  const objectTypes = ["table", "index", "trigger"] as const;
+  for (const objectType of objectTypes) {
+    const rows = db
+      .prepare(
+        `SELECT name, sql FROM src.sqlite_master WHERE type = ? AND name NOT LIKE 'sqlite_%' AND sql IS NOT NULL`,
+      )
+      .all(objectType) as Array<{ name: string; sql: string }>;
+    for (const row of rows) {
       db.exec(row.sql);
     }
+  }
+
+  const sourceTables = listTables(db, "src");
+  const targetTables = listTables(db, "main");
+  for (const ledgerTable of MIGRATION_LEDGER_TABLES) {
+    if (!sourceTables.has(ledgerTable) || !targetTables.has(ledgerTable)) {
+      continue;
+    }
+    const { commonCols } = resolveCommonColumns(
+      readTableColumns(db, "src", ledgerTable),
+      readTableColumns(db, "main", ledgerTable),
+    );
+    if (commonCols.length === 0) {
+      continue;
+    }
+    const quotedTable = quoteIdentifier(ledgerTable);
+    const colListSql = commonCols.map(quoteIdentifier).join(", ");
+    db.exec(
+      `INSERT OR IGNORE INTO main.${quotedTable} (${colListSql}) SELECT ${colListSql} FROM src.${quotedTable}`,
+    );
+  }
+}
+
+function remapConflictingProjectsInSnapshot(
+  sourceSnapshotPath: string,
+  targetDb: DatabaseSync,
+): number {
+  const targetTables = listTables(targetDb, "main");
+  if (
+    !targetTables.has("projects") ||
+    !hasColumns(targetDb, "main", "projects", ["project_id", "host_id", "name", "deleted"])
+  ) {
+    return 0;
+  }
+
+  const targetActiveRows = targetDb
+    .prepare(`SELECT "project_id", "host_id", "name" FROM main."projects" WHERE "deleted" = 0`)
+    .all() as Array<{ project_id: string; host_id: string; name: string }>;
+  if (targetActiveRows.length === 0) {
+    return 0;
+  }
+
+  const targetProjectIdByKey = new Map<string, string>();
+  for (const row of targetActiveRows) {
+    targetProjectIdByKey.set(JSON.stringify([row.host_id, row.name]), row.project_id);
+  }
+
+  const snapshotDb = new DatabaseSync(sourceSnapshotPath);
+  try {
+    const sourceTables = listTables(snapshotDb, "main");
+    if (
+      !sourceTables.has("projects") ||
+      !hasColumns(snapshotDb, "main", "projects", ["project_id", "host_id", "name", "deleted"])
+    ) {
+      return 0;
+    }
+
+    const sourceActiveRows = snapshotDb
+      .prepare(`SELECT "project_id", "host_id", "name" FROM main."projects" WHERE "deleted" = 0`)
+      .all() as Array<{ project_id: string; host_id: string; name: string }>;
+    const remaps: Array<{ fromProjectId: string; toProjectId: string }> = [];
+    for (const row of sourceActiveRows) {
+      const targetProjectId = targetProjectIdByKey.get(JSON.stringify([row.host_id, row.name]));
+      if (targetProjectId && targetProjectId !== row.project_id) {
+        remaps.push({ fromProjectId: row.project_id, toProjectId: targetProjectId });
+      }
+    }
+    if (remaps.length === 0) {
+      return 0;
+    }
+
+    // 仅改写隔离临时源快照中的引用列，不删除快照 projects 冲突行，确保预览与合入都计入 willSkip。
+    const canRemapProjectRoots =
+      sourceTables.has("project_roots") &&
+      hasColumns(snapshotDb, "main", "project_roots", ["project_id"]);
+    const canRemapTasks =
+      sourceTables.has("tasks") && hasColumns(snapshotDb, "main", "tasks", ["project_id"]);
+    const canRemapAutomations =
+      sourceTables.has("automations") &&
+      hasColumns(snapshotDb, "main", "automations", ["project_id"]);
+
+    snapshotDb.exec("PRAGMA foreign_keys = OFF");
+    snapshotDb.exec("BEGIN IMMEDIATE");
+    try {
+      const updateProjectRoots = canRemapProjectRoots
+        ? snapshotDb.prepare(
+            `UPDATE OR IGNORE "project_roots" SET "project_id" = ? WHERE "project_id" = ?`,
+          )
+        : null;
+      const deleteDupProjectRoots = canRemapProjectRoots
+        ? snapshotDb.prepare(`DELETE FROM "project_roots" WHERE "project_id" = ?`)
+        : null;
+      const updateTasks = canRemapTasks
+        ? snapshotDb.prepare(`UPDATE "tasks" SET "project_id" = ? WHERE "project_id" = ?`)
+        : null;
+      const updateAutomations = canRemapAutomations
+        ? snapshotDb.prepare(`UPDATE "automations" SET "project_id" = ? WHERE "project_id" = ?`)
+        : null;
+
+      for (const { fromProjectId, toProjectId } of remaps) {
+        updateProjectRoots?.run(toProjectId, fromProjectId);
+        deleteDupProjectRoots?.run(fromProjectId);
+        updateTasks?.run(toProjectId, fromProjectId);
+        updateAutomations?.run(toProjectId, fromProjectId);
+      }
+      snapshotDb.exec("COMMIT");
+    } catch (error) {
+      try {
+        snapshotDb.exec("ROLLBACK");
+      } catch {
+        // ignore rollback errors so original failure surfaces
+      }
+      throw error;
+    }
+    return remaps.length;
+  } finally {
+    snapshotDb.close();
   }
 }
 
@@ -383,6 +500,8 @@ export async function previewSqliteMerge(
 
     const targetDb = await openReadOnlyTargetHandle(resolvedTarget, tempDir);
     try {
+      // 在 ATTACH 前先在隔离临时源快照中重映射同名活跃项目引用，使预览计数与实际合入一致。
+      remapConflictingProjectsInSnapshot(sourceSnapshotPath, targetDb);
       targetDb.exec(`ATTACH DATABASE '${escapeSqlString(sourceSnapshotPath)}' AS src`);
       const sourceTables = listTables(targetDb, "src");
       const targetTables = listTables(targetDb, "main");
@@ -429,6 +548,16 @@ export async function previewSqliteMerge(
         const purgeGuard = buildPurgeGuardPredicate(table, targetTables, commonColSet);
         if (purgeGuard) {
           conditions.push(`NOT (${purgeGuard})`);
+        }
+        if (
+          table === "projects" &&
+          commonColSet.has("host_id") &&
+          commonColSet.has("name") &&
+          commonColSet.has("deleted")
+        ) {
+          conditions.push(
+            `(src."projects"."deleted" = 0 AND EXISTS (SELECT 1 FROM main."projects" WHERE main."projects"."deleted" = 0 AND main."projects"."host_id" = src."projects"."host_id" AND main."projects"."name" = src."projects"."name"))`,
+          );
         }
         for (const keyCols of keySets) {
           const joinExpr = keyCols
@@ -485,11 +614,13 @@ export async function applySqliteMerge(
       await mkdir(dirname(resolvedTarget), { recursive: true });
     }
 
-    const allowedTableSet = new Set(options.tables);
     const targetDb = new DatabaseSync(resolvedTarget);
     let attached = false;
     let inTransaction = false;
     try {
+      if (targetExists) {
+        remapConflictingProjectsInSnapshot(sourceSnapshotPath, targetDb);
+      }
       targetDb.exec(`ATTACH DATABASE '${escapeSqlString(sourceSnapshotPath)}' AS src`);
       attached = true;
       targetDb.exec("PRAGMA foreign_keys = ON");
@@ -497,7 +628,7 @@ export async function applySqliteMerge(
       inTransaction = true;
 
       if (!targetExists) {
-        copyAllowedSchemaFromAttachedSource(targetDb, options, allowedTableSet);
+        copyFullSchemaAndLedgersFromAttachedSource(targetDb);
       }
 
       const sourceTables = listTables(targetDb, "src");

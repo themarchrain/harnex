@@ -343,8 +343,18 @@ export function mergeProviderConfigObjects(
 
     const candidateRule = cloneJson(sourceRule);
     if (!options.includeApiKeys && existingKey !== null) {
-      // 未勾选 API Key 时覆盖配置不能顺带抹掉目标端已有的供应商密钥。
-      writeInlineApiKey(candidateRule, existingKey);
+      // 未勾选 API Key 时覆盖配置不能抹掉目标端已有密钥；源规则缺少 access 时完整保留目标 access。
+      const existingConfig = isPlainRecord(existingRule.config) ? existingRule.config : null;
+      const existingAccess =
+        existingConfig && isPlainRecord(existingConfig.access) ? existingConfig.access : null;
+      const candidateConfig = isPlainRecord(candidateRule.config)
+        ? candidateRule.config
+        : (candidateRule.config = {});
+      if (existingAccess && !isPlainRecord(candidateConfig.access)) {
+        candidateConfig.access = cloneJson(existingAccess);
+      } else {
+        writeInlineApiKey(candidateRule, existingKey);
+      }
     }
     if (isDeepStrictEqual(existingRule, candidateRule)) {
       willSkip += 1;

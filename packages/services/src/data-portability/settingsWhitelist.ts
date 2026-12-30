@@ -1,8 +1,19 @@
 import { isDeepStrictEqual } from "node:util";
-import { appSettingsSchema, type DataPortabilityConflictStrategy } from "@zcode/shared";
+import {
+  appSettingsPatchSchema,
+  isLocale,
+  isLocalePreference,
+  resolvePersistedUiLocale,
+  resolvePersistedUiLocalePreference,
+  toLegacyPersistedLocalePreference,
+  toPersistedSettingsLocaleFields,
+  type DataPortabilityConflictStrategy,
+  type Locale,
+  type LocalePreference,
+} from "@zcode/shared";
 
 /**
- * 可随备份/迁移流转的通用、外观与行为设置字段白名单（严格对齐 `appSettingsSchema`）。
+ * 可随备份/迁移流转的通用、外观与行为设置字段白名单（对齐 `appSettingsPatchSchema`）。
  * 显式排除 `dataBaseDir`、本机路径/设备/远端连接、更新状态、官方账号绑定与遥测字段。
  */
 export const PORTABLE_SETTINGS_KEYS: ReadonlySet<string> = new Set([
@@ -127,39 +138,92 @@ function isForbiddenSettingsKey(key: string): boolean {
   return false;
 }
 
+function validatePortableSettingField(
+  key: string,
+  rawValue: unknown,
+): { ok: true; value: unknown } | { ok: false } {
+  if (key === "taskAutoArchiveResetVersion") {
+    return rawValue === 1 ? { ok: true, value: 1 } : { ok: false };
+  }
+  if (key === "sessionTitleGenerationModelSelection" && isPlainRecord(rawValue)) {
+    const providerId = typeof rawValue.providerId === "string" ? rawValue.providerId : "";
+    if (providerId.startsWith("account:")) {
+      return { ok: false };
+    }
+  }
+  // 单字段校验必须绕开 appSettingsSchema 的全量 z.preprocess 迁移，防止迁移逻辑把显式
+  // false/true（如 closeToTrayOnWindows、messageStreamShowReasoning、taskAutoArchiveEnabled）覆写。
+  const parsed = appSettingsPatchSchema.safeParse({ [key]: rawValue });
+  if (!parsed.success || !(key in parsed.data)) {
+    return { ok: false };
+  }
+  const validatedValue = (parsed.data as Record<string, unknown>)[key];
+  if (validatedValue === undefined) {
+    return { ok: false };
+  }
+  return { ok: true, value: cloneJsonValue(validatedValue) };
+}
+
 /**
- * 按白名单过滤并校验 `setting.json` 原始对象：只保留合法的便携设置字段，
- * 不补全 `appSettingsSchema` 默认值，避免把源端未设置的默认值误合并进目标端。
+ * 按白名单过滤并校验 `setting.json` 原始对象：
+ * - 先把 `uiLocale` / `uiLocalePreference` 按既有存储降级规则归一化到真实 `locale` / `localePreference`；
+ * - 再使用无全局迁移预处理器的 `appSettingsPatchSchema` 逐字段校验，不补全默认值也不改写用户显式取值。
  */
 export function sanitizeSettingsObject(
   sourceRaw: Record<string, unknown>,
 ): SanitizedSettingsResult {
   const sanitized: Record<string, unknown> = {};
   const filteredOutKeys: string[] = [];
+  const hasAnyLocaleField =
+    Object.hasOwn(sourceRaw, "locale") || Object.hasOwn(sourceRaw, "uiLocale");
+  const hasAnyLocalePrefField =
+    Object.hasOwn(sourceRaw, "localePreference") || Object.hasOwn(sourceRaw, "uiLocalePreference");
+
+  if (hasAnyLocaleField) {
+    const resolvedLocale = resolvePersistedUiLocale(sourceRaw);
+    if (resolvedLocale !== undefined) {
+      const checked = validatePortableSettingField("locale", resolvedLocale);
+      if (checked.ok) {
+        sanitized.locale = checked.value;
+      } else {
+        filteredOutKeys.push(Object.hasOwn(sourceRaw, "locale") ? "locale" : "uiLocale");
+      }
+    }
+  }
+
+  if (hasAnyLocalePrefField) {
+    const resolvedPreference = resolvePersistedUiLocalePreference(sourceRaw);
+    if (resolvedPreference !== undefined) {
+      const checked = validatePortableSettingField("localePreference", resolvedPreference);
+      if (checked.ok) {
+        sanitized.localePreference = checked.value;
+      } else {
+        filteredOutKeys.push(
+          Object.hasOwn(sourceRaw, "localePreference") ? "localePreference" : "uiLocalePreference",
+        );
+      }
+    }
+  }
 
   for (const [key, rawValue] of Object.entries(sourceRaw)) {
     if (rawValue === undefined) {
+      continue;
+    }
+    if (
+      key === "locale" ||
+      key === "uiLocale" ||
+      key === "localePreference" ||
+      key === "uiLocalePreference"
+    ) {
       continue;
     }
     if (isForbiddenSettingsKey(key) || !PORTABLE_SETTINGS_KEYS.has(key)) {
       filteredOutKeys.push(key);
       continue;
     }
-    if (key === "sessionTitleGenerationModelSelection" && isPlainRecord(rawValue)) {
-      const providerId = typeof rawValue.providerId === "string" ? rawValue.providerId : "";
-      if (providerId.startsWith("account:")) {
-        filteredOutKeys.push(key);
-        continue;
-      }
-    }
-    const parsed = appSettingsSchema.safeParse({ [key]: rawValue });
-    if (!parsed.success || !(key in parsed.data)) {
-      filteredOutKeys.push(key);
-      continue;
-    }
-    const validatedValue = (parsed.data as Record<string, unknown>)[key];
-    if (validatedValue !== undefined) {
-      sanitized[key] = cloneJsonValue(validatedValue);
+    const checked = validatePortableSettingField(key, rawValue);
+    if (checked.ok) {
+      sanitized[key] = checked.value;
     } else {
       filteredOutKeys.push(key);
     }
@@ -168,9 +232,55 @@ export function sanitizeSettingsObject(
   return { sanitized, filteredOutKeys };
 }
 
+function readComparableTargetValue(targetRaw: Record<string, unknown>, key: string): unknown {
+  if (key === "locale") {
+    return resolvePersistedUiLocale(targetRaw);
+  }
+  if (key === "localePreference") {
+    return resolvePersistedUiLocalePreference(targetRaw);
+  }
+  return targetRaw[key];
+}
+
+function applyPersistedLocaleFields(
+  merged: Record<string, unknown>,
+  localeChanged: boolean,
+  preferenceChanged: boolean,
+): void {
+  if (!localeChanged && !preferenceChanged) {
+    return;
+  }
+  const effectiveLocale = resolvePersistedUiLocale(merged);
+  const effectivePreference = resolvePersistedUiLocalePreference(merged);
+
+  if (localeChanged && isLocale(effectiveLocale)) {
+    const persisted = toPersistedSettingsLocaleFields({
+      locale: effectiveLocale as Locale,
+      ...(isLocalePreference(effectivePreference)
+        ? { localePreference: effectivePreference as LocalePreference }
+        : {}),
+    });
+    merged.locale = persisted.locale;
+    merged.uiLocale = persisted.uiLocale;
+    if (persisted.localePreference !== undefined) {
+      merged.localePreference = persisted.localePreference;
+      merged.uiLocalePreference = persisted.uiLocalePreference;
+    }
+    return;
+  }
+
+  if (preferenceChanged && isLocalePreference(effectivePreference)) {
+    merged.localePreference = toLegacyPersistedLocalePreference(
+      effectivePreference as LocalePreference,
+    );
+    merged.uiLocalePreference = effectivePreference;
+  }
+}
+
 /**
  * 合并清洗后的源设置对象与目标设置对象。
- * 无论采用 `merge` 或 `overwrite`，目标端 `dataBaseDir` 及白名单外的本地字段均原样保留。
+ * 无论采用 `merge` 或 `overwrite`，目标端 `dataBaseDir` 及白名单外的本地字段均原样保留；
+ * 当界面语言字段发生新增或覆写时，按 `toPersistedSettingsLocaleFields` 写回兼容持久化格式。
  */
 export function mergeSettingsObject(
   sourceRaw: Record<string, unknown>,
@@ -182,25 +292,34 @@ export function mergeSettingsObject(
   const addedKeys: string[] = [];
   const skippedKeys: string[] = [];
   const overwrittenKeys: string[] = [];
+  let localeChanged = false;
+  let preferenceChanged = false;
 
   for (const [key, value] of Object.entries(sanitized)) {
-    const targetHasKey = Object.hasOwn(targetRaw, key) && targetRaw[key] !== undefined;
+    const targetValue = readComparableTargetValue(targetRaw, key);
+    const targetHasKey = targetValue !== undefined;
     if (!targetHasKey) {
       merged[key] = cloneJsonValue(value);
       addedKeys.push(key);
+      if (key === "locale") localeChanged = true;
+      if (key === "localePreference") preferenceChanged = true;
       continue;
     }
-    if (isDeepStrictEqual(targetRaw[key], value)) {
+    if (isDeepStrictEqual(targetValue, value)) {
       skippedKeys.push(key);
       continue;
     }
     if (strategy === "overwrite") {
       merged[key] = cloneJsonValue(value);
       overwrittenKeys.push(key);
+      if (key === "locale") localeChanged = true;
+      if (key === "localePreference") preferenceChanged = true;
     } else {
       skippedKeys.push(key);
     }
   }
+
+  applyPersistedLocaleFields(merged, localeChanged, preferenceChanged);
 
   // 双保险：确保无论源对象内容如何，目标端 dataBaseDir 绝不被覆盖或删除。
   if (Object.hasOwn(targetRaw, "dataBaseDir") && targetRaw.dataBaseDir !== undefined) {

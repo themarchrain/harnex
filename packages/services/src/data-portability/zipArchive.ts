@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { lstat, mkdir, rm } from "node:fs/promises";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { lstat, mkdir, rename, rm } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { BACKUP_INVALID_ARCHIVE, DATA_PORTABILITY_UNSAFE_PATH } from "@zcode/shared";
 import * as yauzl from "yauzl";
@@ -351,17 +352,23 @@ export async function packEntriesToZipFile(
   outputPath: string,
 ): Promise<void> {
   const resolvedOutput = resolve(outputPath);
-  await mkdir(dirname(resolvedOutput), { recursive: true });
+  const outputDir = dirname(resolvedOutput);
+  await mkdir(outputDir, { recursive: true });
+  const tempOutput = join(outputDir, `.${basename(resolvedOutput)}.${randomUUID()}.tmp`);
   const zipFile = new ZipFile();
-  const outputPromise = pipeline(zipFile.outputStream, createWriteStream(resolvedOutput));
+  const outputPromise = pipeline(
+    zipFile.outputStream,
+    createWriteStream(tempOutput, { flags: "wx", mode: 0o600 }),
+  );
   try {
     await addEntriesToZipFile(zipFile, entries);
     zipFile.end();
     await outputPromise;
+    await rename(tempOutput, resolvedOutput);
   } catch (error) {
     zipFile.outputStream.destroy();
     await outputPromise.catch(() => undefined);
-    await rm(resolvedOutput, { force: true }).catch(() => undefined);
+    await rm(tempOutput, { force: true }).catch(() => undefined);
     throw error;
   }
 }
