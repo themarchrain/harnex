@@ -1,9 +1,28 @@
-import { lstat, mkdir, readFile, readdir } from "node:fs/promises";
-import { isAbsolute, join, posix, relative, resolve, sep } from "node:path";
+import { lstat, mkdir, readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { DATA_PORTABILITY_UNSAFE_PATH, type DataPortabilityConflictStrategy } from "@zcode/shared";
 import { readJsonObjectFileForUpdate, writeFileAtomically } from "#src/fs/atomicFileUtils.js";
+import {
+  assertNoSymlinkChain,
+  collectPortableAssetEntries,
+  collectPortableAssetFiles,
+  ensureSafeRelativePathWithinRoot,
+  formatMaterializedSymlinkWarning,
+  type AssetCollectionKind,
+  type CollectedPortableAssets,
+  type PortableAssetFileEntry,
+} from "./assetCollection.js";
 import { DataPortabilityError } from "./errors.js";
+
+export {
+  collectPortableAssetEntries,
+  collectPortableAssetFiles,
+  formatMaterializedSymlinkWarning,
+  type AssetCollectionKind,
+  type CollectedPortableAssets,
+  type PortableAssetFileEntry,
+};
 
 const REMOVED_OFFICIAL_PLUGIN_NAMES = new Set([
   "zcode-site",
@@ -12,11 +31,6 @@ const REMOVED_OFFICIAL_PLUGIN_NAMES = new Set([
   "image-search-plugin",
 ]);
 
-const EXCLUDED_PLUGIN_RUNTIME_DIRS = new Set(["data", "cache"]);
-const AGENT_ASSET_DIRS = ["skills", "commands", "agents"] as const;
-
-export type AssetCollectionKind = "agentAssets" | "memories";
-
 export interface AssetMergeSummary {
   willAdd: number;
   willSkip: number;
@@ -24,6 +38,7 @@ export interface AssetMergeSummary {
   addedPaths: string[];
   skippedPaths: string[];
   overwrittenPaths: string[];
+  symlinkSources: Array<{ archivePath: string; targetPath: string }>;
   warnings: string[];
 }
 
@@ -65,278 +80,36 @@ export function isRemovedOfficialPluginId(pluginId: string): boolean {
   return REMOVED_OFFICIAL_PLUGIN_NAMES.has(baseName);
 }
 
-function ensureSafeRelativePathWithinRoot(rootDir: string, relPosixPath: string): string {
-  const resolvedRoot = resolve(rootDir);
-  const parts = relPosixPath.split("/");
-  if (
-    relPosixPath.length === 0 ||
-    relPosixPath.includes("\0") ||
-    relPosixPath.includes("\\") ||
-    parts.some((part) => !part || part === "." || part === "..")
-  ) {
-    throw new DataPortabilityError(
-      DATA_PORTABILITY_UNSAFE_PATH,
-      `Unsafe relative asset path: ${relPosixPath}`,
-    );
-  }
-  const resolvedTarget = resolve(resolvedRoot, ...parts);
-  const rel = relative(resolvedRoot, resolvedTarget);
-  if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
-    throw new DataPortabilityError(
-      DATA_PORTABILITY_UNSAFE_PATH,
-      `Asset path escapes root directory: ${relPosixPath}`,
-    );
-  }
-  return resolvedTarget;
-}
-
-async function assertNoSymlinkChain(rootDir: string, relPosixPath: string): Promise<void> {
-  const resolvedRoot = resolve(rootDir);
+async function readResolvedSourceFileIfExists(
+  resolvedPath: string,
+  relPosixPath: string,
+  warnings: string[],
+): Promise<{
+  bytes: Buffer;
+  mode: number;
+} | null> {
   try {
-    const rootInfo = await lstat(resolvedRoot);
-    if (rootInfo.isSymbolicLink()) {
-      throw new DataPortabilityError(
-        DATA_PORTABILITY_UNSAFE_PATH,
-        `Refusing symlink root directory: ${resolvedRoot}`,
+    const info = await lstat(resolvedPath);
+    if (info.isSymbolicLink() || !info.isFile()) {
+      warnings.push(
+        `Skipped non-regular resolved asset file "${relPosixPath}" -> "${resolvedPath}"`,
       );
+      return null;
     }
+    return {
+      bytes: await readFile(resolvedPath),
+      mode: info.mode & 0o755,
+    };
   } catch (error) {
-    if (isNotFoundError(error)) {
-      return;
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP") {
+      warnings.push(
+        `Skipped missing or unreadable asset file "${relPosixPath}" -> "${resolvedPath}"`,
+      );
+      return null;
     }
     throw error;
   }
-
-  let current = resolvedRoot;
-  for (const part of relPosixPath.split("/")) {
-    current = join(current, part);
-    try {
-      const info = await lstat(current);
-      if (info.isSymbolicLink()) {
-        throw new DataPortabilityError(
-          DATA_PORTABILITY_UNSAFE_PATH,
-          `Refusing symlink path: ${current}`,
-        );
-      }
-    } catch (error) {
-      if (isNotFoundError(error)) {
-        return;
-      }
-      throw error;
-    }
-  }
-}
-
-async function collectDirectoryFilesSafe(
-  rootDir: string,
-  baseRelativePosix: string,
-  options?: { excludePluginRuntimeDirs?: boolean },
-): Promise<string[]> {
-  const absDir = ensureSafeRelativePathWithinRoot(rootDir, baseRelativePosix);
-  await assertNoSymlinkChain(rootDir, baseRelativePosix);
-
-  let dirInfo;
-  try {
-    dirInfo = await lstat(absDir);
-  } catch (error) {
-    if (isNotFoundError(error)) {
-      return [];
-    }
-    throw error;
-  }
-  if (dirInfo.isSymbolicLink() || !dirInfo.isDirectory()) {
-    throw new DataPortabilityError(
-      DATA_PORTABILITY_UNSAFE_PATH,
-      `Asset directory must be a regular directory: ${absDir}`,
-    );
-  }
-
-  const collected: string[] = [];
-  const walk = async (
-    currentAbs: string,
-    currentRelPosix: string,
-    depth: number,
-  ): Promise<void> => {
-    const entries = await readdir(currentAbs);
-    entries.sort();
-    for (const name of entries) {
-      if (
-        options?.excludePluginRuntimeDirs &&
-        (depth === 0 || depth === 1) &&
-        EXCLUDED_PLUGIN_RUNTIME_DIRS.has(name)
-      ) {
-        continue;
-      }
-      const nextAbs = join(currentAbs, name);
-      const nextRel = posix.join(currentRelPosix, name);
-      const info = await lstat(nextAbs);
-      if (info.isSymbolicLink()) {
-        throw new DataPortabilityError(
-          DATA_PORTABILITY_UNSAFE_PATH,
-          `Refusing symlink in data portability path: ${nextAbs}`,
-        );
-      }
-      if (info.isDirectory()) {
-        await walk(nextAbs, nextRel, depth + 1);
-      } else if (info.isFile()) {
-        collected.push(nextRel);
-      } else {
-        throw new DataPortabilityError(
-          DATA_PORTABILITY_UNSAFE_PATH,
-          `Refusing special file in data portability path: ${nextAbs}`,
-        );
-      }
-    }
-  };
-
-  await walk(absDir, baseRelativePosix, 0);
-  return collected;
-}
-
-/**
- * 枚举 `agentAssets`（不含 `cli/config.json`，由专用合并函数处理）或 `memories` 下的安全相对文件路径。
- * 全程执行 `lstat`，遇到任意符号链接即抛出 `DATA_PORTABILITY_UNSAFE_PATH`。
- */
-export async function collectPortableAssetFiles(
-  dataRootDir: string,
-  kind: AssetCollectionKind,
-): Promise<string[]> {
-  const resolvedRoot = resolve(dataRootDir);
-  try {
-    const rootInfo = await lstat(resolvedRoot);
-    if (rootInfo.isSymbolicLink()) {
-      throw new DataPortabilityError(
-        DATA_PORTABILITY_UNSAFE_PATH,
-        `Refusing symlink data root directory: ${resolvedRoot}`,
-      );
-    }
-  } catch (error) {
-    if (isNotFoundError(error)) {
-      return [];
-    }
-    throw error;
-  }
-
-  if (kind === "agentAssets") {
-    const files: string[] = [];
-    const agentsMdAbs = ensureSafeRelativePathWithinRoot(resolvedRoot, "AGENTS.md");
-    try {
-      const info = await lstat(agentsMdAbs);
-      if (info.isSymbolicLink() || !info.isFile()) {
-        throw new DataPortabilityError(
-          DATA_PORTABILITY_UNSAFE_PATH,
-          `Refusing non-regular AGENTS.md: ${agentsMdAbs}`,
-        );
-      }
-      files.push("AGENTS.md");
-    } catch (error) {
-      if (!isNotFoundError(error)) {
-        throw error;
-      }
-    }
-    for (const dirName of AGENT_ASSET_DIRS) {
-      files.push(...(await collectDirectoryFilesSafe(resolvedRoot, dirName)));
-    }
-    files.push(
-      ...(await collectDirectoryFilesSafe(resolvedRoot, "cli/plugins", {
-        excludePluginRuntimeDirs: true,
-      })),
-    );
-    return files.sort();
-  }
-
-  const projectsRel = "cli/memories/projects";
-  const projectsAbs = ensureSafeRelativePathWithinRoot(resolvedRoot, projectsRel);
-  await assertNoSymlinkChain(resolvedRoot, projectsRel);
-  let projectsEntries: string[];
-  try {
-    const info = await lstat(projectsAbs);
-    if (info.isSymbolicLink() || !info.isDirectory()) {
-      throw new DataPortabilityError(
-        DATA_PORTABILITY_UNSAFE_PATH,
-        `Project memories root must be a regular directory: ${projectsAbs}`,
-      );
-    }
-    projectsEntries = (await readdir(projectsAbs)).sort();
-  } catch (error) {
-    if (isNotFoundError(error)) {
-      return [];
-    }
-    throw error;
-  }
-
-  const files: string[] = [];
-  for (const workspaceDir of projectsEntries) {
-    const workspaceRel = posix.join(projectsRel, workspaceDir);
-    const workspaceAbs = ensureSafeRelativePathWithinRoot(resolvedRoot, workspaceRel);
-    const workspaceInfo = await lstat(workspaceAbs);
-    if (workspaceInfo.isSymbolicLink()) {
-      throw new DataPortabilityError(
-        DATA_PORTABILITY_UNSAFE_PATH,
-        `Refusing symlink memory workspace directory: ${workspaceAbs}`,
-      );
-    }
-    if (!workspaceInfo.isDirectory()) {
-      continue;
-    }
-
-    const indexRel = posix.join(workspaceRel, "MEMORY.md");
-    const indexAbs = ensureSafeRelativePathWithinRoot(resolvedRoot, indexRel);
-    try {
-      const indexInfo = await lstat(indexAbs);
-      if (indexInfo.isSymbolicLink()) {
-        throw new DataPortabilityError(
-          DATA_PORTABILITY_UNSAFE_PATH,
-          `Refusing symlink memory file: ${indexAbs}`,
-        );
-      }
-      if (indexInfo.isFile()) {
-        files.push(indexRel);
-      }
-    } catch (error) {
-      if (!isNotFoundError(error)) {
-        throw error;
-      }
-    }
-
-    const memoryDirRel = posix.join(workspaceRel, "memory");
-    const memoryDirAbs = ensureSafeRelativePathWithinRoot(resolvedRoot, memoryDirRel);
-    let memoryEntries: string[];
-    try {
-      const memoryDirInfo = await lstat(memoryDirAbs);
-      if (memoryDirInfo.isSymbolicLink()) {
-        throw new DataPortabilityError(
-          DATA_PORTABILITY_UNSAFE_PATH,
-          `Refusing symlink memory directory: ${memoryDirAbs}`,
-        );
-      }
-      if (!memoryDirInfo.isDirectory()) {
-        continue;
-      }
-      memoryEntries = (await readdir(memoryDirAbs)).sort();
-    } catch (error) {
-      if (isNotFoundError(error)) {
-        continue;
-      }
-      throw error;
-    }
-
-    for (const fileName of memoryEntries) {
-      const fileRel = posix.join(memoryDirRel, fileName);
-      const fileAbs = ensureSafeRelativePathWithinRoot(resolvedRoot, fileRel);
-      const fileInfo = await lstat(fileAbs);
-      if (fileInfo.isSymbolicLink()) {
-        throw new DataPortabilityError(
-          DATA_PORTABILITY_UNSAFE_PATH,
-          `Refusing symlink memory file: ${fileAbs}`,
-        );
-      }
-      if (fileInfo.isFile() && fileName.endsWith(".md")) {
-        files.push(fileRel);
-      }
-    }
-  }
-  return files.sort();
 }
 
 async function readRegularFileIfExists(
@@ -369,7 +142,8 @@ async function readRegularFileIfExists(
 }
 
 /**
- * 预演目录型资产（`agentAssets` 或 `memories`）合并统计，零写入且拒绝所有符号链接。
+ * 预演目录型资产（`agentAssets` 或 `memories`）合并统计，零写入。
+ * 源端跟随有效符号链接 / Windows Junction 并记录来源与 warnings，目标端仍严格拒绝符号链接。
  */
 export async function previewDirectoryAssetsMerge(
   sourceDataRootDir: string,
@@ -377,30 +151,34 @@ export async function previewDirectoryAssetsMerge(
   kind: AssetCollectionKind,
   strategy: DataPortabilityConflictStrategy,
 ): Promise<AssetMergeSummary> {
-  const sourceFiles = await collectPortableAssetFiles(sourceDataRootDir, kind);
+  const collected = await collectPortableAssetEntries(sourceDataRootDir, kind);
   const addedPaths: string[] = [];
   const skippedPaths: string[] = [];
   const overwrittenPaths: string[] = [];
-  const warnings: string[] = [];
+  const warnings = [...collected.warnings];
 
-  for (const relPath of sourceFiles) {
-    const sourceEntry = await readRegularFileIfExists(sourceDataRootDir, relPath);
+  for (const entry of collected.files) {
+    const sourceEntry = await readResolvedSourceFileIfExists(
+      entry.resolvedPath,
+      entry.relativePath,
+      warnings,
+    );
     if (!sourceEntry) {
       continue;
     }
-    const targetEntry = await readRegularFileIfExists(targetDataRootDir, relPath);
+    const targetEntry = await readRegularFileIfExists(targetDataRootDir, entry.relativePath);
     if (!targetEntry) {
-      addedPaths.push(relPath);
+      addedPaths.push(entry.relativePath);
       continue;
     }
     if (targetEntry.bytes.equals(sourceEntry.bytes)) {
-      skippedPaths.push(relPath);
+      skippedPaths.push(entry.relativePath);
       continue;
     }
     if (strategy === "overwrite") {
-      overwrittenPaths.push(relPath);
+      overwrittenPaths.push(entry.relativePath);
     } else {
-      skippedPaths.push(relPath);
+      skippedPaths.push(entry.relativePath);
     }
   }
 
@@ -411,13 +189,14 @@ export async function previewDirectoryAssetsMerge(
     addedPaths,
     skippedPaths,
     overwrittenPaths,
+    symlinkSources: collected.symlinkSources,
     warnings,
   };
 }
 
 /**
- * 安全合入目录型资产（`agentAssets` 或 `memories`）到目标数据目录，采用临时文件 + `rename` 原子落盘，
- * 全程拒绝符号链接，绝不触碰任何项目仓库根目录。
+ * 安全合入目录型资产（`agentAssets` 或 `memories`）到目标数据目录，采用临时文件 + `rename` 原子落盘。
+ * 源端有效符号链接统一读取真实实体字节并在目标端以普通文件落盘，目标端绝不创建或跟随符号链接。
  */
 export async function applyDirectoryAssetsMerge(
   sourceDataRootDir: string,
@@ -425,37 +204,41 @@ export async function applyDirectoryAssetsMerge(
   kind: AssetCollectionKind,
   strategy: DataPortabilityConflictStrategy,
 ): Promise<AssetMergeSummary> {
-  const sourceFiles = await collectPortableAssetFiles(sourceDataRootDir, kind);
+  const collected = await collectPortableAssetEntries(sourceDataRootDir, kind);
   const addedPaths: string[] = [];
   const skippedPaths: string[] = [];
   const overwrittenPaths: string[] = [];
-  const warnings: string[] = [];
+  const warnings = [...collected.warnings];
 
-  for (const relPath of sourceFiles) {
-    const sourceEntry = await readRegularFileIfExists(sourceDataRootDir, relPath);
+  for (const entry of collected.files) {
+    const sourceEntry = await readResolvedSourceFileIfExists(
+      entry.resolvedPath,
+      entry.relativePath,
+      warnings,
+    );
     if (!sourceEntry) {
       continue;
     }
-    const targetEntry = await readRegularFileIfExists(targetDataRootDir, relPath);
+    const targetEntry = await readRegularFileIfExists(targetDataRootDir, entry.relativePath);
     if (!targetEntry) {
-      const targetAbs = ensureSafeRelativePathWithinRoot(targetDataRootDir, relPath);
-      await assertNoSymlinkChain(targetDataRootDir, relPath);
+      const targetAbs = ensureSafeRelativePathWithinRoot(targetDataRootDir, entry.relativePath);
+      await assertNoSymlinkChain(targetDataRootDir, entry.relativePath);
       await mkdir(join(targetAbs, ".."), { recursive: true });
       await writeFileAtomically(targetAbs, sourceEntry.bytes, sourceEntry.mode || 0o644);
-      addedPaths.push(relPath);
+      addedPaths.push(entry.relativePath);
       continue;
     }
     if (targetEntry.bytes.equals(sourceEntry.bytes)) {
-      skippedPaths.push(relPath);
+      skippedPaths.push(entry.relativePath);
       continue;
     }
     if (strategy === "overwrite") {
-      const targetAbs = ensureSafeRelativePathWithinRoot(targetDataRootDir, relPath);
-      await assertNoSymlinkChain(targetDataRootDir, relPath);
+      const targetAbs = ensureSafeRelativePathWithinRoot(targetDataRootDir, entry.relativePath);
+      await assertNoSymlinkChain(targetDataRootDir, entry.relativePath);
       await writeFileAtomically(targetAbs, sourceEntry.bytes, sourceEntry.mode || 0o644);
-      overwrittenPaths.push(relPath);
+      overwrittenPaths.push(entry.relativePath);
     } else {
-      skippedPaths.push(relPath);
+      skippedPaths.push(entry.relativePath);
     }
   }
 
@@ -466,6 +249,7 @@ export async function applyDirectoryAssetsMerge(
     addedPaths,
     skippedPaths,
     overwrittenPaths,
+    symlinkSources: collected.symlinkSources,
     warnings,
   };
 }

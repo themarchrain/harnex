@@ -35,6 +35,7 @@ import { createConsistentSqliteSnapshot } from "./sqliteMerge.js";
 import {
   DEFAULT_ZIP_MAX_TOTAL_BYTES,
   inspectZipEntries,
+  normalizeSafeZipPath,
   readZipEntryBuffer,
 } from "./zipArchive.js";
 
@@ -409,6 +410,31 @@ export function parseAndValidateManifest(
   ) {
     throw new DataPortabilityError(BACKUP_INVALID_ARCHIVE, "Backup manifest summary is invalid");
   }
+  let symlinkSources: Array<{ archivePath: string; targetPath: string }> | undefined;
+  if (parsed.symlinkSources !== undefined) {
+    if (!Array.isArray(parsed.symlinkSources)) {
+      throw new DataPortabilityError(
+        BACKUP_INVALID_ARCHIVE,
+        "Backup manifest symlinkSources must be an array",
+      );
+    }
+    symlinkSources = parsed.symlinkSources.map((entry) => {
+      if (
+        !isPlainRecord(entry) ||
+        typeof entry.archivePath !== "string" ||
+        typeof entry.targetPath !== "string" ||
+        entry.targetPath.length === 0 ||
+        entry.targetPath.includes("\0")
+      ) {
+        throw new DataPortabilityError(
+          BACKUP_INVALID_ARCHIVE,
+          "Backup manifest contains invalid symlinkSources entry",
+        );
+      }
+      const archivePath = normalizeSafeZipPath(entry.archivePath);
+      return { archivePath, targetPath: entry.targetPath };
+    });
+  }
   return {
     formatVersion: 1,
     app: "harnex",
@@ -427,6 +453,7 @@ export function parseAndValidateManifest(
       agentAssetCount: s.agentAssetCount,
       memoryWorkspaceCount: s.memoryWorkspaceCount,
     },
+    ...(symlinkSources !== undefined ? { symlinkSources } : {}),
   };
 }
 

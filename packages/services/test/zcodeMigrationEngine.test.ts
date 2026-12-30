@@ -1,5 +1,15 @@
 import { createCipheriv, createHash, randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -1099,5 +1109,116 @@ describe("zcodeMigrationEngine", () => {
       customDataBaseDirFromSettings: null,
       exists: true,
     });
+  });
+
+  it("materializes symlinked ~/.agents assets without privilege skipping, reports warnings, and emits explicit root/overlap errors", async () => {
+    const fakeHome = await makeTempDir("harnex-home-sym-");
+    const sourceDir = join(fakeHome, ".zcode");
+    const sharedAgentsSkillDir = join(fakeHome, ".agents", "skills", "shared-from-agents");
+    const targetDir = await makeTempDir("harnex-dst-sym-");
+
+    await mkdir(join(sourceDir, "v2"), { recursive: true });
+    await mkdir(join(sourceDir, "skills"), { recursive: true });
+    await mkdir(sharedAgentsSkillDir, { recursive: true });
+    const sharedSkillFile = join(sharedAgentsSkillDir, "SKILL.md");
+    await writeFile(sharedSkillFile, "# Shared from .agents\n", "utf8");
+    const sharedSkillReal = await realpath(sharedSkillFile);
+
+    await symlink(
+      sharedAgentsSkillDir,
+      join(sourceDir, "skills", "shared-from-agents"),
+      process.platform === "win32" ? "junction" : undefined,
+    );
+    await symlink(
+      join(sourceDir, "skills"),
+      join(sourceDir, "skills", "loop-back"),
+      process.platform === "win32" ? "junction" : undefined,
+    );
+    if (process.platform === "win32") {
+      const doomed = join(fakeHome, "doomed-skill");
+      await mkdir(doomed, { recursive: true });
+      await symlink(doomed, join(sourceDir, "skills", "broken-skill"), "junction");
+      await rm(doomed, { recursive: true, force: true });
+    } else {
+      await symlink(join(fakeHome, "missing.md"), join(sourceDir, "skills", "broken.md"));
+    }
+
+    const engine = createZCodeMigrationEngine({
+      getTargetPaths: () => createDataPathsFromRoot(targetDir),
+      targetCredentialService: createFakeCredentialService(),
+      getDefaultUserHomeDir: () => fakeHome,
+    });
+
+    const sourceBefore = await snapshotDirectoryContents(sourceDir);
+    const scan = await engine.scanZCodeSource({ sourceDir });
+    expect(scan.summary.agentAssetCount).toBe(1);
+    expect(scan.warnings.join("\n")).toContain("skills/shared-from-agents/SKILL.md");
+    expect(scan.warnings.join("\n")).toContain(sharedSkillReal);
+    expect(scan.warnings.join("\n")).toMatch(/cyclic/i);
+    expect(scan.warnings.join("\n")).toMatch(/dangling/i);
+
+    const selection = {
+      sessions: false,
+      settings: false,
+      providers: false,
+      includeApiKeys: false,
+      agentAssets: true,
+      memories: false,
+    };
+    const preview = await engine.previewZCodeMigration({ sourceDir, selection, strategy: "merge" });
+    expect(preview.modules[0]?.willAdd).toBe(1);
+    expect(preview.modules[0]?.note).toContain("1 symlinked file");
+    expect(preview.warnings.join("\n")).toContain(sharedSkillReal);
+
+    const applied = await engine.applyZCodeMigration({ sourceDir, selection, strategy: "merge" });
+    expect(applied.warnings.join("\n")).toContain("skills/shared-from-agents/SKILL.md");
+    expect(applied.warnings.join("\n")).toContain(sharedSkillReal);
+    expect((await lstat(join(targetDir, "skills", "shared-from-agents"))).isSymbolicLink()).toBe(
+      false,
+    );
+    expect(
+      (await lstat(join(targetDir, "skills", "shared-from-agents", "SKILL.md"))).isSymbolicLink(),
+    ).toBe(false);
+    expect(
+      await readFile(join(targetDir, "skills", "shared-from-agents", "SKILL.md"), "utf8"),
+    ).toBe("# Shared from .agents\n");
+    expect(await snapshotDirectoryContents(sourceDir)).toEqual(sourceBefore);
+
+    // Distinct error messages for missing source root, symlinked source root, and overlap.
+    const missingDir = join(fakeHome, "no-such-zcode");
+    await expect(engine.scanZCodeSource({ sourceDir: missingDir })).rejects.toThrow(
+      new RegExp(`does not exist.*${missingDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+    );
+
+    const symlinkSource = join(fakeHome, "symlink-zcode");
+    await symlink(sourceDir, symlinkSource, process.platform === "win32" ? "junction" : undefined);
+    await expect(engine.scanZCodeSource({ sourceDir: symlinkSource })).rejects.toThrow(
+      new RegExp(`symbolic link.*${symlinkSource.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+    );
+
+    const emptyHome = await makeTempDir("harnex-empty-home-");
+    const emptyHomeEngine = createZCodeMigrationEngine({
+      getTargetPaths: () => createDataPathsFromRoot(targetDir),
+      targetCredentialService: createFakeCredentialService(),
+      getDefaultUserHomeDir: () => emptyHome,
+    });
+    await expect(emptyHomeEngine.scanZCodeSource({})).rejects.toThrow(/does not exist/i);
+
+    const symlinkHome = await makeTempDir("harnex-sym-home-");
+    await symlink(
+      sourceDir,
+      join(symlinkHome, ".zcode"),
+      process.platform === "win32" ? "junction" : undefined,
+    );
+    const symlinkHomeEngine = createZCodeMigrationEngine({
+      getTargetPaths: () => createDataPathsFromRoot(targetDir),
+      targetCredentialService: createFakeCredentialService(),
+      getDefaultUserHomeDir: () => symlinkHome,
+    });
+    await expect(symlinkHomeEngine.scanZCodeSource({})).rejects.toThrow(/symbolic link/i);
+
+    await expect(engine.scanZCodeSource({ sourceDir: targetDir })).rejects.toThrow(
+      /overlaps with Harnex data directory/i,
+    );
   });
 });

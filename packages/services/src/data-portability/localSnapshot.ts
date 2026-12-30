@@ -8,7 +8,7 @@ import {
   type DataPortabilityModuleSelection,
 } from "@zcode/shared";
 import { writeFileAtomically } from "#src/fs/atomicFileUtils.js";
-import { collectPortableAssetFiles } from "./agentAssetsAndMemories.js";
+import { collectPortableAssetEntries } from "./agentAssetsAndMemories.js";
 import { DataPortabilityError } from "./errors.js";
 import type { LocalDataPaths } from "./paths.js";
 import { createConsistentSqliteSnapshot } from "./sqliteMerge.js";
@@ -167,15 +167,15 @@ export async function createPreImportLocalSnapshot(
     }
 
     if (normalized.agentAssets) {
-      const assetFiles = await collectPortableAssetFiles(paths.dataRootDir, "agentAssets");
-      for (const relPath of assetFiles) {
+      const assets = await collectPortableAssetEntries(paths.dataRootDir, "agentAssets");
+      for (const file of assets.files) {
         if (
           await copyRegularFileIfExists(
-            join(paths.dataRootDir, ...relPath.split("/")),
-            join(snapshotDir, ...relPath.split("/")),
+            file.resolvedPath,
+            join(snapshotDir, ...file.relativePath.split("/")),
           )
         ) {
-          capturedFiles.push(relPath);
+          capturedFiles.push(file.relativePath);
         }
       }
       if (
@@ -190,15 +190,15 @@ export async function createPreImportLocalSnapshot(
     }
 
     if (normalized.memories) {
-      const memoryFiles = await collectPortableAssetFiles(paths.dataRootDir, "memories");
-      for (const relPath of memoryFiles) {
+      const memories = await collectPortableAssetEntries(paths.dataRootDir, "memories");
+      for (const file of memories.files) {
         if (
           await copyRegularFileIfExists(
-            join(paths.dataRootDir, ...relPath.split("/")),
-            join(snapshotDir, ...relPath.split("/")),
+            file.resolvedPath,
+            join(snapshotDir, ...file.relativePath.split("/")),
           )
         ) {
-          capturedFiles.push(relPath);
+          capturedFiles.push(file.relativePath);
         }
       }
     }

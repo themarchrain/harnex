@@ -60,10 +60,22 @@ export async function hasZCodeDataLayout(dirPath: string): Promise<boolean> {
 export async function assertRegularDirectory(dirPath: string, label: string): Promise<string> {
   const resolvedDir = resolve(dirPath);
   const info = await lstatIfExists(resolvedDir);
-  if (!info || info.isSymbolicLink() || !info.isDirectory()) {
+  if (!info) {
     throw new DataPortabilityError(
       DATA_PORTABILITY_UNSAFE_PATH,
-      `${label} must be an existing regular directory: ${resolvedDir}`,
+      `${label} does not exist: ${resolvedDir}`,
+    );
+  }
+  if (info.isSymbolicLink()) {
+    throw new DataPortabilityError(
+      DATA_PORTABILITY_UNSAFE_PATH,
+      `${label} cannot be a symbolic link: ${resolvedDir}`,
+    );
+  }
+  if (!info.isDirectory()) {
+    throw new DataPortabilityError(
+      DATA_PORTABILITY_UNSAFE_PATH,
+      `${label} is not a directory: ${resolvedDir}`,
     );
   }
   return resolvedDir;
@@ -86,25 +98,30 @@ export async function assertNoPathOverlap(
   targetPaths: LocalDataPaths,
 ): Promise<void> {
   const src = resolve(sourceDir);
-  const protectedRoots = [
-    ...new Set([
-      resolve(targetPaths.dataRootDir),
-      resolve(dirname(dirname(targetPaths.settingsFilePath))),
-      resolve(dirname(dirname(targetPaths.credentialsFilePath))),
-    ]),
-  ];
+  const protectedRoots: Array<{ label: string; path: string }> = [];
+  const seenRoots = new Set<string>();
+  const addProtectedRoot = (label: string, rawPath: string) => {
+    const resolvedPath = resolve(rawPath);
+    if (seenRoots.has(resolvedPath)) return;
+    seenRoots.add(resolvedPath);
+    protectedRoots.push({ label, path: resolvedPath });
+  };
+  addProtectedRoot("data directory", targetPaths.dataRootDir);
+  addProtectedRoot("settings directory", dirname(dirname(targetPaths.settingsFilePath)));
+  addProtectedRoot("credentials directory", dirname(dirname(targetPaths.credentialsFilePath)));
+
   const canonicalSrc = await resolveCanonicalPathForOverlap(src);
   for (const root of protectedRoots) {
-    const canonicalRoot = await resolveCanonicalPathForOverlap(root);
+    const canonicalRoot = await resolveCanonicalPathForOverlap(root.path);
     if (
-      isSameOrParentDir(src, root) ||
-      isSameOrParentDir(root, src) ||
+      isSameOrParentDir(src, root.path) ||
+      isSameOrParentDir(root.path, src) ||
       isSameOrParentDir(canonicalSrc, canonicalRoot) ||
       isSameOrParentDir(canonicalRoot, canonicalSrc)
     ) {
       throw new DataPortabilityError(
         DATA_PORTABILITY_UNSAFE_PATH,
-        "Source directory cannot overlap with target data directory",
+        `Source directory (${src}) overlaps with Harnex ${root.label} (${root.path})`,
       );
     }
   }

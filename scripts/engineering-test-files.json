@@ -220,5 +220,6 @@
   "packages/services/test/zcodeMigrationEngine.test.ts",
   "packages/ui/test/dataMigrationSection.test.tsx",
   "packages/desktop/test/dataPortabilityExposureBoundary.test.ts",
-  "packages/ui/test/dataPortabilitySettingsWiring.test.tsx"
+  "packages/ui/test/dataPortabilitySettingsWiring.test.tsx",
+  "packages/services/test/dataPortabilityE2e.test.ts"
 ]

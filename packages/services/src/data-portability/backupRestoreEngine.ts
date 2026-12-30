@@ -23,7 +23,8 @@ import { writeFileAtomically } from "#src/fs/atomicFileUtils.js";
 import {
   applyCliConfigMerge,
   applyDirectoryAssetsMerge,
-  collectPortableAssetFiles,
+  collectPortableAssetEntries,
+  formatMaterializedSymlinkWarning,
   previewCliConfigMerge,
   previewDirectoryAssetsMerge,
 } from "./agentAssetsAndMemories.js";
@@ -283,12 +284,28 @@ async function restoreProvidersModule(
   };
 }
 
+function isAgentAssetArchivePath(archivePath: string): boolean {
+  return (
+    archivePath === "AGENTS.md" ||
+    archivePath === CLI_CONFIG_PATH ||
+    archivePath.startsWith("skills/") ||
+    archivePath.startsWith("commands/") ||
+    archivePath.startsWith("agents/") ||
+    archivePath.startsWith("cli/plugins/")
+  );
+}
+
+function symlinkNote(count: number): { note?: string } {
+  return count > 0 ? { note: `Materialized ${count} symlinked file(s)` } : {};
+}
+
 async function restoreAgentAssetsModule(
   tempDir: string,
   paths: LocalDataPaths,
   strategy: DataPortabilityConflictStrategy,
   mode: RestoreMode,
   warnings: string[],
+  manifestSymlinkCount: number,
 ): Promise<DataPortabilityModuleDryRunRow> {
   const assetRun = mode === "apply" ? applyDirectoryAssetsMerge : previewDirectoryAssetsMerge;
   const assetSummary = await assetRun(tempDir, paths.dataRootDir, "agentAssets", strategy);
@@ -306,7 +323,13 @@ async function restoreAgentAssetsModule(
       warnings.push(`Excluded removed plugins: ${cliSummary.filteredPluginIds.join(", ")}`);
     }
   }
-  return { moduleId: "agentAssets", willAdd, willSkip, willOverwrite };
+  return {
+    moduleId: "agentAssets",
+    willAdd,
+    willSkip,
+    willOverwrite,
+    ...symlinkNote(manifestSymlinkCount),
+  };
 }
 
 /**
@@ -359,18 +382,23 @@ export function createBackupRestoreEngine(
       if (archivePath.startsWith("cli/memories/")) {
         return effective.memories;
       }
-      if (
-        archivePath === "AGENTS.md" ||
-        archivePath === CLI_CONFIG_PATH ||
-        archivePath.startsWith("skills/") ||
-        archivePath.startsWith("commands/") ||
-        archivePath.startsWith("agents/") ||
-        archivePath.startsWith("cli/plugins/")
-      ) {
+      if (isAgentAssetArchivePath(archivePath)) {
         return effective.agentAssets;
       }
       return false;
     };
+
+    let agentAssetSymlinkCount = 0;
+    let memorySymlinkCount = 0;
+    for (const source of decoded.manifest.symlinkSources ?? []) {
+      const isMemory = source.archivePath.startsWith("cli/memories/");
+      const isAgent = isAgentAssetArchivePath(source.archivePath);
+      if ((effective.memories && isMemory) || (effective.agentAssets && isAgent)) {
+        warnings.push(formatMaterializedSymlinkWarning(source.archivePath, source.targetPath));
+        if (isMemory) memorySymlinkCount += 1;
+        else if (isAgent) agentAssetSymlinkCount += 1;
+      }
+    }
 
     const tempDir = needsTempExtract
       ? await mkdtemp(join(tmpdir(), `harnex-backup-${mode}-`))
@@ -407,7 +435,14 @@ export function createBackupRestoreEngine(
       }
       if (effective.agentAssets && tempDir) {
         modules.push(
-          await restoreAgentAssetsModule(tempDir, paths, request.strategy, mode, warnings),
+          await restoreAgentAssetsModule(
+            tempDir,
+            paths,
+            request.strategy,
+            mode,
+            warnings,
+            agentAssetSymlinkCount,
+          ),
         );
       }
       if (effective.memories && tempDir) {
@@ -419,6 +454,7 @@ export function createBackupRestoreEngine(
           willAdd: memSummary.willAdd,
           willSkip: memSummary.willSkip,
           willOverwrite: memSummary.willOverwrite,
+          ...symlinkNote(memorySymlinkCount),
         });
       }
       return { snapshotDir, modules, warnings };
@@ -512,14 +548,14 @@ export function createBackupRestoreEngine(
           }
         }
       }
+      const symlinkSources: Array<{ archivePath: string; targetPath: string }> = [];
+
       if (selection.agentAssets) {
-        const assetFiles = await collectPortableAssetFiles(paths.dataRootDir, "agentAssets");
-        agentAssetCount += assetFiles.length;
-        for (const relPath of assetFiles) {
-          entries.push({
-            archivePath: relPath,
-            filePath: joinArchivePath(paths.dataRootDir, relPath),
-          });
+        const assetResult = await collectPortableAssetEntries(paths.dataRootDir, "agentAssets");
+        agentAssetCount += assetResult.files.length;
+        symlinkSources.push(...assetResult.symlinkSources);
+        for (const file of assetResult.files) {
+          entries.push({ archivePath: file.relativePath, filePath: file.resolvedPath });
         }
         const rawCliConfig = await readJsonOrNull(paths.cliConfigFilePath);
         const payload = rawCliConfig ? buildPortableCliConfigPayload(rawCliConfig) : null;
@@ -532,15 +568,19 @@ export function createBackupRestoreEngine(
         }
       }
       if (selection.memories) {
-        const memoryFiles = await collectPortableAssetFiles(paths.dataRootDir, "memories");
-        memoryWorkspaceCount = countMemoryWorkspaces(memoryFiles);
-        for (const relPath of memoryFiles) {
-          entries.push({
-            archivePath: relPath,
-            filePath: joinArchivePath(paths.dataRootDir, relPath),
-          });
+        const memoryResult = await collectPortableAssetEntries(paths.dataRootDir, "memories");
+        memoryWorkspaceCount = countMemoryWorkspaces(
+          memoryResult.files.map((item) => item.relativePath),
+        );
+        symlinkSources.push(...memoryResult.symlinkSources);
+        for (const file of memoryResult.files) {
+          entries.push({ archivePath: file.relativePath, filePath: file.resolvedPath });
         }
       }
+      symlinkSources.sort(
+        (a, b) =>
+          a.archivePath.localeCompare(b.archivePath) || a.targetPath.localeCompare(b.targetPath),
+      );
 
       const manifest: BackupArchiveManifest = {
         formatVersion: 1,
@@ -560,6 +600,7 @@ export function createBackupRestoreEngine(
           agentAssetCount,
           memoryWorkspaceCount,
         },
+        ...(symlinkSources.length > 0 ? { symlinkSources } : {}),
       };
       const allEntries: ZipPackEntry[] = [
         { archivePath: MANIFEST_PATH, content: `${JSON.stringify(manifest, null, 2)}\n` },

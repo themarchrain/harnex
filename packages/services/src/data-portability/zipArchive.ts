@@ -312,6 +312,22 @@ async function assertNoSymlinkAlongRelativePath(
   }
 }
 
+function addRegularFileToZip(
+  zipFile: ZipFile,
+  filePath: string,
+  archivePath: string,
+  mode: number,
+): void {
+  // 局部 yazl 类型声明省略了第三参数，运行时支持通过 options.mode 显式写入普通文件权限位，
+  // 防止已解析实体封包后携带特殊文件或符号链接位。
+  const addFileWithOptions = zipFile.addFile as (
+    realPath: string,
+    metadataPath: string,
+    options?: { mode?: number },
+  ) => void;
+  addFileWithOptions.call(zipFile, filePath, archivePath, { mode });
+}
+
 async function addEntriesToZipFile(
   zipFile: ZipFile,
   entries: readonly ZipPackEntry[],
@@ -356,7 +372,12 @@ async function addEntriesToZipFile(
           "Zip archive exceeds total uncompressed size limit",
         );
       }
-      zipFile.addFile(entry.filePath, safePath);
+      addRegularFileToZip(
+        zipFile,
+        entry.filePath,
+        safePath,
+        UNIX_REGULAR_FILE_MODE | (info.mode & 0o755 || 0o644),
+      );
     } else {
       const entrySize = Buffer.byteLength(entry.content, "utf-8");
       if (entrySize > resolvedLimits.maxSingleFileBytes) {

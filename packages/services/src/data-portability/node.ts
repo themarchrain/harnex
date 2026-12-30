@@ -64,8 +64,10 @@ export {
 export {
   applyCliConfigMerge,
   applyDirectoryAssetsMerge,
+  collectPortableAssetEntries,
   collectPortableAssetFiles,
   extractPortableCliConfig,
+  formatMaterializedSymlinkWarning,
   isRemovedOfficialPluginId,
   mergeCliConfigObjects,
   previewCliConfigMerge,
@@ -73,6 +75,8 @@ export {
   type AssetCollectionKind,
   type AssetMergeSummary,
   type CliConfigMergeResult,
+  type CollectedPortableAssets,
+  type PortableAssetFileEntry,
 } from "./agentAssetsAndMemories.js";
 export { createPreImportLocalSnapshot, type LocalSnapshotMetadata } from "./localSnapshot.js";
 export {

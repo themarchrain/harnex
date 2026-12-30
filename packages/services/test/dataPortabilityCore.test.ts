@@ -5,6 +5,7 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  realpath,
   rm,
   stat,
   symlink,
@@ -32,6 +33,7 @@ import {
   applyDirectoryAssetsMerge,
   applySessionsDualDbMerge,
   applySqliteMerge,
+  collectPortableAssetEntries,
   createConsistentSqliteSnapshot,
   createDataPathsFromRoot,
   createPreImportLocalSnapshot,
@@ -500,6 +502,40 @@ describe("zipArchive", () => {
         { maxTotalBytes: 10 },
       ),
     ).rejects.toMatchObject({ code: BACKUP_INVALID_ARCHIVE });
+  });
+
+  it("packs already-resolved symlink entity paths as regular files while rejecting raw symlinks", async () => {
+    const root = await makeTempDir();
+    const realFile = join(root, "real-entity.md");
+    await writeFile(realFile, "entity-body", "utf-8");
+    const linkTarget = join(root, "linked-dir");
+    await mkdir(linkTarget, { recursive: true });
+    await writeFile(join(linkTarget, "SKILL.md"), "linked-skill-body", "utf-8");
+
+    const rawLink = join(root, "raw-link");
+    if (process.platform === "win32") {
+      await symlink(linkTarget, rawLink, "junction");
+    } else {
+      await symlink(realFile, rawLink);
+    }
+
+    await expect(
+      packEntriesToZipBuffer([{ archivePath: "raw-link", filePath: rawLink }]),
+    ).rejects.toMatchObject({ code: DATA_PORTABILITY_UNSAFE_PATH });
+
+    const resolvedReal = await realpath(realFile);
+    const zipPath = join(root, "resolved-entity.zip");
+    await packEntriesToZipFile(
+      [{ archivePath: "skills/demo/SKILL.md", filePath: resolvedReal }],
+      zipPath,
+    );
+    const entries = await inspectZipEntries(zipPath);
+    expect(entries).toHaveLength(1);
+    expect((entries[0]!.mode & 0o170000) === 0o120000).toBe(false);
+    expect((entries[0]!.mode & 0o170000) === 0o100000).toBe(true);
+    expect((await readZipEntryBuffer(zipPath, "skills/demo/SKILL.md"))?.toString("utf-8")).toBe(
+      "entity-body",
+    );
   });
 });
 
@@ -1358,7 +1394,9 @@ describe("sqliteMerge", () => {
     }
 
     const fixer = new DatabaseSync(srcCli);
-    fixer.exec("INSERT INTO session (id, project_id, title) VALUES ('s-missing', 'p1', 'Restored')");
+    fixer.exec(
+      "INSERT INTO session (id, project_id, title) VALUES ('s-missing', 'p1', 'Restored')",
+    );
     fixer.close();
 
     const result = await applySessionsDualDbMerge(input);
@@ -1414,7 +1452,9 @@ describe("sqliteMerge", () => {
       count: 1,
     });
     const objects = verify
-      .prepare("SELECT type, name FROM sqlite_master WHERE type IN ('index', 'trigger') ORDER BY name")
+      .prepare(
+        "SELECT type, name FROM sqlite_master WHERE type IN ('index', 'trigger') ORDER BY name",
+      )
       .all();
     verify.close();
     expect(objects).toEqual(
@@ -1942,7 +1982,7 @@ describe("settingsWhitelist and providerConfigPortability", () => {
 });
 
 describe("agentAssetsAndMemories", () => {
-  it("excludes plugins/*/data and cache, handles merge vs overwrite, and rejects symlinks", async () => {
+  it("excludes plugins/*/data and cache, handles merge vs overwrite, materializes valid symlinks, and guards cycles/dangling links", async () => {
     const root = await makeTempDir();
     const srcRoot = join(root, "src-data");
     const dstRoot = join(root, "dst-data");
@@ -2018,20 +2058,93 @@ describe("agentAssetsAndMemories", () => {
       ),
     ).toBe("mem-note");
 
-    // Symlinks must fail closed. On unprivileged Windows, create a directory junction
-    // because lstat().isSymbolicLink() reports true without Developer Mode file-symlink rights.
+    // Valid directory symlink/junction, dangling link, and cyclic link inside asset subdirs.
+    const outsideDir = join(root, "outside-skill");
+    await mkdir(outsideDir, { recursive: true });
+    const outsideSkillFile = join(outsideDir, "SKILL.md");
+    await writeFile(outsideSkillFile, "shared-skill-body", "utf-8");
+    const outsideRealSkillFile = await realpath(outsideSkillFile);
+    await symlink(
+      outsideDir,
+      join(srcRoot, "skills", "linked-skill"),
+      process.platform === "win32" ? "junction" : undefined,
+    );
+
+    const cycleTarget = join(srcRoot, "skills", "s1");
+    await symlink(
+      cycleTarget,
+      join(srcRoot, "skills", "s1", "self-loop"),
+      process.platform === "win32" ? "junction" : undefined,
+    );
+
     if (process.platform === "win32") {
-      const outsideDir = join(root, "outside-dir");
-      await mkdir(outsideDir, { recursive: true });
-      await writeFile(join(outsideDir, "secret.md"), "secret", "utf-8");
-      await symlink(outsideDir, join(srcRoot, "skills", "s1", "escape-link"), "junction");
+      const doomedTarget = join(root, "doomed-dir");
+      await mkdir(doomedTarget, { recursive: true });
+      await symlink(doomedTarget, join(srcRoot, "skills", "dangling-link"), "junction");
+      await rm(doomedTarget, { recursive: true, force: true });
     } else {
-      const outsideFile = join(root, "outside.txt");
-      await writeFile(outsideFile, "secret", "utf-8");
-      await symlink(outsideFile, join(srcRoot, "skills", "s1", "escape-link.md"));
+      await symlink(join(root, "does-not-exist.md"), join(srcRoot, "skills", "dangling-link.md"));
+      const outsideFile = join(root, "outside-command.md");
+      await writeFile(outsideFile, "shared-cmd-body", "utf-8");
+      await symlink(outsideFile, join(srcRoot, "commands", "linked-cmd.md"));
     }
+
+    const previewWithLinks = await previewDirectoryAssetsMerge(
+      srcRoot,
+      dstRoot,
+      "agentAssets",
+      "merge",
+    );
+    expect(previewWithLinks.symlinkSources).toEqual(
+      expect.arrayContaining([
+        { archivePath: "skills/linked-skill/SKILL.md", targetPath: outsideRealSkillFile },
+      ]),
+    );
+    expect(previewWithLinks.warnings.join("\n")).toContain("skills/linked-skill/SKILL.md");
+    expect(previewWithLinks.warnings.join("\n")).toContain(outsideRealSkillFile);
+    expect(previewWithLinks.warnings.join("\n")).toMatch(/cyclic/i);
+    expect(previewWithLinks.warnings.join("\n")).toMatch(/dangling/i);
+
+    await applyDirectoryAssetsMerge(srcRoot, dstRoot, "agentAssets", "merge");
+    const dstLinkedSkill = join(dstRoot, "skills", "linked-skill", "SKILL.md");
+    expect((await lstat(join(dstRoot, "skills", "linked-skill"))).isSymbolicLink()).toBe(false);
+    expect((await lstat(dstLinkedSkill)).isSymbolicLink()).toBe(false);
+    expect(await readFile(dstLinkedSkill, "utf-8")).toBe("shared-skill-body");
+
+    if (process.platform !== "win32") {
+      const dstLinkedCmd = join(dstRoot, "commands", "linked-cmd.md");
+      expect((await lstat(dstLinkedCmd)).isSymbolicLink()).toBe(false);
+      expect(await readFile(dstLinkedCmd, "utf-8")).toBe("shared-cmd-body");
+    }
+
+    // Collection limits continue to apply to resolved real entity sizes.
     await expect(
-      previewDirectoryAssetsMerge(srcRoot, dstRoot, "agentAssets", "merge"),
+      collectPortableAssetEntries(srcRoot, "agentAssets", { maxSingleFileBytes: 4 }),
+    ).rejects.toMatchObject({ code: BACKUP_INVALID_ARCHIVE });
+    await expect(
+      collectPortableAssetEntries(srcRoot, "agentAssets", { maxEntries: 2 }),
+    ).rejects.toMatchObject({ code: BACKUP_INVALID_ARCHIVE });
+    await expect(
+      collectPortableAssetEntries(srcRoot, "agentAssets", { maxTotalBytes: 20 }),
+    ).rejects.toMatchObject({ code: BACKUP_INVALID_ARCHIVE });
+
+    // Symlinked root directory must still fail closed with an explicit error message.
+    const symlinkRoot = join(root, "symlink-root");
+    await symlink(srcRoot, symlinkRoot, process.platform === "win32" ? "junction" : undefined);
+    await expect(
+      previewDirectoryAssetsMerge(symlinkRoot, dstRoot, "agentAssets", "merge"),
+    ).rejects.toThrow(/symbolic link/i);
+
+    // Target directory symlink along write path must still be rejected.
+    const targetWithLink = join(root, "dst-with-link");
+    await mkdir(join(targetWithLink, "skills"), { recursive: true });
+    await symlink(
+      outsideDir,
+      join(targetWithLink, "skills", "linked-skill"),
+      process.platform === "win32" ? "junction" : undefined,
+    );
+    await expect(
+      applyDirectoryAssetsMerge(srcRoot, targetWithLink, "agentAssets", "overwrite"),
     ).rejects.toMatchObject({ code: DATA_PORTABILITY_UNSAFE_PATH });
   });
 

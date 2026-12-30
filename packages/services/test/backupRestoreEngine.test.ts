@@ -1,4 +1,15 @@
-import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -1166,5 +1177,182 @@ describe("backupRestoreEngine", () => {
       [{ task_id: "t-local-only" }, { task_id: "t-shared" }],
     );
     verifyRollbackTasks.close();
+  });
+
+  it("materializes symlinked assets into manifest symlinkSources, warns on preview/apply, and keeps v1 manifests compatible", async () => {
+    const root = await makeTempDir();
+    const srcRoot = join(root, "src-sym");
+    const dstRoot = join(root, "dst-sym");
+    const sharedDir = join(root, "shared-agents-skill");
+    const archivePath = join(root, "with-symlinks.zip");
+
+    await seedSourceWorkspace(srcRoot);
+    await mkdir(sharedDir, { recursive: true });
+    const sharedSkillPath = join(sharedDir, "SKILL.md");
+    await writeFile(sharedSkillPath, "materialized-skill-content", "utf-8");
+    const sharedSkillReal = await realpath(sharedSkillPath);
+    await symlink(
+      sharedDir,
+      join(srcRoot, "skills", "shared-skill"),
+      process.platform === "win32" ? "junction" : undefined,
+    );
+
+    if (process.platform === "win32") {
+      const doomed = join(root, "doomed-target");
+      await mkdir(doomed, { recursive: true });
+      await symlink(doomed, join(srcRoot, "skills", "broken-skill"), "junction");
+      await rm(doomed, { recursive: true, force: true });
+    } else {
+      await symlink(join(root, "gone.md"), join(srcRoot, "skills", "broken-link.md"));
+    }
+
+    const srcEngine = createBackupRestoreEngine({
+      getPaths: () => createDataPathsFromRoot(srcRoot),
+      credentialService: createFakeCredentialService(),
+      appVersion: "0.0.1",
+      now: () => Date.UTC(2026, 11, 30, 8, 0, 0),
+    });
+    const exported = await srcEngine.exportBackup({
+      outputPath: archivePath,
+      selection: {
+        sessions: false,
+        settings: true,
+        providers: false,
+        includeApiKeys: false,
+        agentAssets: true,
+        memories: false,
+      },
+    });
+    expect(exported.manifest.symlinkSources).toEqual([
+      { archivePath: "skills/shared-skill/SKILL.md", targetPath: sharedSkillReal },
+    ]);
+
+    const dstEngine = createBackupRestoreEngine({
+      getPaths: () => createDataPathsFromRoot(dstRoot),
+      credentialService: createFakeCredentialService(),
+      appVersion: "0.0.1",
+    });
+
+    // Unselected module (settings only) should not surface agentAssets symlink warnings.
+    const settingsOnlyPreview = await dstEngine.previewBackupRestore({
+      archivePath,
+      selection: {
+        sessions: false,
+        settings: true,
+        providers: false,
+        includeApiKeys: false,
+        agentAssets: false,
+        memories: false,
+      },
+      strategy: "merge",
+    });
+    expect(settingsOnlyPreview.warnings).toEqual([]);
+
+    const agentPreview = await dstEngine.previewBackupRestore({
+      archivePath,
+      selection: {
+        sessions: false,
+        settings: false,
+        providers: false,
+        includeApiKeys: false,
+        agentAssets: true,
+        memories: false,
+      },
+      strategy: "merge",
+    });
+    expect(agentPreview.warnings.join("\n")).toContain("skills/shared-skill/SKILL.md");
+    expect(agentPreview.warnings.join("\n")).toContain(sharedSkillReal);
+
+    const agentApplied = await dstEngine.applyBackupRestore({
+      archivePath,
+      selection: {
+        sessions: false,
+        settings: false,
+        providers: false,
+        includeApiKeys: false,
+        agentAssets: true,
+        memories: false,
+      },
+      strategy: "merge",
+    });
+    expect(agentApplied.warnings.join("\n")).toContain("skills/shared-skill/SKILL.md");
+    expect((await lstat(join(dstRoot, "skills", "shared-skill"))).isSymbolicLink()).toBe(false);
+    expect(
+      (await lstat(join(dstRoot, "skills", "shared-skill", "SKILL.md"))).isSymbolicLink(),
+    ).toBe(false);
+    expect(await readFile(join(dstRoot, "skills", "shared-skill", "SKILL.md"), "utf-8")).toBe(
+      "materialized-skill-content",
+    );
+
+    // Backward compatibility: legacy v1 manifest without symlinkSources remains valid.
+    const legacyZip = join(root, "legacy-v1.zip");
+    await packEntriesToZipFile(
+      [
+        {
+          archivePath: "manifest.json",
+          content: JSON.stringify({
+            formatVersion: 1,
+            app: "harnex",
+            appVersion: "0.0.1",
+            createdAt: Date.now(),
+            encrypted: false,
+            includesApiKeys: false,
+            modules: ["settings"],
+            summary: {
+              projectCount: 0,
+              sessionCount: 0,
+              hasSettings: true,
+              settingsFieldCount: 1,
+              providerCount: 0,
+              apiKeyCount: 0,
+              agentAssetCount: 0,
+              memoryWorkspaceCount: 0,
+            },
+          }),
+        },
+        { archivePath: "v2/setting.json", content: JSON.stringify({ locale: "en-US" }) },
+      ],
+      legacyZip,
+    );
+    const legacyInspect = await dstEngine.inspectBackup({ archivePath: legacyZip });
+    expect(legacyInspect.status).toBe("ready");
+    if (legacyInspect.status === "ready") {
+      expect(legacyInspect.manifest.symlinkSources).toBeUndefined();
+    }
+
+    // Unsafe archivePath in manifest.symlinkSources must be rejected.
+    const unsafeManifestZip = join(root, "unsafe-symlink-manifest.zip");
+    await packEntriesToZipFile(
+      [
+        {
+          archivePath: "manifest.json",
+          content: JSON.stringify({
+            formatVersion: 1,
+            app: "harnex",
+            appVersion: "0.0.1",
+            createdAt: Date.now(),
+            encrypted: false,
+            includesApiKeys: false,
+            modules: ["agentAssets"],
+            summary: {
+              projectCount: 0,
+              sessionCount: 0,
+              hasSettings: false,
+              settingsFieldCount: 0,
+              providerCount: 0,
+              apiKeyCount: 0,
+              agentAssetCount: 1,
+              memoryWorkspaceCount: 0,
+            },
+            symlinkSources: [{ archivePath: "../escape.md", targetPath: "/etc/hosts" }],
+          }),
+        },
+      ],
+      unsafeManifestZip,
+    );
+    expect(await dstEngine.inspectBackup({ archivePath: unsafeManifestZip })).toMatchObject({
+      status: "invalidArchive",
+      errorCode: BACKUP_INVALID_ARCHIVE,
+    });
   });
 });

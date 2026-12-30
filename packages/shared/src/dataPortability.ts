@@ -100,6 +100,7 @@ export interface BackupArchiveManifest {
   includesApiKeys: boolean;
   modules: DataPortabilityModuleId[];
   summary: DataPortabilityLocalSummary;
+  symlinkSources?: Array<{ archivePath: string; targetPath: string }>;
 }
 
 export interface BackupExportRequest {

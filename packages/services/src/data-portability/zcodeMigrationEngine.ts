@@ -23,7 +23,7 @@ import { readJsonObjectFileForUpdate, writeFileAtomically } from "#src/fs/atomic
 import {
   applyCliConfigMerge,
   applyDirectoryAssetsMerge,
-  collectPortableAssetFiles,
+  collectPortableAssetEntries,
   extractPortableCliConfig,
   previewCliConfigMerge,
   previewDirectoryAssetsMerge,
@@ -259,8 +259,8 @@ async function assertSelectedSourceFilesRegular(
     if (enabled) await assertRegularFileIfExists(filePath, label);
   }
   if (selection.agentAssets)
-    await collectPortableAssetFiles(sourcePaths.dataRootDir, "agentAssets");
-  if (selection.memories) await collectPortableAssetFiles(sourcePaths.dataRootDir, "memories");
+    await collectPortableAssetEntries(sourcePaths.dataRootDir, "agentAssets");
+  if (selection.memories) await collectPortableAssetEntries(sourcePaths.dataRootDir, "memories");
 }
 
 async function writeTargetJsonFile(
@@ -384,7 +384,15 @@ async function runAgentAssetsStep(
       );
     }
   }
-  return { moduleId: "agentAssets", willAdd, willSkip, willOverwrite };
+  return {
+    moduleId: "agentAssets",
+    willAdd,
+    willSkip,
+    willOverwrite,
+    ...(assets.symlinkSources.length > 0
+      ? { note: `Materialized ${assets.symlinkSources.length} symlinked file(s)` }
+      : {}),
+  };
 }
 
 async function runMemoriesStep(
@@ -406,6 +414,9 @@ async function runMemoriesStep(
     willAdd: result.willAdd,
     willSkip: result.willSkip,
     willOverwrite: result.willOverwrite,
+    ...(result.symlinkSources.length > 0
+      ? { note: `Materialized ${result.symlinkSources.length} symlinked file(s)` }
+      : {}),
   };
 }
 
@@ -586,9 +597,16 @@ export function createZCodeMigrationEngine(
     if (!candidateDir) {
       const detected = await detectZCodeSource();
       if (!detected.detectedDir) {
+        const info = await lstatIfExists(detected.defaultDir);
+        if (info?.isSymbolicLink()) {
+          throw new DataPortabilityError(
+            DATA_PORTABILITY_UNSAFE_PATH,
+            `Original ZCode source directory cannot be a symbolic link: ${detected.defaultDir}`,
+          );
+        }
         throw new DataPortabilityError(
           DATA_PORTABILITY_UNSAFE_PATH,
-          `Original ZCode data directory not found: ${detected.defaultDir}`,
+          `Original ZCode source directory does not exist: ${detected.defaultDir}`,
         );
       }
       candidateDir = detected.detectedDir;
@@ -601,9 +619,9 @@ export function createZCodeMigrationEngine(
       settingsFile,
       providerFile,
       credentialKeys,
-      agentAssetFiles,
+      agentAssetsResult,
       cliConfigFile,
-      memoryFiles,
+      memoryAssetsResult,
     ] = await Promise.all([
       readSourceJsonObjectIfExists(sourcePaths.settingsFilePath, "source settings file", warnings),
       readSourceJsonObjectIfExists(
@@ -613,14 +631,15 @@ export function createZCodeMigrationEngine(
       ),
       // 扫描阶段只读取凭据 JSON 键名统计便携 API Key 数量，绝不解密或访问系统钥匙串。
       readPortableCredentialKeyNames(sourcePaths.credentialsFilePath, warnings),
-      collectPortableAssetFiles(sourcePaths.dataRootDir, "agentAssets"),
+      collectPortableAssetEntries(sourcePaths.dataRootDir, "agentAssets"),
       readSourceJsonObjectIfExists(
         sourcePaths.cliConfigFilePath,
         "source cli config file",
         warnings,
       ),
-      collectPortableAssetFiles(sourcePaths.dataRootDir, "memories"),
+      collectPortableAssetEntries(sourcePaths.dataRootDir, "memories"),
     ]);
+    warnings.push(...agentAssetsResult.warnings, ...memoryAssetsResult.warnings);
     const settingsFieldCount = settingsFile.exists
       ? Object.keys(sanitizeSettingsObject(settingsFile.data).sanitized).length
       : 0;
@@ -636,7 +655,7 @@ export function createZCodeMigrationEngine(
       );
     }
     const agentAssetCount =
-      agentAssetFiles.length +
+      agentAssetsResult.files.length +
       (extractedCli ? countPortableCliConfigEntries(extractedCli.extracted) : 0);
     const summary: DataPortabilityLocalSummary = {
       projectCount,
@@ -646,7 +665,9 @@ export function createZCodeMigrationEngine(
       providerCount: sanitizedProviders?.providerCount ?? 0,
       apiKeyCount,
       agentAssetCount,
-      memoryWorkspaceCount: countMemoryWorkspaces(memoryFiles),
+      memoryWorkspaceCount: countMemoryWorkspaces(
+        memoryAssetsResult.files.map((item) => item.relativePath),
+      ),
     };
     return { sourceDir, summary, hasApiKeys: apiKeyCount > 0, warnings };
   }

@@ -10,7 +10,8 @@
 
 - 任意模块勾选经 `normalizeDataPortabilitySelection` 归一化；`providers === false` 时强制 `includeApiKeys = false`。
 - 认证加密信封采用 `HARNEX-ENC-V1\0` 魔数头 + `scryptSync`（32B 随机 salt，N=32768/r=8/p=1）+ `AES-256-GCM`（12B 随机 IV + 16B AuthTag，AAD 绑定魔数头、salt 与 IV）。
-- ZIP 封包与解包拒绝 `..` 路径穿越、绝对路径、盘符、反斜杠、空字节、符号链接条目与超限膨胀，解包与目录合并全程 `lstat` 校验不跟随符号链接。
+- ZIP 封包与解包拒绝 `..` 路径穿越、绝对路径、盘符、反斜杠、空字节、符号链接条目与超限膨胀；解包与目标端落盘全程 `lstat` 校验，绝不在目标目录创建或跟随符号链接。
+- 源端资产目录（`AGENTS.md`、`skills/`、`commands/`、`agents/`、`cli/plugins/`、`cli/memories/projects/`）遇到有效符号链接或 Windows Junction 时跟随读取真实实体内容并写入 `symlinkSources` / `warnings`；遇循环链接或断链跳过并记入 `warnings`；对解析后的真实实体继续执行条目数、单文件字节与总未压缩字节上限；源根目录本身不存在、为符号链接或与 Harnex 数据/设置/凭据目录重叠时硬拒绝并透传具体原因与路径。
 - SQLite 读取通过 `VACUUM INTO` 生成一致单文件快照（只读源目录回退复制主库与 `-wal`/`-shm` 到隔离临时目录后执行），绝不修改源库；全新目标库复制完整 DDL（表、索引、触发器）与迁移账本行但保持排除业务表数据为空，既有目标库不改动迁移账本；合并按外键顺序与动态列交集在单事务内 `INSERT OR IGNORE` 增量合入，在隔离临时源快照中重映射同名活跃项目引用以保持预览与合入一致，跳过运行态与迁移账本表，重复导入幂等且不覆盖目标既有会话。
 - 设置合并先归一化 `uiLocale` / `uiLocalePreference`，再使用无全局迁移预处理器的 `appSettingsPatchSchema` 校验通用、外观与行为白名单字段（`taskAutoArchiveResetVersion` 校验等于 `1`），显式剔除 `dataBaseDir`、官方账号登录态、遥测与已移除插件字段，界面语言写回时沿用 `toPersistedSettingsLocaleFields` 兼容格式。
 - 凭据键过滤同时采用拒绝列表与显式供应商 API Key 正向白名单，排除 OAuth、账号派生 key、远控/SSH/Server、MCP OAuth 与 Bot 凭据。
