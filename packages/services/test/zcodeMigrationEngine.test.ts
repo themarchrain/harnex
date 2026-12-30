@@ -509,23 +509,54 @@ describe("zcodeMigrationEngine", () => {
       exists: true,
     });
 
-    const customDir = await makeTempDir("harnex-custom-zcode-");
+    const customParentDir = await makeTempDir("harnex-custom-zcode-");
+    const nestedCustomZcodeDir = join(customParentDir, ".zcode");
+    await mkdir(join(nestedCustomZcodeDir, "v2"), { recursive: true });
     await writeFile(
       join(defaultZcodeDir, "v2", "setting.json"),
-      JSON.stringify({ dataBaseDir: customDir }),
+      JSON.stringify({ dataBaseDir: customParentDir }),
       "utf8",
     );
     const detectedCustom = await engine.detectZCodeSource();
     expect(detectedCustom).toEqual({
       defaultDir: defaultZcodeDir,
-      detectedDir: resolve(customDir),
-      customDataBaseDirFromSettings: resolve(customDir),
+      detectedDir: resolve(nestedCustomZcodeDir),
+      customDataBaseDirFromSettings: resolve(nestedCustomZcodeDir),
+      exists: true,
+    });
+
+    const emptyCustomDir = await makeTempDir("harnex-empty-custom-");
+    await writeFile(
+      join(defaultZcodeDir, "v2", "setting.json"),
+      JSON.stringify({ dataBaseDir: emptyCustomDir }),
+      "utf8",
+    );
+    const detectedFallbackDefault = await engine.detectZCodeSource();
+    expect(detectedFallbackDefault).toEqual({
+      defaultDir: defaultZcodeDir,
+      detectedDir: defaultZcodeDir,
+      customDataBaseDirFromSettings: null,
+      exists: true,
+    });
+
+    const legacyDirectDir = await makeTempDir("harnex-legacy-custom-");
+    await mkdir(join(legacyDirectDir, "v2"), { recursive: true });
+    await writeFile(
+      join(defaultZcodeDir, "v2", "setting.json"),
+      JSON.stringify({ dataBaseDir: legacyDirectDir }),
+      "utf8",
+    );
+    const detectedLegacyDirect = await engine.detectZCodeSource();
+    expect(detectedLegacyDirect).toEqual({
+      defaultDir: defaultZcodeDir,
+      detectedDir: resolve(legacyDirectDir),
+      customDataBaseDirFromSettings: resolve(legacyDirectDir),
       exists: true,
     });
 
     const symlinkHome = await makeTempDir("harnex-symlink-home-");
     await symlink(
-      customDir,
+      nestedCustomZcodeDir,
       join(symlinkHome, ".zcode"),
       process.platform === "win32" ? "junction" : undefined,
     );
@@ -913,5 +944,119 @@ describe("zcodeMigrationEngine", () => {
         strategy: "merge",
       }),
     ).rejects.toMatchObject({ code: DATA_PORTABILITY_UNSAFE_PATH });
+  });
+
+  it("resolves parent dataBaseDir to nested .zcode directory for detect, manual scan, preview, and apply", async () => {
+    const homeDir = await makeTempDir("harnex-home-nested-");
+    const customParent = await makeTempDir("harnex-parent-base-");
+    const nestedSource = join(customParent, ".zcode");
+    const targetRoot = await makeTempDir("harnex-target-nested-");
+    const osKey = randomBytes(32);
+
+    await seedRichZCodeSource(nestedSource, { osKey, envSecret: "P".repeat(48) });
+    await mkdir(join(homeDir, ".zcode", "v2"), { recursive: true });
+    await writeFile(
+      join(homeDir, ".zcode", "v2", "setting.json"),
+      JSON.stringify({ dataBaseDir: customParent }),
+      "utf8",
+    );
+
+    const targetPaths = createDataPathsFromRoot(targetRoot);
+    const engine = createZCodeMigrationEngine({
+      getTargetPaths: () => targetPaths,
+      targetCredentialService: createFakeCredentialService(),
+      getDefaultUserHomeDir: () => homeDir,
+    });
+
+    const detected = await engine.detectZCodeSource();
+    expect(detected).toEqual({
+      defaultDir: join(homeDir, ".zcode"),
+      detectedDir: resolve(nestedSource),
+      customDataBaseDirFromSettings: resolve(nestedSource),
+      exists: true,
+    });
+
+    // Manually choosing the parent directory auto-resolves to {parent}/.zcode.
+    const manualScan = await engine.scanZCodeSource({ sourceDir: customParent });
+    expect(manualScan.sourceDir).toBe(resolve(nestedSource));
+    expect(manualScan.summary.projectCount).toBe(2);
+    expect(manualScan.summary.sessionCount).toBe(2);
+    expect(manualScan.summary.settingsFieldCount).toBe(2);
+
+    const preview = await engine.previewZCodeMigration({
+      sourceDir: customParent,
+      selection: makeFullSelection(false),
+      strategy: "merge",
+    });
+    expect(preview.modules.find((row) => row.moduleId === "sessions")?.willAdd).toBeGreaterThan(0);
+
+    const applied = await engine.applyZCodeMigration({
+      sourceDir: customParent,
+      selection: makeFullSelection(false),
+      strategy: "merge",
+    });
+    expect(applied.restartRecommended).toBe(true);
+    const savedSettings = JSON.parse(await readFile(targetPaths.settingsFilePath, "utf8")) as {
+      locale?: string;
+    };
+    expect(savedSettings.locale).toBe("zh-CN");
+
+    // Symlinked nested .zcode inside a chosen parent must not be followed.
+    const symlinkParent = await makeTempDir("harnex-symlink-parent-");
+    await symlink(
+      nestedSource,
+      join(symlinkParent, ".zcode"),
+      process.platform === "win32" ? "junction" : undefined,
+    );
+    const symlinkScan = await engine.scanZCodeSource({ sourceDir: symlinkParent });
+    expect(symlinkScan.sourceDir).toBe(resolve(symlinkParent));
+    expect(symlinkScan.summary.sessionCount).toBe(0);
+    expect(symlinkScan.summary.settingsFieldCount).toBe(0);
+  });
+
+  it("rolls back target tasks-index.sqlite when cli db merge fails during applyZCodeMigration", async () => {
+    const sourceDir = await makeTempDir("harnex-src-rollback-");
+    const targetDir = await makeTempDir("harnex-dst-rollback-");
+    await seedRichZCodeSource(sourceDir, { osKey: randomBytes(32), envSecret: "R".repeat(48) });
+
+    const targetPaths = createDataPathsFromRoot(targetDir);
+    await createTasksIndexDb(targetPaths.tasksIndexDbPath, {
+      projects: [{ project_id: "p-dst", host_id: "local", name: "keep-proj", deleted: 0 }],
+      tasks: [{ workspace_key: "wk-1", task_id: "t-orig", project_id: "p-dst", title: "Keep Me" }],
+    });
+    await createCliDb(targetPaths.cliDbPath, [{ id: "s-orig", title: "Existing" }]);
+    const beforeTasksBytes = await readFile(targetPaths.tasksIndexDbPath);
+
+    const cliDb = new DatabaseSync(targetPaths.cliDbPath);
+    cliDb.exec(`
+      CREATE TRIGGER fail_migration_insert BEFORE INSERT ON session
+      BEGIN SELECT RAISE(ABORT, 'simulated-migration-cli-failure'); END;
+    `);
+    cliDb.close();
+
+    const engine = createZCodeMigrationEngine({
+      getTargetPaths: () => targetPaths,
+      targetCredentialService: createFakeCredentialService(),
+    });
+
+    await expect(
+      engine.applyZCodeMigration({
+        sourceDir,
+        selection: {
+          sessions: true,
+          settings: false,
+          providers: false,
+          includeApiKeys: false,
+          agentAssets: false,
+          memories: false,
+        },
+        strategy: "merge",
+      }),
+    ).rejects.toThrow("simulated-migration-cli-failure");
+
+    expect((await readFile(targetPaths.tasksIndexDbPath)).equals(beforeTasksBytes)).toBe(true);
+    const verifyTasks = new DatabaseSync(targetPaths.tasksIndexDbPath, { readOnly: true });
+    expect(verifyTasks.prepare("SELECT task_id FROM tasks").all()).toEqual([{ task_id: "t-orig" }]);
+    verifyTasks.close();
   });
 });

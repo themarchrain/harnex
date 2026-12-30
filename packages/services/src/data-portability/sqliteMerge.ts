@@ -5,6 +5,21 @@ import { DatabaseSync } from "node:sqlite";
 import { DATA_PORTABILITY_UNSAFE_PATH } from "@zcode/shared";
 import { DataPortabilityError } from "./errors.js";
 
+import {
+  CLI_DB_MERGE_TABLES,
+  buildPurgeGuardPredicate,
+  escapeSqlString,
+  hasColumns,
+  listTables,
+  quoteIdentifier,
+  readTableColumns,
+  remapConflictingProjectsInSnapshot,
+  toCount,
+  type TableColumnInfo,
+} from "./sqliteMergeGuards.js";
+
+export { CLI_DB_MERGE_TABLES };
+
 export const TASKS_INDEX_MERGE_TABLES = [
   "hosts",
   "projects",
@@ -27,20 +42,11 @@ export const TASKS_INDEX_EXCLUDED_TABLES: ReadonlySet<string> = new Set([
   "tasks_schema_migration",
 ]);
 
-export const CLI_DB_MERGE_TABLES = [
-  "session",
-  "message",
-  "part",
-  "todo",
-  "model_usage",
-  "input_history",
-  "permission",
-  "local_setting",
-  "session_entry",
-  "session_input",
-] as const;
-
-export const CLI_DB_EXCLUDED_TABLES: ReadonlySet<string> = new Set(["schema_migration"]);
+export const CLI_DB_EXCLUDED_TABLES: ReadonlySet<string> = new Set([
+  "schema_migration",
+  "session_purge",
+  "session_runtime_presence",
+]);
 
 export interface SqliteMergeOptions {
   readonly tables: readonly string[];
@@ -72,40 +78,9 @@ export interface SqliteMergeResult {
   warnings: string[];
 }
 
-interface TableColumnInfo {
-  name: string;
-  notnull: number;
-  dflt_value: string | null;
-  pk: number;
-}
-
-interface IndexListRow {
-  name: string;
-  unique: number;
-  partial: number;
-}
-
 interface IndexInfoRow {
   seqno: number;
   name: string | null;
-}
-
-function quoteIdentifier(identifier: string): string {
-  return `"${identifier.replaceAll('"', '""')}"`;
-}
-
-function escapeSqlString(value: string): string {
-  return value.replaceAll("'", "''");
-}
-
-function toCount(value: unknown): number {
-  if (typeof value === "bigint") {
-    return Number(value);
-  }
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-  return 0;
 }
 
 async function assertRegularFileIfPresent(filePath: string, required: boolean): Promise<boolean> {
@@ -192,23 +167,10 @@ export async function createConsistentSqliteSnapshot(
   }
 }
 
-function listTables(db: DatabaseSync, schema: "main" | "src"): Set<string> {
-  const rows = db
-    .prepare(
-      `SELECT name FROM ${schema}.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`,
-    )
-    .all() as Array<{ name: string }>;
-  return new Set(rows.map((row) => row.name));
-}
-
-function readTableColumns(
-  db: DatabaseSync,
-  schema: "main" | "src",
-  table: string,
-): TableColumnInfo[] {
-  return db
-    .prepare(`PRAGMA ${schema}.table_info(${quoteIdentifier(table)})`)
-    .all() as unknown as TableColumnInfo[];
+interface IndexListRow {
+  name: string;
+  unique: number;
+  partial: number;
 }
 
 function readUniqueKeySets(
@@ -250,24 +212,6 @@ function readUniqueKeySets(
   return keySets;
 }
 
-function buildPurgeGuardPredicate(
-  table: string,
-  targetTables: ReadonlySet<string>,
-  commonColumnSet: ReadonlySet<string>,
-): string | null {
-  // 目标库 task_purge_insert_guard 会对已永久删除的任务执行 RAISE(ABORT)，
-  // 合并 tasks 前过滤掉已永久删除键，避免复活旧会话或中止整笔合并事务。
-  if (
-    table === "tasks" &&
-    targetTables.has("task_purge") &&
-    commonColumnSet.has("workspace_key") &&
-    commonColumnSet.has("task_id")
-  ) {
-    return `NOT EXISTS (SELECT 1 FROM main."task_purge" AS tp WHERE tp."workspace_key" = src."tasks"."workspace_key" AND tp."task_id" = src."tasks"."task_id" AND tp."state" = 'deleted')`;
-  }
-  return null;
-}
-
 function summarizeTables(
   tables: readonly SqliteTableMergeStat[],
   warnings: string[],
@@ -303,16 +247,6 @@ function resolveCommonColumns(
 
 const MIGRATION_LEDGER_TABLES = ["schema_migration", "tasks_schema_migration"] as const;
 
-function hasColumns(
-  db: DatabaseSync,
-  schema: "main" | "src",
-  table: string,
-  requiredColumns: readonly string[],
-): boolean {
-  const existing = new Set(readTableColumns(db, schema, table).map((col) => col.name));
-  return requiredColumns.every((column) => existing.has(column));
-}
-
 function copyFullSchemaAndLedgersFromAttachedSource(db: DatabaseSync): void {
   // 全新目标库必须携带完整 DDL（含索引与触发器）以及迁移账本行，
   // 否则后续启动迁移器会在空账本上重复建表并报 table already exists。
@@ -346,103 +280,6 @@ function copyFullSchemaAndLedgersFromAttachedSource(db: DatabaseSync): void {
     db.exec(
       `INSERT OR IGNORE INTO main.${quotedTable} (${colListSql}) SELECT ${colListSql} FROM src.${quotedTable}`,
     );
-  }
-}
-
-function remapConflictingProjectsInSnapshot(
-  sourceSnapshotPath: string,
-  targetDb: DatabaseSync,
-): number {
-  const targetTables = listTables(targetDb, "main");
-  if (
-    !targetTables.has("projects") ||
-    !hasColumns(targetDb, "main", "projects", ["project_id", "host_id", "name", "deleted"])
-  ) {
-    return 0;
-  }
-
-  const targetActiveRows = targetDb
-    .prepare(`SELECT "project_id", "host_id", "name" FROM main."projects" WHERE "deleted" = 0`)
-    .all() as Array<{ project_id: string; host_id: string; name: string }>;
-  if (targetActiveRows.length === 0) {
-    return 0;
-  }
-
-  const targetProjectIdByKey = new Map<string, string>();
-  for (const row of targetActiveRows) {
-    targetProjectIdByKey.set(JSON.stringify([row.host_id, row.name]), row.project_id);
-  }
-
-  const snapshotDb = new DatabaseSync(sourceSnapshotPath);
-  try {
-    const sourceTables = listTables(snapshotDb, "main");
-    if (
-      !sourceTables.has("projects") ||
-      !hasColumns(snapshotDb, "main", "projects", ["project_id", "host_id", "name", "deleted"])
-    ) {
-      return 0;
-    }
-
-    const sourceActiveRows = snapshotDb
-      .prepare(`SELECT "project_id", "host_id", "name" FROM main."projects" WHERE "deleted" = 0`)
-      .all() as Array<{ project_id: string; host_id: string; name: string }>;
-    const remaps: Array<{ fromProjectId: string; toProjectId: string }> = [];
-    for (const row of sourceActiveRows) {
-      const targetProjectId = targetProjectIdByKey.get(JSON.stringify([row.host_id, row.name]));
-      if (targetProjectId && targetProjectId !== row.project_id) {
-        remaps.push({ fromProjectId: row.project_id, toProjectId: targetProjectId });
-      }
-    }
-    if (remaps.length === 0) {
-      return 0;
-    }
-
-    // 仅改写隔离临时源快照中的引用列，不删除快照 projects 冲突行，确保预览与合入都计入 willSkip。
-    const canRemapProjectRoots =
-      sourceTables.has("project_roots") &&
-      hasColumns(snapshotDb, "main", "project_roots", ["project_id"]);
-    const canRemapTasks =
-      sourceTables.has("tasks") && hasColumns(snapshotDb, "main", "tasks", ["project_id"]);
-    const canRemapAutomations =
-      sourceTables.has("automations") &&
-      hasColumns(snapshotDb, "main", "automations", ["project_id"]);
-
-    snapshotDb.exec("PRAGMA foreign_keys = OFF");
-    snapshotDb.exec("BEGIN IMMEDIATE");
-    try {
-      const updateProjectRoots = canRemapProjectRoots
-        ? snapshotDb.prepare(
-            `UPDATE OR IGNORE "project_roots" SET "project_id" = ? WHERE "project_id" = ?`,
-          )
-        : null;
-      const deleteDupProjectRoots = canRemapProjectRoots
-        ? snapshotDb.prepare(`DELETE FROM "project_roots" WHERE "project_id" = ?`)
-        : null;
-      const updateTasks = canRemapTasks
-        ? snapshotDb.prepare(`UPDATE "tasks" SET "project_id" = ? WHERE "project_id" = ?`)
-        : null;
-      const updateAutomations = canRemapAutomations
-        ? snapshotDb.prepare(`UPDATE "automations" SET "project_id" = ? WHERE "project_id" = ?`)
-        : null;
-
-      for (const { fromProjectId, toProjectId } of remaps) {
-        updateProjectRoots?.run(toProjectId, fromProjectId);
-        deleteDupProjectRoots?.run(fromProjectId);
-        updateTasks?.run(toProjectId, fromProjectId);
-        updateAutomations?.run(toProjectId, fromProjectId);
-      }
-      snapshotDb.exec("COMMIT");
-    } catch (error) {
-      try {
-        snapshotDb.exec("ROLLBACK");
-      } catch {
-        // ignore rollback errors so original failure surfaces
-      }
-      throw error;
-    }
-    return remaps.length;
-  } finally {
-    snapshotDb.close();
   }
 }
 
@@ -505,6 +342,9 @@ export async function previewSqliteMerge(
       targetDb.exec(`ATTACH DATABASE '${escapeSqlString(sourceSnapshotPath)}' AS src`);
       const sourceTables = listTables(targetDb, "src");
       const targetTables = listTables(targetDb, "main");
+      const hasSessionPurgeSessionId =
+        targetTables.has("session_purge") &&
+        hasColumns(targetDb, "main", "session_purge", ["session_id"]);
       const stats: SqliteTableMergeStat[] = [];
 
       for (const table of options.tables) {
@@ -545,7 +385,12 @@ export async function previewSqliteMerge(
         const commonColSet = new Set(commonCols);
         const keySets = readUniqueKeySets(targetDb, "main", table, targetCols, commonColSet);
         const conditions: string[] = [];
-        const purgeGuard = buildPurgeGuardPredicate(table, targetTables, commonColSet);
+        const purgeGuard = buildPurgeGuardPredicate(
+          table,
+          targetTables,
+          commonColSet,
+          hasSessionPurgeSessionId,
+        );
         if (purgeGuard) {
           conditions.push(`NOT (${purgeGuard})`);
         }
@@ -633,6 +478,9 @@ export async function applySqliteMerge(
 
       const sourceTables = listTables(targetDb, "src");
       const targetTables = listTables(targetDb, "main");
+      const hasSessionPurgeSessionId =
+        targetTables.has("session_purge") &&
+        hasColumns(targetDb, "main", "session_purge", ["session_id"]);
       const stats: SqliteTableMergeStat[] = [];
 
       for (const table of options.tables) {
@@ -667,7 +515,12 @@ export async function applySqliteMerge(
         const sourceRows = toCount(countRow?.count);
         const colListSql = commonCols.map(quoteIdentifier).join(", ");
         const commonColSet = new Set(commonCols);
-        const purgeGuard = buildPurgeGuardPredicate(table, targetTables, commonColSet);
+        const purgeGuard = buildPurgeGuardPredicate(
+          table,
+          targetTables,
+          commonColSet,
+          hasSessionPurgeSessionId,
+        );
         const whereSql = purgeGuard ? ` WHERE ${purgeGuard}` : "";
         const result = targetDb
           .prepare(
@@ -705,5 +558,139 @@ export async function applySqliteMerge(
     }
   } finally {
     await rm(tempDir, { recursive: true, force: true });
+  }
+}
+
+export interface SessionsDualDbMergeInput {
+  readonly sourceTasksIndexPath?: string | null;
+  readonly targetTasksIndexPath: string;
+  readonly sourceCliDbPath?: string | null;
+  readonly targetCliDbPath: string;
+}
+
+export interface SessionsDualDbMergeResult {
+  tasksIndex: SqliteMergeResult | null;
+  cliDb: SqliteMergeResult | null;
+  totalWillAdd: number;
+  totalWillSkip: number;
+  warnings: string[];
+}
+
+interface TasksIndexRollbackState {
+  targetPath: string;
+  existed: boolean;
+  backupMainPath: string;
+  sidecars: Array<{ path: string; existed: boolean; backupPath: string }>;
+}
+
+async function captureTasksIndexRollbackState(
+  targetPath: string,
+  rollbackDir: string,
+): Promise<TasksIndexRollbackState> {
+  const backupMainPath = join(rollbackDir, "tasks-index.sqlite");
+  const existed = await assertRegularFileIfPresent(targetPath, false);
+  const sidecars: TasksIndexRollbackState["sidecars"] = [];
+  if (existed) {
+    await copyFile(targetPath, backupMainPath);
+    for (const suffix of ["-wal", "-shm"] as const) {
+      const sidecarPath = `${targetPath}${suffix}`;
+      const backupPath = join(rollbackDir, `tasks-index.sqlite${suffix}`);
+      const sidecarExists = await assertRegularFileIfPresent(sidecarPath, false);
+      if (sidecarExists) {
+        await copyFile(sidecarPath, backupPath);
+      }
+      sidecars.push({ path: sidecarPath, existed: sidecarExists, backupPath });
+    }
+  }
+  return { targetPath, existed, backupMainPath, sidecars };
+}
+
+async function restoreTasksIndexRollbackState(state: TasksIndexRollbackState): Promise<void> {
+  if (!state.existed) {
+    await rm(state.targetPath, { force: true });
+    await rm(`${state.targetPath}-wal`, { force: true });
+    await rm(`${state.targetPath}-shm`, { force: true });
+    return;
+  }
+  const staged: Array<{ tmpPath: string; destPath: string }> = [];
+  try {
+    const tag = `${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}`;
+    const tmpMain = join(
+      dirname(state.targetPath),
+      `.${basename(state.targetPath)}.${tag}.rollback`,
+    );
+    await copyFile(state.backupMainPath, tmpMain);
+    staged.push({ tmpPath: tmpMain, destPath: state.targetPath });
+    for (const sidecar of state.sidecars) {
+      if (!sidecar.existed) {
+        await rm(sidecar.path, { force: true });
+        continue;
+      }
+      const tmpSidecar = join(dirname(sidecar.path), `.${basename(sidecar.path)}.${tag}.rollback`);
+      await copyFile(sidecar.backupPath, tmpSidecar);
+      staged.push({ tmpPath: tmpSidecar, destPath: sidecar.path });
+    }
+    for (const item of staged) {
+      await rename(item.tmpPath, item.destPath);
+    }
+  } finally {
+    await Promise.all(
+      staged.map((item) => rm(item.tmpPath, { force: true }).catch(() => undefined)),
+    );
+  }
+}
+
+/**
+ * 协调 `tasks-index.sqlite` 与 `cli/db/db.sqlite` 的双库增量合并：
+ * 在写入前备份目标 `tasks-index.sqlite`（含 `-wal`/`-shm`），若后续 `cli/db/db.sqlite` 合并失败，
+ * 自动恢复目标 `tasks-index.sqlite` 至合并前原状（原不存在则清理新建主库及伴随文件）后再抛出原始错误。
+ */
+export async function applySessionsDualDbMerge(
+  input: SessionsDualDbMergeInput,
+): Promise<SessionsDualDbMergeResult> {
+  const sourceTasks = input.sourceTasksIndexPath ?? null;
+  const sourceCli = input.sourceCliDbPath ?? null;
+  if (!sourceTasks && !sourceCli) {
+    return { tasksIndex: null, cliDb: null, totalWillAdd: 0, totalWillSkip: 0, warnings: [] };
+  }
+  const resolvedTargetTasks = resolve(input.targetTasksIndexPath);
+  const rollbackDir = sourceTasks
+    ? await mkdtemp(join(tmpdir(), "harnex-sessions-rollback-"))
+    : null;
+  try {
+    const rollbackState =
+      sourceTasks && rollbackDir
+        ? await captureTasksIndexRollbackState(resolvedTargetTasks, rollbackDir)
+        : null;
+    let tasksIndex: SqliteMergeResult | null = null;
+    let cliDb: SqliteMergeResult | null = null;
+    try {
+      if (sourceTasks) {
+        tasksIndex = await applySqliteMerge(
+          sourceTasks,
+          resolvedTargetTasks,
+          TASKS_INDEX_MERGE_OPTIONS,
+        );
+      }
+      if (sourceCli) {
+        cliDb = await applySqliteMerge(sourceCli, input.targetCliDbPath, CLI_DB_MERGE_OPTIONS);
+      }
+    } catch (error) {
+      if (rollbackState) {
+        await restoreTasksIndexRollbackState(rollbackState);
+      }
+      throw error;
+    }
+    return {
+      tasksIndex,
+      cliDb,
+      totalWillAdd: (tasksIndex?.totalWillAdd ?? 0) + (cliDb?.totalWillAdd ?? 0),
+      totalWillSkip: (tasksIndex?.totalWillSkip ?? 0) + (cliDb?.totalWillSkip ?? 0),
+      warnings: [...(tasksIndex?.warnings ?? []), ...(cliDb?.warnings ?? [])],
+    };
+  } finally {
+    if (rollbackDir) {
+      await rm(rollbackDir, { recursive: true, force: true }).catch(() => undefined);
+    }
   }
 }

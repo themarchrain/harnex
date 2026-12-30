@@ -315,8 +315,17 @@ async function assertNoSymlinkAlongRelativePath(
 async function addEntriesToZipFile(
   zipFile: ZipFile,
   entries: readonly ZipPackEntry[],
+  limits?: ZipSafetyLimits,
 ): Promise<void> {
+  const resolvedLimits = resolveLimits(limits);
+  if (entries.length > resolvedLimits.maxEntries) {
+    throw new DataPortabilityError(
+      BACKUP_INVALID_ARCHIVE,
+      `Zip archive exceeds max entry limit (${resolvedLimits.maxEntries})`,
+    );
+  }
   const seenPaths = new Set<string>();
+  let totalBytes = 0;
   for (const entry of entries) {
     const safePath = normalizeSafeZipPath(entry.archivePath);
     if (seenPaths.has(safePath)) {
@@ -334,8 +343,35 @@ async function addEntriesToZipFile(
           `Refusing non-regular file when packing zip: ${entry.filePath}`,
         );
       }
+      if (info.size > resolvedLimits.maxSingleFileBytes) {
+        throw new DataPortabilityError(
+          BACKUP_INVALID_ARCHIVE,
+          `Zip entry exceeds single file limit: ${safePath}`,
+        );
+      }
+      totalBytes += info.size;
+      if (totalBytes > resolvedLimits.maxTotalBytes) {
+        throw new DataPortabilityError(
+          BACKUP_INVALID_ARCHIVE,
+          "Zip archive exceeds total uncompressed size limit",
+        );
+      }
       zipFile.addFile(entry.filePath, safePath);
     } else {
+      const entrySize = Buffer.byteLength(entry.content, "utf-8");
+      if (entrySize > resolvedLimits.maxSingleFileBytes) {
+        throw new DataPortabilityError(
+          BACKUP_INVALID_ARCHIVE,
+          `Zip entry exceeds single file limit: ${safePath}`,
+        );
+      }
+      totalBytes += entrySize;
+      if (totalBytes > resolvedLimits.maxTotalBytes) {
+        throw new DataPortabilityError(
+          BACKUP_INVALID_ARCHIVE,
+          "Zip archive exceeds total uncompressed size limit",
+        );
+      }
       const buf = Buffer.isBuffer(entry.content)
         ? entry.content
         : Buffer.from(entry.content, "utf-8");
@@ -345,12 +381,20 @@ async function addEntriesToZipFile(
 }
 
 /**
- * 将条目集合流式封包到指定输出路径，拒绝符号链接源与非法归档路径。
+ * 将条目集合流式封包到指定输出路径，拒绝符号链接源、非法归档路径及超出大小或条目上限的归档。
  */
 export async function packEntriesToZipFile(
   entries: readonly ZipPackEntry[],
   outputPath: string,
+  limits?: ZipSafetyLimits,
 ): Promise<void> {
+  const resolvedLimits = resolveLimits(limits);
+  if (entries.length > resolvedLimits.maxEntries) {
+    throw new DataPortabilityError(
+      BACKUP_INVALID_ARCHIVE,
+      `Zip archive exceeds max entry limit (${resolvedLimits.maxEntries})`,
+    );
+  }
   const resolvedOutput = resolve(outputPath);
   const outputDir = dirname(resolvedOutput);
   await mkdir(outputDir, { recursive: true });
@@ -361,12 +405,12 @@ export async function packEntriesToZipFile(
     createWriteStream(tempOutput, { flags: "wx", mode: 0o600 }),
   );
   try {
-    await addEntriesToZipFile(zipFile, entries);
+    await addEntriesToZipFile(zipFile, entries, resolvedLimits);
     zipFile.end();
     await outputPromise;
     await rename(tempOutput, resolvedOutput);
   } catch (error) {
-    zipFile.outputStream.destroy();
+    zipFile.outputStream.destroy(error instanceof Error ? error : new Error(String(error)));
     await outputPromise.catch(() => undefined);
     await rm(tempOutput, { force: true }).catch(() => undefined);
     throw error;
@@ -374,9 +418,19 @@ export async function packEntriesToZipFile(
 }
 
 /**
- * 将条目集合封包到内存 Buffer（供加密信封封包或测试使用）。
+ * 将条目集合封包到内存 Buffer（供加密信封封包或测试使用），并执行与检视一致的安全上限校验。
  */
-export async function packEntriesToZipBuffer(entries: readonly ZipPackEntry[]): Promise<Buffer> {
+export async function packEntriesToZipBuffer(
+  entries: readonly ZipPackEntry[],
+  limits?: ZipSafetyLimits,
+): Promise<Buffer> {
+  const resolvedLimits = resolveLimits(limits);
+  if (entries.length > resolvedLimits.maxEntries) {
+    throw new DataPortabilityError(
+      BACKUP_INVALID_ARCHIVE,
+      `Zip archive exceeds max entry limit (${resolvedLimits.maxEntries})`,
+    );
+  }
   const zipFile = new ZipFile();
   const chunks: Buffer[] = [];
   const collectPromise = new Promise<Buffer>((resolvePromise, rejectPromise) => {
@@ -387,11 +441,11 @@ export async function packEntriesToZipBuffer(entries: readonly ZipPackEntry[]): 
     zipFile.outputStream.once("end", () => resolvePromise(Buffer.concat(chunks)));
   });
   try {
-    await addEntriesToZipFile(zipFile, entries);
+    await addEntriesToZipFile(zipFile, entries, resolvedLimits);
     zipFile.end();
     return await collectPromise;
   } catch (error) {
-    zipFile.outputStream.destroy();
+    zipFile.outputStream.destroy(error instanceof Error ? error : new Error(String(error)));
     await collectPromise.catch(() => undefined);
     throw error;
   }

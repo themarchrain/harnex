@@ -1,7 +1,6 @@
-import type { Stats } from "node:fs";
-import { lstat, mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   DATA_PORTABILITY_MODULE_IDS,
@@ -42,7 +41,7 @@ import { mergeSettingsObject, sanitizeSettingsObject } from "./settingsWhitelist
 import {
   CLI_DB_MERGE_OPTIONS,
   TASKS_INDEX_MERGE_OPTIONS,
-  applySqliteMerge,
+  applySessionsDualDbMerge,
   createConsistentSqliteSnapshot,
   previewSqliteMerge,
 } from "./sqliteMerge.js";
@@ -50,6 +49,15 @@ import {
   readOriginalZCodePortableCredentials,
   type OriginalZCodeKeyStore,
 } from "./zcodeKeychainReader.js";
+import {
+  assertNoPathOverlap,
+  assertRegularDirectory,
+  assertRegularFileIfExists,
+  hasZCodeDataLayout,
+  isPlainRecord,
+  isRegularDirectoryIfExists,
+  lstatIfExists,
+} from "./zcodeSourceFs.js";
 
 export interface ZCodeMigrationEngineDependencies {
   readonly getTargetPaths: () => LocalDataPaths;
@@ -64,96 +72,6 @@ export type ZCodeMigrationEngine = Pick<
 >;
 
 type MigrationMode = "preview" | "apply";
-
-function isNotFoundError(error: unknown): boolean {
-  return (error as { code?: unknown } | null)?.code === "ENOENT";
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isSameOrParentDir(parent: string, child: string): boolean {
-  const norm = (p: string) =>
-    process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p);
-  const rel = relative(norm(parent), norm(child));
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
-}
-
-async function resolveCanonicalPathForOverlap(pathValue: string): Promise<string> {
-  let current = resolve(pathValue);
-  const trailing: string[] = [];
-  while (true) {
-    try {
-      const base = await realpath(current);
-      return trailing.length === 0 ? base : join(base, ...trailing.reverse());
-    } catch (error) {
-      const parent = dirname(current);
-      if (!isNotFoundError(error) || parent === current) return resolve(pathValue);
-      trailing.push(current.slice(parent.length).replace(/^[/\\]+/, ""));
-      current = parent;
-    }
-  }
-}
-
-async function lstatIfExists(filePath: string): Promise<Stats | null> {
-  try {
-    return await lstat(filePath);
-  } catch (error) {
-    if (isNotFoundError(error)) return null;
-    throw error;
-  }
-}
-
-async function assertRegularDirectory(dirPath: string, label: string): Promise<string> {
-  const resolvedDir = resolve(dirPath);
-  const info = await lstatIfExists(resolvedDir);
-  if (!info || info.isSymbolicLink() || !info.isDirectory()) {
-    throw new DataPortabilityError(
-      DATA_PORTABILITY_UNSAFE_PATH,
-      `${label} must be an existing regular directory: ${resolvedDir}`,
-    );
-  }
-  return resolvedDir;
-}
-
-async function assertRegularFileIfExists(filePath: string, label: string): Promise<boolean> {
-  const info = await lstatIfExists(filePath);
-  if (!info) return false;
-  if (info.isSymbolicLink() || !info.isFile()) {
-    throw new DataPortabilityError(
-      DATA_PORTABILITY_UNSAFE_PATH,
-      `Refusing non-regular ${label}: ${filePath}`,
-    );
-  }
-  return true;
-}
-
-async function assertNoPathOverlap(sourceDir: string, targetPaths: LocalDataPaths): Promise<void> {
-  const src = resolve(sourceDir);
-  const protectedRoots = [
-    ...new Set([
-      resolve(targetPaths.dataRootDir),
-      resolve(dirname(dirname(targetPaths.settingsFilePath))),
-      resolve(dirname(dirname(targetPaths.credentialsFilePath))),
-    ]),
-  ];
-  const canonicalSrc = await resolveCanonicalPathForOverlap(src);
-  for (const root of protectedRoots) {
-    const canonicalRoot = await resolveCanonicalPathForOverlap(root);
-    if (
-      isSameOrParentDir(src, root) ||
-      isSameOrParentDir(root, src) ||
-      isSameOrParentDir(canonicalSrc, canonicalRoot) ||
-      isSameOrParentDir(canonicalRoot, canonicalSrc)
-    ) {
-      throw new DataPortabilityError(
-        DATA_PORTABILITY_UNSAFE_PATH,
-        "Source directory cannot overlap with target data directory",
-      );
-    }
-  }
-}
 
 async function readSourceJsonObjectIfExists(
   filePath: string,
@@ -364,21 +282,36 @@ async function runSessionsStep(
   mode: MigrationMode,
   warnings: string[],
 ): Promise<DataPortabilityModuleDryRunRow> {
-  const runner = mode === "apply" ? applySqliteMerge : previewSqliteMerge;
+  const hasTasksIndex = await assertRegularFileIfExists(
+    sourcePaths.tasksIndexDbPath,
+    "source tasks-index database",
+  );
+  const hasCliDb = await assertRegularFileIfExists(sourcePaths.cliDbPath, "source cli database");
   let willAdd = 0;
   let willSkip = 0;
-  const pairs = [
-    [
-      sourcePaths.tasksIndexDbPath,
-      targetPaths.tasksIndexDbPath,
-      TASKS_INDEX_MERGE_OPTIONS,
-      "source tasks-index database",
-    ],
-    [sourcePaths.cliDbPath, targetPaths.cliDbPath, CLI_DB_MERGE_OPTIONS, "source cli database"],
-  ] as const;
-  for (const [src, dst, opts, label] of pairs) {
-    if (await assertRegularFileIfExists(src, label)) {
-      const result = await runner(src, dst, opts);
+  if (mode === "apply") {
+    const result = await applySessionsDualDbMerge({
+      sourceTasksIndexPath: hasTasksIndex ? sourcePaths.tasksIndexDbPath : null,
+      targetTasksIndexPath: targetPaths.tasksIndexDbPath,
+      sourceCliDbPath: hasCliDb ? sourcePaths.cliDbPath : null,
+      targetCliDbPath: targetPaths.cliDbPath,
+    });
+    willAdd = result.totalWillAdd;
+    willSkip = result.totalWillSkip;
+    warnings.push(...result.warnings);
+  } else {
+    const pairs = [
+      [
+        hasTasksIndex,
+        sourcePaths.tasksIndexDbPath,
+        targetPaths.tasksIndexDbPath,
+        TASKS_INDEX_MERGE_OPTIONS,
+      ],
+      [hasCliDb, sourcePaths.cliDbPath, targetPaths.cliDbPath, CLI_DB_MERGE_OPTIONS],
+    ] as const;
+    for (const [exists, src, dst, opts] of pairs) {
+      if (!exists) continue;
+      const result = await previewSqliteMerge(src, dst, opts);
       willAdd += result.totalWillAdd;
       willSkip += result.totalWillSkip;
       warnings.push(...result.warnings);
@@ -500,13 +433,24 @@ export function createZCodeMigrationEngine(
         if (isPlainRecord(parsed) && typeof parsed.dataBaseDir === "string") {
           const trimmed = parsed.dataBaseDir.trim();
           if (trimmed.length > 0 && isAbsolute(trimmed)) {
-            const resolvedCustom = resolve(trimmed);
-            const customInfo = await lstatIfExists(resolvedCustom);
-            if (customInfo && !customInfo.isSymbolicLink() && customInfo.isDirectory()) {
+            const resolvedBase = resolve(trimmed);
+            const nestedZCodeDir = join(resolvedBase, ".zcode");
+            if (await isRegularDirectoryIfExists(nestedZCodeDir)) {
               return {
                 defaultDir,
-                detectedDir: resolvedCustom,
-                customDataBaseDirFromSettings: resolvedCustom,
+                detectedDir: nestedZCodeDir,
+                customDataBaseDirFromSettings: nestedZCodeDir,
+                exists: true,
+              };
+            }
+            if (
+              (await isRegularDirectoryIfExists(resolvedBase)) &&
+              (await hasZCodeDataLayout(resolvedBase))
+            ) {
+              return {
+                defaultDir,
+                detectedDir: resolvedBase,
+                customDataBaseDirFromSettings: resolvedBase,
                 exists: true,
               };
             }
@@ -532,7 +476,16 @@ export function createZCodeMigrationEngine(
         "Source directory must be a non-empty path",
       );
     }
-    const sourceDir = await assertRegularDirectory(rawSourceDir.trim(), "Source directory");
+    let sourceDir = await assertRegularDirectory(rawSourceDir.trim(), "Source directory");
+    if (!(await hasZCodeDataLayout(sourceDir))) {
+      const nestedZCodeDir = join(sourceDir, ".zcode");
+      if (
+        (await isRegularDirectoryIfExists(nestedZCodeDir)) &&
+        (await hasZCodeDataLayout(nestedZCodeDir))
+      ) {
+        sourceDir = await assertRegularDirectory(nestedZCodeDir, "Source directory");
+      }
+    }
     const targetPaths = deps.getTargetPaths();
     await assertNoPathOverlap(sourceDir, targetPaths);
     return { sourceDir, sourcePaths: createDataPathsFromRoot(sourceDir), targetPaths };

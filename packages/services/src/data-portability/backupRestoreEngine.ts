@@ -79,7 +79,7 @@ import {
 import {
   CLI_DB_MERGE_OPTIONS,
   TASKS_INDEX_MERGE_OPTIONS,
-  applySqliteMerge,
+  applySessionsDualDbMerge,
   createConsistentSqliteSnapshot,
   previewSqliteMerge,
 } from "./sqliteMerge.js";
@@ -116,16 +116,29 @@ async function restoreSessionsModule(
   mode: RestoreMode,
   warnings: string[],
 ): Promise<DataPortabilityModuleDryRunRow> {
-  const run = mode === "apply" ? applySqliteMerge : previewSqliteMerge;
+  const srcTasksIndex = joinArchivePath(tempDir, TASKS_INDEX_PATH);
+  const srcCliDb = joinArchivePath(tempDir, CLI_DB_PATH);
+  const hasTasksIndex = await assertRegularFileIfExists(srcTasksIndex);
+  const hasCliDb = await assertRegularFileIfExists(srcCliDb);
   let willAdd = 0;
   let willSkip = 0;
-  for (const [archivePath, targetPath, options] of [
-    [TASKS_INDEX_PATH, paths.tasksIndexDbPath, TASKS_INDEX_MERGE_OPTIONS],
-    [CLI_DB_PATH, paths.cliDbPath, CLI_DB_MERGE_OPTIONS],
-  ] as const) {
-    const srcPath = joinArchivePath(tempDir, archivePath);
-    if (await assertRegularFileIfExists(srcPath)) {
-      const res = await run(srcPath, targetPath, options);
+  if (mode === "apply") {
+    const res = await applySessionsDualDbMerge({
+      sourceTasksIndexPath: hasTasksIndex ? srcTasksIndex : null,
+      targetTasksIndexPath: paths.tasksIndexDbPath,
+      sourceCliDbPath: hasCliDb ? srcCliDb : null,
+      targetCliDbPath: paths.cliDbPath,
+    });
+    willAdd = res.totalWillAdd;
+    willSkip = res.totalWillSkip;
+    warnings.push(...res.warnings);
+  } else {
+    for (const [exists, srcPath, targetPath, options] of [
+      [hasTasksIndex, srcTasksIndex, paths.tasksIndexDbPath, TASKS_INDEX_MERGE_OPTIONS],
+      [hasCliDb, srcCliDb, paths.cliDbPath, CLI_DB_MERGE_OPTIONS],
+    ] as const) {
+      if (!exists) continue;
+      const res = await previewSqliteMerge(srcPath, targetPath, options);
       willAdd += res.totalWillAdd;
       willSkip += res.totalWillSkip;
       warnings.push(...res.warnings);

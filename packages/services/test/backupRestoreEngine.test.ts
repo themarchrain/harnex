@@ -1035,4 +1035,136 @@ describe("backupRestoreEngine", () => {
     });
     expect(exported.manifest.summary.sessionCount).toBe(3);
   });
+
+  it("skips session_purge rows under real triggers and rolls back tasks-index.sqlite on cli merge failure", async () => {
+    const root = await makeTempDir();
+    const srcRoot = join(root, "src");
+    const dstRoot = join(root, "dst");
+    const archivePath = join(root, "session-purge-backup.zip");
+    await seedSourceWorkspace(srcRoot);
+    await seedTargetWorkspace(dstRoot);
+
+    const srcPaths = createDataPathsFromRoot(srcRoot);
+    const dstPaths = createDataPathsFromRoot(dstRoot);
+
+    const srcCli = new DatabaseSync(srcPaths.cliDbPath);
+    srcCli.exec("ALTER TABLE session ADD COLUMN parent_id TEXT");
+    srcCli
+      .prepare("INSERT INTO session (id, parent_id, project_id, title) VALUES (?, ?, ?, ?)")
+      .run("s-purged", null, "p-src", "Purged CLI Session");
+    srcCli
+      .prepare("INSERT INTO session (id, parent_id, project_id, title) VALUES (?, ?, ?, ?)")
+      .run("s-child", "s-purged", "p-src", "Purged Child Session");
+    srcCli
+      .prepare("INSERT INTO message (id, session_id, data) VALUES (?, ?, ?)")
+      .run("m-purged", "s-purged", "{}");
+    srcCli.close();
+
+    const srcEngine = createBackupRestoreEngine({
+      getPaths: () => srcPaths,
+      credentialService: createFakeCredentialService(),
+      appVersion: "0.0.1",
+    });
+    await srcEngine.exportBackup({
+      outputPath: archivePath,
+      selection: {
+        sessions: true,
+        settings: false,
+        providers: false,
+        includeApiKeys: false,
+        agentAssets: false,
+        memories: false,
+      },
+    });
+
+    const dstCli = new DatabaseSync(dstPaths.cliDbPath);
+    dstCli.exec(`
+      ALTER TABLE session ADD COLUMN parent_id TEXT;
+      CREATE TABLE session_purge (
+        session_id TEXT PRIMARY KEY,
+        state TEXT NOT NULL CHECK(state IN ('deleting', 'deleted'))
+      );
+      CREATE TRIGGER session_purge_insert_guard BEFORE INSERT ON session
+      WHEN EXISTS(SELECT 1 FROM session_purge WHERE session_id=new.id)
+      BEGIN SELECT RAISE(ABORT, 'session-data.deleting'); END;
+      CREATE TRIGGER session_purge_child_guard BEFORE INSERT ON session
+      WHEN EXISTS(SELECT 1 FROM session_purge WHERE session_id=new.parent_id)
+      BEGIN SELECT RAISE(ABORT, 'session-data.deleting'); END;
+      CREATE TRIGGER session_purge_message_insert BEFORE INSERT ON message
+      WHEN EXISTS(SELECT 1 FROM session_purge WHERE session_id=new.session_id)
+      BEGIN SELECT RAISE(ABORT, 'session-data.deleting'); END;
+    `);
+    dstCli
+      .prepare("INSERT INTO session_purge (session_id, state) VALUES ('s-purged', 'deleted')")
+      .run();
+    dstCli.close();
+
+    const dstEngine = createBackupRestoreEngine({
+      getPaths: () => dstPaths,
+      credentialService: createFakeCredentialService(),
+      appVersion: "0.0.1",
+    });
+    const sessionsOnly: DataPortabilityModuleSelection = {
+      sessions: true,
+      settings: false,
+      providers: false,
+      includeApiKeys: false,
+      agentAssets: false,
+      memories: false,
+    };
+
+    const preview = await dstEngine.previewBackupRestore({
+      archivePath,
+      selection: sessionsOnly,
+      strategy: "merge",
+    });
+    const applied = await dstEngine.applyBackupRestore({
+      archivePath,
+      selection: sessionsOnly,
+      strategy: "merge",
+    });
+    expect(applied.modules[0]?.willAdd).toBe(preview.modules[0]?.willAdd);
+    expect(applied.modules[0]?.willSkip).toBe(preview.modules[0]?.willSkip);
+
+    const verifyCli = new DatabaseSync(dstPaths.cliDbPath, { readOnly: true });
+    expect(verifyCli.prepare("SELECT id FROM session ORDER BY id").all()).toEqual([
+      { id: "s-shared" },
+      { id: "s-src-only" },
+    ]);
+    verifyCli.close();
+
+    // Rollback check: failing CLI trigger during restore must revert tasks-index.sqlite.
+    const rollbackRoot = join(root, "dst-rollback");
+    await seedTargetWorkspace(rollbackRoot);
+    const rollbackPaths = createDataPathsFromRoot(rollbackRoot);
+    const beforeTasksBytes = await readFile(rollbackPaths.tasksIndexDbPath);
+    const rollbackCli = new DatabaseSync(rollbackPaths.cliDbPath);
+    rollbackCli.exec(`
+      CREATE TRIGGER fail_restore_insert BEFORE INSERT ON session
+      BEGIN SELECT RAISE(ABORT, 'simulated-restore-cli-failure'); END;
+    `);
+    rollbackCli.close();
+
+    const rollbackEngine = createBackupRestoreEngine({
+      getPaths: () => rollbackPaths,
+      credentialService: createFakeCredentialService(),
+      appVersion: "0.0.1",
+    });
+    await expect(
+      rollbackEngine.applyBackupRestore({
+        archivePath,
+        selection: sessionsOnly,
+        strategy: "merge",
+      }),
+    ).rejects.toThrow("simulated-restore-cli-failure");
+
+    expect((await readFile(rollbackPaths.tasksIndexDbPath)).equals(beforeTasksBytes)).toBe(true);
+    const verifyRollbackTasks = new DatabaseSync(rollbackPaths.tasksIndexDbPath, {
+      readOnly: true,
+    });
+    expect(verifyRollbackTasks.prepare("SELECT task_id FROM tasks ORDER BY task_id").all()).toEqual(
+      [{ task_id: "t-local-only" }, { task_id: "t-shared" }],
+    );
+    verifyRollbackTasks.close();
+  });
 });

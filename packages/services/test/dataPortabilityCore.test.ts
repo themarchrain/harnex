@@ -24,10 +24,12 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   BACKUP_ENVELOPE_MAGIC,
+  CLI_DB_EXCLUDED_TABLES,
   CLI_DB_MERGE_OPTIONS,
   TASKS_INDEX_MERGE_OPTIONS,
   applyCliConfigMerge,
   applyDirectoryAssetsMerge,
+  applySessionsDualDbMerge,
   applySqliteMerge,
   createConsistentSqliteSnapshot,
   createDataPathsFromRoot,
@@ -434,6 +436,70 @@ describe("zipArchive", () => {
 
     expect(await readFile(targetZip, "utf-8")).toBe("previous-backup-content");
   });
+
+  it("enforces maxEntries, maxSingleFileBytes, and maxTotalBytes when packing zips", async () => {
+    const root = await makeTempDir();
+    const targetZip = join(root, "existing-limit.zip");
+    const bigDiskFile = join(root, "oversized.bin");
+    await writeFile(targetZip, "keep-previous-archive", "utf-8");
+    await writeFile(bigDiskFile, Buffer.alloc(64, 0x42));
+
+    await expect(
+      packEntriesToZipFile(
+        [
+          { archivePath: "a.txt", content: "1" },
+          { archivePath: "b.txt", content: "2" },
+        ],
+        targetZip,
+        { maxEntries: 1 },
+      ),
+    ).rejects.toMatchObject({ code: BACKUP_INVALID_ARCHIVE });
+    await expect(
+      packEntriesToZipFile([{ archivePath: "disk.bin", filePath: bigDiskFile }], targetZip, {
+        maxSingleFileBytes: 32,
+      }),
+    ).rejects.toMatchObject({ code: BACKUP_INVALID_ARCHIVE });
+    await expect(
+      packEntriesToZipFile([{ archivePath: "mem.txt", content: "0123456789abcdef" }], targetZip, {
+        maxSingleFileBytes: 8,
+      }),
+    ).rejects.toMatchObject({ code: BACKUP_INVALID_ARCHIVE });
+    await expect(
+      packEntriesToZipFile(
+        [
+          { archivePath: "a.txt", content: "123456" },
+          { archivePath: "b.txt", content: "789012" },
+        ],
+        targetZip,
+        { maxTotalBytes: 10 },
+      ),
+    ).rejects.toMatchObject({ code: BACKUP_INVALID_ARCHIVE });
+    expect(await readFile(targetZip, "utf-8")).toBe("keep-previous-archive");
+
+    await expect(
+      packEntriesToZipBuffer(
+        [
+          { archivePath: "a.txt", content: "1" },
+          { archivePath: "b.txt", content: "2" },
+        ],
+        { maxEntries: 1 },
+      ),
+    ).rejects.toMatchObject({ code: BACKUP_INVALID_ARCHIVE });
+    await expect(
+      packEntriesToZipBuffer([{ archivePath: "mem.txt", content: "0123456789" }], {
+        maxSingleFileBytes: 4,
+      }),
+    ).rejects.toMatchObject({ code: BACKUP_INVALID_ARCHIVE });
+    await expect(
+      packEntriesToZipBuffer(
+        [
+          { archivePath: "a.txt", content: "123456" },
+          { archivePath: "b.txt", content: "789012" },
+        ],
+        { maxTotalBytes: 10 },
+      ),
+    ).rejects.toMatchObject({ code: BACKUP_INVALID_ARCHIVE });
+  });
 });
 
 describe("sqliteMerge", () => {
@@ -834,6 +900,420 @@ describe("sqliteMerge", () => {
       { automation_id: "a-src", project_id: "p-tgt" },
     ]);
     verify.close();
+  });
+
+  it("preserves target unique is_primary root and appends source root positions on same-name project remap", async () => {
+    const root = await makeTempDir();
+    const sourcePath = join(root, "src-primary-roots.sqlite");
+    const targetPath = join(root, "dst-primary-roots.sqlite");
+
+    const initSchema = (dbPath: string): DatabaseSync => {
+      const db = new DatabaseSync(dbPath);
+      db.exec(`
+        PRAGMA foreign_keys = ON;
+        CREATE TABLE hosts (host_id TEXT PRIMARY KEY, kind TEXT NOT NULL);
+        CREATE TABLE projects (
+          project_id TEXT PRIMARY KEY,
+          host_id TEXT NOT NULL REFERENCES hosts(host_id),
+          name TEXT NOT NULL,
+          deleted INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE UNIQUE INDEX idx_projects_host_name ON projects(host_id, name) WHERE deleted = 0;
+        CREATE TABLE project_roots (
+          project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+          root_path TEXT NOT NULL,
+          position INTEGER NOT NULL,
+          is_primary INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY (project_id, root_path)
+        );
+      `);
+      return db;
+    };
+
+    const src = initSchema(sourcePath);
+    src.prepare("INSERT INTO hosts (host_id, kind) VALUES ('h-local', 'local')").run();
+    src
+      .prepare(
+        "INSERT INTO projects (project_id, host_id, name, deleted) VALUES ('p-src', 'h-local', 'DemoApp', 0)",
+      )
+      .run();
+    src
+      .prepare(
+        "INSERT INTO project_roots (project_id, root_path, position, is_primary) VALUES (?, ?, ?, ?)",
+      )
+      .run("p-src", "/alpha", 0, 1);
+    src
+      .prepare(
+        "INSERT INTO project_roots (project_id, root_path, position, is_primary) VALUES (?, ?, ?, ?)",
+      )
+      .run("p-src", "/beta", 1, 0);
+    src.close();
+
+    const dst = initSchema(targetPath);
+    dst.prepare("INSERT INTO hosts (host_id, kind) VALUES ('h-local', 'local')").run();
+    dst
+      .prepare(
+        "INSERT INTO projects (project_id, host_id, name, deleted) VALUES ('p-tgt', 'h-local', 'DemoApp', 0)",
+      )
+      .run();
+    dst
+      .prepare(
+        "INSERT INTO project_roots (project_id, root_path, position, is_primary) VALUES (?, ?, ?, ?)",
+      )
+      .run("p-tgt", "/zulu", 0, 1);
+    dst
+      .prepare(
+        "INSERT INTO project_roots (project_id, root_path, position, is_primary) VALUES (?, ?, ?, ?)",
+      )
+      .run("p-tgt", "/middle", 2, 0);
+    dst.close();
+
+    const srcBefore = await readFile(sourcePath);
+    const preview = await previewSqliteMerge(sourcePath, targetPath, TASKS_INDEX_MERGE_OPTIONS);
+    expect(preview.tables.find((row) => row.table === "project_roots")).toEqual({
+      table: "project_roots",
+      sourceRows: 2,
+      willAdd: 2,
+      willSkip: 0,
+    });
+
+    await applySqliteMerge(sourcePath, targetPath, TASKS_INDEX_MERGE_OPTIONS);
+    expect((await readFile(sourcePath)).equals(srcBefore)).toBe(true);
+
+    const verify = new DatabaseSync(targetPath, { readOnly: true });
+    expect(
+      verify
+        .prepare(
+          "SELECT root_path, position, is_primary FROM project_roots WHERE project_id = 'p-tgt' ORDER BY position, root_path",
+        )
+        .all(),
+    ).toEqual([
+      { root_path: "/zulu", position: 0, is_primary: 1 },
+      { root_path: "/middle", position: 2, is_primary: 0 },
+      { root_path: "/alpha", position: 3, is_primary: 0 },
+      { root_path: "/beta", position: 4, is_primary: 0 },
+    ]);
+    verify.close();
+  });
+
+  it("excludes session_purge and session_runtime_presence and guards purged CLI sessions matching real triggers", async () => {
+    expect(CLI_DB_EXCLUDED_TABLES.has("session_purge")).toBe(true);
+    expect(CLI_DB_EXCLUDED_TABLES.has("session_runtime_presence")).toBe(true);
+
+    const root = await makeTempDir();
+    const sourcePath = join(root, "src-cli-purge.sqlite");
+    const targetPath = join(root, "dst-cli-purge.sqlite");
+    const freshTargetPath = join(root, "fresh-cli-purge.sqlite");
+
+    const createFullCliSchema = (dbPath: string, withTriggers: boolean): DatabaseSync => {
+      const db = new DatabaseSync(dbPath);
+      db.exec(`
+        PRAGMA foreign_keys = ON;
+        CREATE TABLE session (
+          id TEXT PRIMARY KEY,
+          parent_id TEXT,
+          project_id TEXT NOT NULL,
+          title TEXT NOT NULL
+        );
+        CREATE TABLE message (
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
+          data TEXT NOT NULL
+        );
+        CREATE TABLE part (
+          id TEXT PRIMARY KEY,
+          message_id TEXT NOT NULL REFERENCES message(id) ON DELETE CASCADE,
+          session_id TEXT NOT NULL,
+          data TEXT NOT NULL
+        );
+        CREATE TABLE todo (
+          session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
+          position INTEGER NOT NULL,
+          content TEXT NOT NULL,
+          PRIMARY KEY (session_id, position)
+        );
+        CREATE TABLE model_usage (
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          parent_session_id TEXT,
+          tokens INTEGER NOT NULL
+        );
+        CREATE TABLE input_history (
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          text TEXT NOT NULL
+        );
+        CREATE TABLE permission (
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          rule TEXT NOT NULL
+        );
+        CREATE TABLE session_entry (
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          data TEXT NOT NULL
+        );
+        CREATE TABLE session_input (
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          payload TEXT NOT NULL
+        );
+        CREATE TABLE session_purge (
+          session_id TEXT PRIMARY KEY,
+          root_id TEXT NOT NULL,
+          operation_id TEXT NOT NULL,
+          retained_artifacts TEXT NOT NULL,
+          workspace_path TEXT NOT NULL,
+          workspace_identity TEXT,
+          state TEXT NOT NULL CHECK(state IN ('deleting', 'deleted'))
+        );
+        CREATE TABLE session_runtime_presence (
+          session_id TEXT NOT NULL,
+          owner_id TEXT NOT NULL,
+          process_id INTEGER NOT NULL,
+          PRIMARY KEY (session_id, owner_id)
+        );
+        CREATE TABLE schema_migration (id TEXT PRIMARY KEY, checksum TEXT NOT NULL);
+      `);
+      if (withTriggers) {
+        db.exec(`
+          CREATE TRIGGER session_purge_insert_guard BEFORE INSERT ON session
+          WHEN EXISTS(SELECT 1 FROM session_purge WHERE session_id=new.id)
+          BEGIN SELECT RAISE(ABORT, 'session-data.deleting'); END;
+          CREATE TRIGGER session_purge_child_guard BEFORE INSERT ON session
+          WHEN EXISTS(SELECT 1 FROM session_purge WHERE session_id=new.parent_id)
+          BEGIN SELECT RAISE(ABORT, 'session-data.deleting'); END;
+          CREATE TRIGGER session_purge_runtime_guard BEFORE INSERT ON session_runtime_presence
+          WHEN EXISTS(SELECT 1 FROM session_purge WHERE session_id=new.session_id)
+          BEGIN SELECT RAISE(ABORT, 'session-data.deleting'); END;
+        `);
+        for (const table of [
+          "message",
+          "part",
+          "session_input",
+          "session_entry",
+          "todo",
+          "model_usage",
+          "input_history",
+        ]) {
+          db.exec(`
+            CREATE TRIGGER session_purge_${table}_insert BEFORE INSERT ON ${table}
+            WHEN EXISTS(SELECT 1 FROM session_purge WHERE session_id=new.session_id)
+            BEGIN SELECT RAISE(ABORT, 'session-data.deleting'); END;
+          `);
+        }
+      }
+      return db;
+    };
+
+    const src = createFullCliSchema(sourcePath, false);
+    src
+      .prepare("INSERT INTO session (id, parent_id, project_id, title) VALUES (?, ?, ?, ?)")
+      .run("s-ok", null, "p1", "Valid Session");
+    src
+      .prepare("INSERT INTO session (id, parent_id, project_id, title) VALUES (?, ?, ?, ?)")
+      .run("s-purged", null, "p1", "Purged Session");
+    src
+      .prepare("INSERT INTO session (id, parent_id, project_id, title) VALUES (?, ?, ?, ?)")
+      .run("s-child", "s-purged", "p1", "Child Of Purged");
+    src.prepare("INSERT INTO message (id, session_id, data) VALUES ('m-ok', 's-ok', '{}')").run();
+    src
+      .prepare("INSERT INTO message (id, session_id, data) VALUES ('m-purged', 's-purged', '{}')")
+      .run();
+    src
+      .prepare(
+        "INSERT INTO part (id, message_id, session_id, data) VALUES ('pt-ok', 'm-ok', 's-ok', '{}')",
+      )
+      .run();
+    src
+      .prepare(
+        "INSERT INTO part (id, message_id, session_id, data) VALUES ('pt-purged', 'm-purged', 's-purged', '{}')",
+      )
+      .run();
+    src
+      .prepare("INSERT INTO todo (session_id, position, content) VALUES ('s-ok', 0, 'keep')")
+      .run();
+    src
+      .prepare("INSERT INTO todo (session_id, position, content) VALUES ('s-purged', 0, 'skip')")
+      .run();
+    src
+      .prepare(
+        "INSERT INTO model_usage (id, session_id, parent_session_id, tokens) VALUES ('mu-ok', 's-ok', NULL, 10)",
+      )
+      .run();
+    src
+      .prepare(
+        "INSERT INTO model_usage (id, session_id, parent_session_id, tokens) VALUES ('mu-purged', 's-purged', NULL, 20)",
+      )
+      .run();
+    src
+      .prepare(
+        "INSERT INTO model_usage (id, session_id, parent_session_id, tokens) VALUES ('mu-parent-purged', 's-ok', 's-purged', 30)",
+      )
+      .run();
+    src
+      .prepare("INSERT INTO input_history (id, session_id, text) VALUES ('ih-ok', 's-ok', 'hi')")
+      .run();
+    src
+      .prepare(
+        "INSERT INTO input_history (id, session_id, text) VALUES ('ih-purged', 's-purged', 'bye')",
+      )
+      .run();
+    src
+      .prepare("INSERT INTO permission (id, session_id, rule) VALUES ('perm-ok', 's-ok', 'allow')")
+      .run();
+    src
+      .prepare(
+        "INSERT INTO permission (id, session_id, rule) VALUES ('perm-purged', 's-purged', 'deny')",
+      )
+      .run();
+    src
+      .prepare("INSERT INTO session_entry (id, session_id, data) VALUES ('se-ok', 's-ok', '{}')")
+      .run();
+    src
+      .prepare(
+        "INSERT INTO session_entry (id, session_id, data) VALUES ('se-purged', 's-purged', '{}')",
+      )
+      .run();
+    src
+      .prepare("INSERT INTO session_input (id, session_id, payload) VALUES ('si-ok', 's-ok', '{}')")
+      .run();
+    src
+      .prepare(
+        "INSERT INTO session_input (id, session_id, payload) VALUES ('si-purged', 's-purged', '{}')",
+      )
+      .run();
+    src
+      .prepare(
+        "INSERT INTO session_purge (session_id, root_id, operation_id, retained_artifacts, workspace_path, state) VALUES ('s-src-purge', 's-src-purge', 'op-1', '[]', '/ws', 'deleted')",
+      )
+      .run();
+    src
+      .prepare(
+        "INSERT INTO session_runtime_presence (session_id, owner_id, process_id) VALUES ('s-ok', 'owner-1', 123)",
+      )
+      .run();
+    src.close();
+
+    const dst = createFullCliSchema(targetPath, true);
+    dst
+      .prepare(
+        "INSERT INTO session_purge (session_id, root_id, operation_id, retained_artifacts, workspace_path, state) VALUES ('s-purged', 's-purged', 'op-tgt', '[]', '/ws', 'deleted')",
+      )
+      .run();
+    dst.close();
+
+    const preview = await previewSqliteMerge(sourcePath, targetPath, CLI_DB_MERGE_OPTIONS);
+    expect(preview.tables.some((row) => row.table === "session_purge")).toBe(false);
+    expect(preview.tables.some((row) => row.table === "session_runtime_presence")).toBe(false);
+    expect(preview.tables.find((row) => row.table === "session")).toEqual({
+      table: "session",
+      sourceRows: 3,
+      willAdd: 1,
+      willSkip: 2,
+    });
+    expect(preview.tables.find((row) => row.table === "model_usage")).toEqual({
+      table: "model_usage",
+      sourceRows: 3,
+      willAdd: 1,
+      willSkip: 2,
+    });
+
+    const applied = await applySqliteMerge(sourcePath, targetPath, CLI_DB_MERGE_OPTIONS);
+    expect(applied.tables).toEqual(preview.tables);
+
+    const verify = new DatabaseSync(targetPath, { readOnly: true });
+    expect(verify.prepare("SELECT id FROM session ORDER BY id").all()).toEqual([{ id: "s-ok" }]);
+    expect(verify.prepare("SELECT id FROM message ORDER BY id").all()).toEqual([{ id: "m-ok" }]);
+    expect(verify.prepare("SELECT id FROM model_usage ORDER BY id").all()).toEqual([
+      { id: "mu-ok" },
+    ]);
+    expect(verify.prepare("SELECT id FROM permission ORDER BY id").all()).toEqual([
+      { id: "perm-ok" },
+    ]);
+    expect(verify.prepare("SELECT session_id FROM session_purge").all()).toEqual([
+      { session_id: "s-purged" },
+    ]);
+    expect(verify.prepare("SELECT COUNT(*) AS count FROM session_runtime_presence").get()).toEqual({
+      count: 0,
+    });
+    verify.close();
+
+    await applySqliteMerge(sourcePath, freshTargetPath, CLI_DB_MERGE_OPTIONS);
+    const freshVerify = new DatabaseSync(freshTargetPath, { readOnly: true });
+    expect(freshVerify.prepare("SELECT COUNT(*) AS count FROM session_purge").get()).toEqual({
+      count: 0,
+    });
+    expect(
+      freshVerify.prepare("SELECT COUNT(*) AS count FROM session_runtime_presence").get(),
+    ).toEqual({ count: 0 });
+    freshVerify.close();
+  });
+
+  it("rolls back target tasks-index.sqlite when cli db merge fails in applySessionsDualDbMerge", async () => {
+    const root = await makeTempDir();
+    const srcTasksPath = join(root, "src-tasks.sqlite");
+    const srcCliPath = join(root, "src-cli.sqlite");
+    const existingTasksPath = join(root, "existing-tasks.sqlite");
+    const missingTasksPath = join(root, "new-dir", "missing-tasks.sqlite");
+    const failingCliPath = join(root, "failing-cli.sqlite");
+
+    const srcTasks = initTasksIndexDb(srcTasksPath);
+    srcTasks
+      .prepare("INSERT INTO tasks (workspace_key, task_id, title) VALUES ('/ws', 't-new', 'New')")
+      .run();
+    srcTasks.close();
+
+    const srcCli = initCliDb(srcCliPath);
+    srcCli
+      .prepare("INSERT INTO session (id, project_id, title) VALUES ('s-boom', 'p1', 'Boom')")
+      .run();
+    srcCli.close();
+
+    const dstTasks = initTasksIndexDb(existingTasksPath);
+    dstTasks
+      .prepare(
+        "INSERT INTO tasks (workspace_key, task_id, title) VALUES ('/ws', 't-orig', 'Original')",
+      )
+      .run();
+    dstTasks.close();
+    const beforeBytes = await readFile(existingTasksPath);
+
+    const dstCli = initCliDb(failingCliPath);
+    dstCli.exec(`
+      CREATE TRIGGER fail_insert BEFORE INSERT ON session
+      BEGIN SELECT RAISE(ABORT, 'simulated-cli-failure'); END;
+    `);
+    dstCli.close();
+
+    await expect(
+      applySessionsDualDbMerge({
+        sourceTasksIndexPath: srcTasksPath,
+        targetTasksIndexPath: existingTasksPath,
+        sourceCliDbPath: srcCliPath,
+        targetCliDbPath: failingCliPath,
+      }),
+    ).rejects.toThrow("simulated-cli-failure");
+
+    expect((await readFile(existingTasksPath)).equals(beforeBytes)).toBe(true);
+    const verifyExisting = new DatabaseSync(existingTasksPath, { readOnly: true });
+    expect(verifyExisting.prepare("SELECT task_id FROM tasks").all()).toEqual([
+      { task_id: "t-orig" },
+    ]);
+    verifyExisting.close();
+
+    await expect(
+      applySessionsDualDbMerge({
+        sourceTasksIndexPath: srcTasksPath,
+        targetTasksIndexPath: missingTasksPath,
+        sourceCliDbPath: srcCliPath,
+        targetCliDbPath: failingCliPath,
+      }),
+    ).rejects.toThrow("simulated-cli-failure");
+
+    await expect(lstat(missingTasksPath)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(lstat(`${missingTasksPath}-wal`)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(lstat(`${missingTasksPath}-shm`)).rejects.toMatchObject({ code: "ENOENT" });
   });
 });
 
