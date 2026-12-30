@@ -86,8 +86,16 @@ export function useProjectUnreadSignals(
   latestTabs.current = tabs;
   const latestIsPendingDraftTaskViewing = useRef(options?.isPendingDraftTaskViewing);
   latestIsPendingDraftTaskViewing.current = options?.isPendingDraftTaskViewing;
-  const windowBlurredRef = useRef(false);
+  const windowBlurredRef = useRef(
+    typeof document !== "undefined" && typeof document.hasFocus === "function"
+      ? !document.hasFocus()
+      : false,
+  );
   const disposedRef = useRef(false);
+  const isWindowFocusedAndVisible = useCallback(
+    () => !disposedRef.current && !document.hidden && !windowBlurredRef.current,
+    [],
+  );
   // 仅记录由被动信号在草稿登记 ACK 之前误落库的未读 marker，供转正提交时按精确版本 CAS 清除；
   // 手动标记未读不经过 receive，不会被自动清除。
   const recentBackgroundUnreadMarkersRef = useRef(
@@ -128,13 +136,25 @@ export function useProjectUnreadSignals(
       const key = getUnreadTaskKey(target);
       const markerMap = recentBackgroundUnreadMarkersRef.current;
       const recorded = markerMap.get(key);
-      if (!recorded) return;
+      if (!recorded || disposedRef.current) return;
       markerMap.delete(key);
-      // 只有转正提交瞬间窗口仍聚焦可见且确实停留在目标任务上，才清除 ACK 前误写入的被动未读。
-      if (disposedRef.current || document.hidden || windowBlurredRef.current) return;
       if (
         !isDesktopViewingTarget(latestTabs.current, target, latestIsPendingDraftTaskViewing.current)
       ) {
+        return;
+      }
+      const entryTarget: WindowHostTaskUnreadSignal["address"] = {
+        ...target,
+        ...(recorded.remoteSessionId ? { remoteSessionId: recorded.remoteSessionId } : {}),
+      };
+      // 转正提交瞬间仍停留在目标任务但窗口失焦或页面隐藏时，不丢弃 marker，
+      // 而是转入 foregroundCompletions，待后续重新聚焦且可见时按精确版本 CAS 自动清除。
+      if (!isWindowFocusedAndVisible()) {
+        foregroundCompletionsRef.current.set(key, {
+          target: entryTarget,
+          written: true,
+          marker: recorded.marker,
+        });
         return;
       }
       const ports = {
@@ -143,6 +163,23 @@ export function useProjectUnreadSignals(
       };
       void enqueueForegroundCommand(target, async () => {
         if (disposedRef.current) return;
+        if (
+          !isDesktopViewingTarget(
+            latestTabs.current,
+            target,
+            latestIsPendingDraftTaskViewing.current,
+          )
+        ) {
+          return;
+        }
+        if (!isWindowFocusedAndVisible()) {
+          foregroundCompletionsRef.current.set(key, {
+            target: entryTarget,
+            written: true,
+            marker: recorded.marker,
+          });
+          return;
+        }
         await mutateProjectTask(
           ports,
           target,
@@ -160,7 +197,7 @@ export function useProjectUnreadSignals(
           }
         });
     },
-    [enqueueForegroundCommand],
+    [enqueueForegroundCommand, isWindowFocusedAndVisible],
   );
   useEffect(() => {
     let disposed = false;
@@ -229,6 +266,7 @@ export function useProjectUnreadSignals(
       return Promise.all(writes);
     };
     const clearOnFocus = () => {
+      if (!isWindowFocusedAndVisible()) return;
       for (const [key, entry] of [...foregroundCompletions]) {
         // 只清「已补写且用户回到窗口时任务仍在面前」的记录；
         // 未补写的（还没离开过）保持记录，等真正的离开事件。
@@ -239,9 +277,11 @@ export function useProjectUnreadSignals(
         foregroundPendingClearsRef.current.add(key);
         // mark-read 排在同一任务队列里补写之后执行：此时补写回包已到、marker 已就位。
         // marker 仍为空说明补写失败（保留记录等下次离开重试）；CAS 成功才移除记录。
-        // effect 重跑不中断本命令；迟到回包以「记录仍在」为准，不在清除前静默丢弃。
+        // 执行前再次复核聚焦、可见与当前任务资格，阻断等待期间失焦或切走导致的误清。
         void enqueueForegroundCommand(entry.target, async () => {
-          if (entry.marker == null) return;
+          if (!isWindowFocusedAndVisible()) return;
+          if (!(isDesktopViewing(entry.target) || isRemoteViewing(entry.target))) return;
+          if (foregroundCompletionsRef.current.get(key) !== entry || entry.marker == null) return;
           await mutateProjectTask(
             ports,
             entry.target,
@@ -286,8 +326,9 @@ export function useProjectUnreadSignals(
     };
     const flushThenClear = async () => {
       // 回到窗口/恢复可见：先等补写落定（source 恢复后补上提醒），
-      // 再对已补写且仍在面前的任务做自动清除。顺序保证清除只消费已写 marker。
+      // 复核仍聚焦且可见后再对已补写且仍在面前的任务做自动清除。
       await flushOnLeave();
+      if (!isWindowFocusedAndVisible()) return;
       clearOnFocus();
     };
     window.addEventListener("blur", onBlur);
@@ -430,6 +471,7 @@ export function useProjectUnreadSignals(
     services,
     tabs,
     enqueueForegroundCommand,
+    isWindowFocusedAndVisible,
     services.windowControllerService ? "controller" : scopeKey,
   ]);
   return { reconcileDraftPromotionUnread };

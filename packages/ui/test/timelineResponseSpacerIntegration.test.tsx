@@ -1089,6 +1089,72 @@ describe("ConversationTimeline response spacer integration", () => {
     expect(state.scrollTop).toBe(900);
   });
 
+  it("releases initialOverflow lock after collapsing back under one screen so later assistant overflow follows bottom", async () => {
+    const turn1 = makeTurnRows(1, 1, "历史");
+    const turn2 = makeTurnRows(2, 4, "初始超高的含回复轮次");
+    const topAnchorRef = { current: null as SubmittedTurnTopAnchorHandle | null };
+    const state: LayoutState = {
+      viewportHeight: 500,
+      dockHeight: 100,
+      historyHeight: 600,
+      liveTailHeight: 450,
+      headerHeight: 0,
+      scrollTop: 0,
+    };
+
+    await renderTimeline({
+      rows: turn1,
+      totalCount: turn1.length,
+      sessionKey: "session-tall-release",
+      scrollMemoryKey: "ws::session:session-tall-release",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    const scrollEl = document.querySelector(`[data-testid="${TID_V4_TIMELINE}"]`) as HTMLElement;
+    installLayoutMetrics(
+      scrollEl,
+      () => document.querySelector('[data-v4-response-spacer="true"]') as HTMLElement | null,
+      state,
+    );
+
+    // 初始超高（usable=400, liveTail=450, inset=20 -> spacer=0, initialOverflow=true）
+    topAnchorRef.current?.arm({ isDraft: false });
+    await renderTimeline({
+      rows: [...turn1, ...turn2],
+      totalCount: turn1.length + turn2.length,
+      sessionKey: "session-tall-release",
+      scrollMemoryKey: "ws::session:session-tall-release",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: <div data-mock-composer="true" />,
+    });
+    expect(getSpacerHeightPx()).toBe(0);
+    expect(state.scrollTop).toBe(580);
+
+    // 折叠回一屏内（usable=400, liveTail=120, inset=20 -> spacer=260）：释放 initialOverflow。
+    const liveTailEl = document.querySelector('[data-v4-live-tail="true"]') as HTMLElement;
+    state.liveTailHeight = 120;
+    state.scrollTop = 320;
+    await act(async () => {
+      scrollEl.dispatchEvent(new Event("scroll", { bubbles: true }));
+      triggerResize(liveTailEl, 120);
+    });
+    expect(getSpacerHeightPx()).toBe(260);
+    expect(state.scrollTop).toBe(580);
+
+    // 后续助手流式输出再次超屏：spacer 归零并正常转入贴底跟随，不再被永久锁顶。
+    state.liveTailHeight = 620;
+    await act(async () => {
+      triggerResize(liveTailEl, 620);
+    });
+    expect(getSpacerHeightPx()).toBe(0);
+    // max scrollTop = (600 + 620 + 0 + 100) - 500 = 820.
+    expect(state.scrollTop).toBe(820);
+  });
+
   it("clears orphaned spacer when an unanchored turn advances and resumes stick-to-bottom", async () => {
     const turn1 = makeTurnRows(1, 1, "历史");
     const turn2 = makeTurnRows(2, 4, "手动发送");

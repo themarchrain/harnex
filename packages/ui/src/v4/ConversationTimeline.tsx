@@ -1304,6 +1304,11 @@ function ConversationTimelineImpl({
         topInsetPx: RESPONSE_SPACER_TOP_INSET_PX,
       });
       if (nextSpacerHeight > 0) {
+        // 初始超高消息折叠回一屏以内后释放永久锁顶标记；
+        // 此后纯用户轮次再展开仍由 isUserOnlyTurn 保顶，助手流式输出再次超屏则转入贴底跟随。
+        if (pinned.initialOverflow) {
+          pinned.initialOverflow = false;
+        }
         if (nextSpacerHeight !== responseSpacerHeightRef.current) {
           markLayoutScrollGuard();
           applyResponseSpacerHeight(nextSpacerHeight, pinned.turnKey);
