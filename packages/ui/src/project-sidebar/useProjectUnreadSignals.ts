@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
-import type {
-  ProjectTaskRef,
-  WindowHostTaskUnreadSignal,
-} from "@/project-sidebar/contract.js";
-import { mutateProjectTask,} from "@/project-sidebar/task-mutation.js";
+import type { ProjectTaskRef, WindowHostTaskUnreadSignal } from "@/project-sidebar/contract.js";
+import { mutateProjectTask } from "@/project-sidebar/task-mutation.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useTabStoreApi } from "@/store/TabStoreProvider.js";
 import { isWorkspaceTab } from "@/store/tabStore.js";
@@ -65,9 +62,9 @@ function isDesktopViewingTarget(
   // 前台完成只认完整导航地址；缓存 activeTaskId 或其它工作区的同名任务不代表当前页面。
   return Boolean(
     route?.kind === "task" &&
-      route.taskId === target.taskId &&
-      (route.workspaceIdentity?.trim() || route.workspacePath) === key &&
-      workspaceState.activeTaskId === target.taskId,
+    route.taskId === target.taskId &&
+    (route.workspaceIdentity?.trim() || route.workspacePath) === key &&
+    workspaceState.activeTaskId === target.taskId,
   );
 }
 
@@ -136,11 +133,7 @@ export function useProjectUnreadSignals(
       // 只有转正提交瞬间窗口仍聚焦可见且确实停留在目标任务上，才清除 ACK 前误写入的被动未读。
       if (disposedRef.current || document.hidden || windowBlurredRef.current) return;
       if (
-        !isDesktopViewingTarget(
-          latestTabs.current,
-          target,
-          latestIsPendingDraftTaskViewing.current,
-        )
+        !isDesktopViewingTarget(latestTabs.current, target, latestIsPendingDraftTaskViewing.current)
       ) {
         return;
       }
@@ -182,10 +175,10 @@ export function useProjectUnreadSignals(
       controller: services.windowControllerService,
     };
     const foregroundCompletions = foregroundCompletionsRef.current;
-    // 方案 A：前台完成不立即写未读，只记录；离开窗口（失焦/最小化/页面隐藏）时补写
-    // 未读让角标/蓝点亮起，用户回到窗口且该任务仍在面前时按写回的精确 marker 自动
-    // 清除——不允许「蓝点卡在正打开的任务上，必须点走再点回」。聚焦期间永不补记。
-    // spec: docs/ui/task-unread-state.md 被动标记未读「前台完成的离开补记」。
+    // 窗口聚焦可见且正在查看目标任务时，完成即视为已读，不再登记等待离开补记；
+    // 仅当完成发生在后台会话、窗口已失焦或隐藏状态时标记未读。失焦/隐藏时完成仍记录
+    // 在 foregroundCompletions 并立即补写，待用户重新聚焦且该任务仍在面前时按精确
+    // marker CAS 自动清除，避免蓝点卡在正打开的任务上。
     // 补写/清除的串行队列与在途标记挂在组件级 ref 上（跨 effect 共享）：effect 重跑
     // 后旧实例未完成的命令由新实例按共享记录继续，不会静默跳过或重复写入。
     const flushOnLeave = () => {
@@ -328,9 +321,22 @@ export function useProjectUnreadSignals(
         return;
       received.current.set(key, signal);
       if (isDesktopViewing(target) || isRemoteViewing(target)) {
-        // 信号到达时页面已隐藏（最小化），不会再有 blur 事件，直接补写。
-        foregroundCompletions.set(getUnreadTaskKey(target), { target, written: false });
-        if (document.hidden) flushOnLeave();
+        const unreadKey = getUnreadTaskKey(target);
+        if (!document.hidden && !windowBlurredRef.current) {
+          // 修复原因：此前聚焦可见完成的任务仍写入 foregroundCompletions，用户切出窗口
+          // 失焦时会误触发补记未读蓝/红点。防回归约束：聚焦可见完成直接视为已读，仅清理
+          // 尚未写入的陈旧记录，不影响手动标未读与已补写的自动清除链。
+          if (!foregroundCompletions.get(unreadKey)?.written) {
+            foregroundCompletions.delete(unreadKey);
+          }
+          return;
+        }
+        // 信号到达时窗口已失焦或页面隐藏（不会再收到离开事件），立即补写未读；
+        // 若同一任务已有在途补写则复用原记录，避免覆盖导致回包校验失效。
+        if (!foregroundPendingWritesRef.current.has(unreadKey)) {
+          foregroundCompletions.set(unreadKey, { target, written: false });
+        }
+        void flushOnLeave();
         return;
       }
       // 非查看路径本来就要写未读，顺带清掉可能残留的前台完成记录，避免重复补写。
@@ -420,6 +426,11 @@ export function useProjectUnreadSignals(
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [services, tabs, enqueueForegroundCommand, services.windowControllerService ? "controller" : scopeKey]);
+  }, [
+    services,
+    tabs,
+    enqueueForegroundCommand,
+    services.windowControllerService ? "controller" : scopeKey,
+  ]);
   return { reconcileDraftPromotionUnread };
 }

@@ -381,7 +381,7 @@ describe("useProjectUnreadSignals foreground completion lifecycle", () => {
     );
   });
 
-  it("marks task A unread on blur while still viewing it and clears on focus", async () => {
+  it("does not mark task A unread on blur or visibilitychange after completing while focused and visible", async () => {
     const { mutateTask, emitCompletion } = setup();
     emitCompletion("task-a");
     await act(async () => {});
@@ -389,7 +389,25 @@ describe("useProjectUnreadSignals foreground completion lifecycle", () => {
 
     await act(async () => {
       window.dispatchEvent(new Event("blur"));
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      document.dispatchEvent(new Event("visibilitychange"));
     });
+    await act(async () => {});
+
+    expect(mutateTask).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: expect.objectContaining({ taskId: "task-a" }),
+        mutation: { kind: "mark-unread" },
+      }),
+    );
+  });
+
+  it("marks task A unread immediately when completing while blurred and clears on focus", async () => {
+    const { mutateTask, emitCompletion } = setup();
+    await act(async () => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    emitCompletion("task-a");
     await act(async () => {});
     expect(mutateTask).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -407,6 +425,72 @@ describe("useProjectUnreadSignals foreground completion lifecycle", () => {
       expect.objectContaining({
         address: expect.objectContaining({ taskId: "task-a" }),
         mutation: { kind: "mark-read", expectedUnreadAt: 1234 },
+      }),
+    );
+  });
+
+  it("keeps unread dot when completing while hidden and switching away before returning", async () => {
+    const { mutateTask, emitCompletion } = setup();
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    emitCompletion("task-a");
+    await act(async () => {});
+    expect(mutateTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: expect.objectContaining({ taskId: "task-a" }),
+        mutation: { kind: "mark-unread" },
+      }),
+    );
+
+    mutateTask.mockClear();
+    act(() => {
+      useZCodeSessionStore.getState().setActiveTaskId(workspacePath, "task-b");
+    });
+    await act(async () => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: false });
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("focus"));
+    });
+    await act(async () => {});
+    expect(mutateTask).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: expect.objectContaining({ taskId: "task-a" }),
+        mutation: expect.objectContaining({ kind: "mark-read" }),
+      }),
+    );
+  });
+
+  it("marks background task B unread while window is blurred without affecting manual unread", async () => {
+    const { mutateTask, emitCompletion } = setup();
+    // 模拟用户手动标未读：不经过被动信号，重新聚焦时不得被自动清除。
+    await act(async () => {
+      await mutateTask({
+        address: { taskId: "task-a" },
+        mutation: { kind: "mark-unread" },
+      });
+    });
+    mutateTask.mockClear();
+
+    await act(async () => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    emitCompletion("task-b");
+    await act(async () => {});
+    expect(mutateTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: expect.objectContaining({ taskId: "task-b" }),
+        mutation: { kind: "mark-unread" },
+      }),
+    );
+
+    mutateTask.mockClear();
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await act(async () => {});
+    expect(mutateTask).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: expect.objectContaining({ taskId: "task-a" }),
+        mutation: expect.objectContaining({ kind: "mark-read" }),
       }),
     );
   });
@@ -592,21 +676,62 @@ describe("useProjectTree draft promotion unread suppression", () => {
       window.dispatchEvent(new Event("blur"));
     });
     await act(async () => {});
-    expect(mutateTask).toHaveBeenCalledWith(
+    expect(mutateTask).not.toHaveBeenCalledWith(
       expect.objectContaining({
         address: expect.objectContaining({ taskId: "task-new" }),
+        mutation: { kind: "mark-unread" },
+      }),
+    );
+  });
+
+  it("marks a draft-promoting task unread when it completes while blurred and clears on focus", async () => {
+    const { mutateTask, readTree, emitCompletion, getCommitCreatedTask } = setupTree();
+    await act(async () => {});
+    const pendingTree = createDeferred<ProjectTree>();
+    readTree.mockImplementationOnce(() => pendingTree.promise);
+
+    let commitPromise!: Promise<void>;
+    act(() => {
+      commitPromise = getCommitCreatedTask()({ taskId: "task-blur-draft", workspacePath }, () => {
+        useZCodeSessionStore.getState().setActiveTaskId(workspacePath, "task-blur-draft");
+      });
+    });
+
+    await act(async () => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    emitCompletion("task-blur-draft");
+    await act(async () => {});
+    expect(mutateTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: expect.objectContaining({ taskId: "task-blur-draft" }),
         mutation: { kind: "mark-unread" },
       }),
     );
 
     mutateTask.mockClear();
     await act(async () => {
+      pendingTree.resolve({
+        projects: [],
+        tasks: [{ ...makeTask("project-1", "task-blur-draft"), workspacePath }],
+      });
+      await commitPromise;
+    });
+    // 窗口仍失焦时不得误清未读。
+    expect(mutateTask).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: expect.objectContaining({ taskId: "task-blur-draft" }),
+        mutation: expect.objectContaining({ kind: "mark-read" }),
+      }),
+    );
+
+    await act(async () => {
       window.dispatchEvent(new Event("focus"));
     });
     await act(async () => {});
     expect(mutateTask).toHaveBeenCalledWith(
       expect.objectContaining({
-        address: expect.objectContaining({ taskId: "task-new" }),
+        address: expect.objectContaining({ taskId: "task-blur-draft" }),
         mutation: { kind: "mark-read", expectedUnreadAt: 1234 },
       }),
     );
