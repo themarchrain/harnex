@@ -6,6 +6,7 @@ import {
   BACKUP_INVALID_ARCHIVE,
   BACKUP_INVALID_PASSWORD,
   BACKUP_PASSWORD_REQUIRED,
+  DATA_PORTABILITY_UNSAFE_PATH,
   type DataPortabilityModuleSelection,
 } from "@zcode/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -18,6 +19,45 @@ import {
   packEntriesToZipFile,
   readZipEntryBuffer,
 } from "../src/data-portability/node.js";
+
+const extractSpyState = vi.hoisted(() => ({
+  calls: [] as string[][],
+  totalCalls: 0,
+}));
+
+vi.mock("../src/data-portability/zipArchive.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/data-portability/zipArchive.js")>();
+  const collectFiles = async (rootDir: string, currentDir = rootDir): Promise<string[]> => {
+    const { lstat: lstatFn, readdir: readdirFn } = await import("node:fs/promises");
+    const { join: joinFn, relative: relFn } = await import("node:path");
+    const out: string[] = [];
+    for (const entry of (await readdirFn(currentDir)).sort()) {
+      const fullPath = joinFn(currentDir, entry);
+      const info = await lstatFn(fullPath);
+      if (info.isDirectory()) {
+        out.push(...(await collectFiles(rootDir, fullPath)));
+      } else {
+        out.push(relFn(rootDir, fullPath).replaceAll("\\", "/"));
+      }
+    }
+    return out;
+  };
+  return {
+    ...actual,
+    extractZipEntriesSafe: vi.fn(
+      async (
+        zipSource: Parameters<typeof actual.extractZipEntriesSafe>[0],
+        targetDir: Parameters<typeof actual.extractZipEntriesSafe>[1],
+        limits?: Parameters<typeof actual.extractZipEntriesSafe>[2],
+      ) => {
+        extractSpyState.totalCalls += 1;
+        const result = await actual.extractZipEntriesSafe(zipSource, targetDir, limits);
+        extractSpyState.calls.push(await collectFiles(targetDir));
+        return result;
+      },
+    ),
+  };
+});
 
 const tempDirs: string[] = [];
 
@@ -818,5 +858,181 @@ describe("backupRestoreEngine", () => {
       }),
     ).rejects.toMatchObject({ code: BACKUP_INVALID_ARCHIVE });
     expect(creds.save).not.toHaveBeenCalled();
+  });
+
+  it("never extracts manifest, settings, provider config, or credentials to temp disk during preview or apply", async () => {
+    const root = await makeTempDir();
+    const srcRoot = join(root, "src");
+    const dstRoot = join(root, "dst");
+    const archivePath = join(root, "encrypted.harnex-backup");
+    await seedSourceWorkspace(srcRoot);
+    await seedTargetWorkspace(dstRoot);
+
+    const srcCreds = createFakeCredentialService({
+      "provider:openai:api-key": "sk-synth-openai-src",
+      "provider-api-key:anthropic": "sk-synth-anthropic-src",
+    });
+    const srcEngine = createBackupRestoreEngine({
+      getPaths: () => createDataPathsFromRoot(srcRoot),
+      credentialService: srcCreds,
+      appVersion: "0.0.1",
+      now: () => Date.UTC(2026, 11, 29, 10, 0, 0),
+    });
+    await srcEngine.exportBackup({
+      outputPath: archivePath,
+      selection: ALL_MODULES_WITH_KEYS,
+      password: "strong-password-123",
+    });
+
+    const dstCreds = createFakeCredentialService();
+    const dstEngine = createBackupRestoreEngine({
+      getPaths: () => createDataPathsFromRoot(dstRoot),
+      credentialService: dstCreds,
+      appVersion: "0.0.1",
+      now: () => Date.UTC(2026, 11, 29, 11, 0, 0),
+    });
+
+    extractSpyState.calls.length = 0;
+    extractSpyState.totalCalls = 0;
+
+    // Selecting only settings/providers (+ API keys) must skip temp extraction entirely.
+    const settingsProvidersOnly: DataPortabilityModuleSelection = {
+      sessions: false,
+      settings: true,
+      providers: true,
+      includeApiKeys: true,
+      agentAssets: false,
+      memories: false,
+    };
+    await dstEngine.previewBackupRestore({
+      archivePath,
+      password: "strong-password-123",
+      selection: settingsProvidersOnly,
+      strategy: "merge",
+    });
+    await dstEngine.applyBackupRestore({
+      archivePath,
+      password: "strong-password-123",
+      selection: settingsProvidersOnly,
+      strategy: "merge",
+    });
+    expect(extractSpyState.totalCalls).toBe(0);
+
+    // Full-module preview and apply must only extract non-sensitive disk assets.
+    await dstEngine.previewBackupRestore({
+      archivePath,
+      password: "strong-password-123",
+      selection: ALL_MODULES_WITH_KEYS,
+      strategy: "merge",
+    });
+    await dstEngine.applyBackupRestore({
+      archivePath,
+      password: "strong-password-123",
+      selection: ALL_MODULES_WITH_KEYS,
+      strategy: "merge",
+    });
+    expect(extractSpyState.totalCalls).toBe(2);
+    for (const extractedFiles of extractSpyState.calls) {
+      expect(extractedFiles).not.toContain("manifest.json");
+      expect(extractedFiles).not.toContain("v2/setting.json");
+      expect(extractedFiles).not.toContain("v2/provider_config.json");
+      expect(extractedFiles).not.toContain("credentials/portable-api-keys.json");
+      expect(extractedFiles.some((file) => file.startsWith("credentials/"))).toBe(false);
+      expect(extractedFiles).toContain("v2/tasks-index.sqlite");
+      expect(extractedFiles).toContain("AGENTS.md");
+    }
+
+    // Unsafe zip paths must still be rejected even when shouldExtract skips writing them.
+    const { extractZipEntriesSafe } = await import("../src/data-portability/zipArchive.js");
+    const badZip = join(root, "bad-path.zip");
+    const outDir = join(root, "bad-out");
+    await expect(
+      (async () => {
+        const { crc32 } = await import("node:zlib");
+        const nameBuf = Buffer.from("../escape.txt", "utf-8");
+        const data = Buffer.from("x");
+        const local = Buffer.alloc(30);
+        local.writeUInt32LE(0x04034b50, 0);
+        local.writeUInt16LE(20, 4);
+        local.writeUInt32LE(crc32(data) >>> 0, 14);
+        local.writeUInt32LE(data.byteLength, 18);
+        local.writeUInt32LE(data.byteLength, 22);
+        local.writeUInt16LE(nameBuf.byteLength, 26);
+        const central = Buffer.alloc(46);
+        central.writeUInt32LE(0x02014b50, 0);
+        central.writeUInt16LE((3 << 8) | 20, 4);
+        central.writeUInt16LE(20, 6);
+        central.writeUInt32LE(crc32(data) >>> 0, 16);
+        central.writeUInt32LE(data.byteLength, 20);
+        central.writeUInt32LE(data.byteLength, 24);
+        central.writeUInt16LE(nameBuf.byteLength, 28);
+        central.writeUInt32LE((0o100644 << 16) >>> 0, 38);
+        const eocd = Buffer.alloc(22);
+        eocd.writeUInt32LE(0x06054b50, 0);
+        eocd.writeUInt16LE(1, 8);
+        eocd.writeUInt16LE(1, 10);
+        eocd.writeUInt32LE(central.byteLength + nameBuf.byteLength, 12);
+        eocd.writeUInt32LE(local.byteLength + nameBuf.byteLength + data.byteLength, 16);
+        await writeFile(badZip, Buffer.concat([local, nameBuf, data, central, nameBuf, eocd]));
+        await extractZipEntriesSafe(badZip, outDir, { shouldExtract: () => false });
+      })(),
+    ).rejects.toMatchObject({ code: DATA_PORTABILITY_UNSAFE_PATH });
+  });
+
+  it("excludes deleted task_purge records from local summary and exported manifest counts", async () => {
+    const root = await makeTempDir();
+    const srcRoot = join(root, "src");
+    await seedSourceWorkspace(srcRoot);
+    const paths = createDataPathsFromRoot(srcRoot);
+
+    const db = new DatabaseSync(paths.tasksIndexDbPath);
+    db.exec(`
+      CREATE TABLE task_purge (
+        workspace_key TEXT NOT NULL,
+        task_id TEXT NOT NULL,
+        state TEXT NOT NULL CHECK(state IN ('pending', 'deleted')),
+        PRIMARY KEY (workspace_key, task_id)
+      );
+    `);
+    db.prepare(
+      "INSERT INTO tasks (workspace_key, task_id, title, deleted) VALUES (?, ?, ?, 0)",
+    ).run("/ws/alpha", "t-purged", "Purged Task");
+    db.prepare(
+      "INSERT INTO tasks (workspace_key, task_id, title, deleted) VALUES (?, ?, ?, 0)",
+    ).run("/ws/alpha", "t-pending-purge", "Pending Purge Task");
+    db.prepare("INSERT INTO task_purge (workspace_key, task_id, state) VALUES (?, ?, ?)").run(
+      "/ws/alpha",
+      "t-purged",
+      "deleted",
+    );
+    db.prepare("INSERT INTO task_purge (workspace_key, task_id, state) VALUES (?, ?, ?)").run(
+      "/ws/alpha",
+      "t-pending-purge",
+      "pending",
+    );
+    db.close();
+
+    const engine = createBackupRestoreEngine({
+      getPaths: () => paths,
+      credentialService: createFakeCredentialService(),
+      appVersion: "0.0.1",
+      now: () => Date.UTC(2026, 11, 29, 12, 0, 0),
+    });
+
+    const summary = await engine.getLocalSummary();
+    expect(summary.sessionCount).toBe(3);
+
+    const exported = await engine.exportBackup({
+      outputPath: join(root, "purged-summary.zip"),
+      selection: {
+        sessions: true,
+        settings: false,
+        providers: false,
+        includeApiKeys: false,
+        agentAssets: false,
+        memories: false,
+      },
+    });
+    expect(exported.manifest.summary.sessionCount).toBe(3);
   });
 });

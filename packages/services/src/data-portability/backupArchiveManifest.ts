@@ -144,16 +144,49 @@ export function readTasksIndexCounts(dbPath: string): {
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
       .all() as Array<{ name: string }>;
     const tables = new Set(rows.map((row) => row.name));
-    const countRows = (table: string): number => {
-      if (!tables.has(table)) return 0;
+    const readCols = (table: string): Set<string> => {
+      if (!tables.has(table)) return new Set();
       const cols = db.prepare(`PRAGMA table_info("${table}")`).all() as Array<{ name: string }>;
-      const where = cols.some((col) => col.name === "deleted") ? ' WHERE "deleted" = 0' : "";
-      const row = db.prepare(`SELECT COUNT(*) AS count FROM "${table}"${where}`).get() as
+      return new Set(cols.map((col) => col.name));
+    };
+
+    let projectCount = 0;
+    if (tables.has("projects")) {
+      const where = readCols("projects").has("deleted") ? ' WHERE "deleted" = 0' : "";
+      const row = db.prepare(`SELECT COUNT(*) AS count FROM "projects"${where}`).get() as
         | { count: number | bigint }
         | undefined;
-      return toCount(row?.count);
-    };
-    return { projectCount: countRows("projects"), sessionCount: countRows("tasks") };
+      projectCount = toCount(row?.count);
+    }
+
+    let sessionCount = 0;
+    if (tables.has("tasks")) {
+      const taskCols = readCols("tasks");
+      const purgeCols = readCols("task_purge");
+      const conditions: string[] = [];
+      if (taskCols.has("deleted")) {
+        conditions.push('"tasks"."deleted" = 0');
+      }
+      // 与 sqliteMerge 保持一致：概要统计同步排除已永久删除的 task_purge 记录。
+      if (
+        taskCols.has("workspace_key") &&
+        taskCols.has("task_id") &&
+        purgeCols.has("workspace_key") &&
+        purgeCols.has("task_id") &&
+        purgeCols.has("state")
+      ) {
+        conditions.push(
+          `NOT EXISTS (SELECT 1 FROM "task_purge" AS tp WHERE tp."workspace_key" = "tasks"."workspace_key" AND tp."task_id" = "tasks"."task_id" AND tp."state" = 'deleted')`,
+        );
+      }
+      const where = conditions.length > 0 ? ` WHERE ${conditions.join(" AND ")}` : "";
+      const row = db.prepare(`SELECT COUNT(*) AS count FROM "tasks"${where}`).get() as
+        | { count: number | bigint }
+        | undefined;
+      sessionCount = toCount(row?.count);
+    }
+
+    return { projectCount, sessionCount };
   } finally {
     db.close();
   }
@@ -286,6 +319,15 @@ export async function readArchiveFile(archivePath: string): Promise<Buffer> {
     );
   }
   return readFile(resolved);
+}
+
+export async function readJsonFromZipOrNull(
+  zipBuffer: Buffer,
+  archivePath: string,
+): Promise<Record<string, unknown> | null> {
+  const buf = await readZipEntryBuffer(zipBuffer, archivePath);
+  if (!buf) return null;
+  return parseJsonStrict(buf, `Backup archive entry ${archivePath} is invalid JSON`);
 }
 
 function parseJsonStrict(buffer: Buffer, errorMessage: string): Record<string, unknown> {

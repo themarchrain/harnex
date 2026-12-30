@@ -538,11 +538,12 @@ export async function readZipEntryBuffer(
 
 /**
  * 安全解包 ZIP 到目标目录，全程拒绝路径穿越、符号链接、重复文件与超限解压膨胀。
+ * 可选 `shouldExtract` 用于跳过无需落盘的条目（如敏感配置与凭据），安全校验仍会覆盖全部条目。
  */
 export async function extractZipEntriesSafe(
   zipSource: string | Buffer,
   targetDir: string,
-  limits?: ZipSafetyLimits,
+  limits?: ZipSafetyLimits & { shouldExtract?: (archivePath: string) => boolean },
 ): Promise<{ fileCount: number; totalBytes: number }> {
   const resolvedLimits = resolveLimits(limits);
   const resolvedRoot = resolve(targetDir);
@@ -558,6 +559,9 @@ export async function extractZipEntriesSafe(
   let fileCount = 0;
   let totalBytes = 0;
   await iterateZipEntries(zipSource, resolvedLimits, async (zipFile, entry, validated) => {
+    if (limits?.shouldExtract && !limits.shouldExtract(validated.path)) {
+      return;
+    }
     const destinationPath = resolvePathWithinRoot(resolvedRoot, validated.path);
     await assertNoSymlinkAlongRelativePath(resolvedRoot, validated.path);
     if (validated.isDirectory) {

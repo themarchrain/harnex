@@ -55,6 +55,7 @@ import {
   parseAndValidateManifest,
   parsePortableApiKeys,
   readArchiveFile,
+  readJsonFromZipOrNull,
   readJsonOrNull,
   readTasksIndexCounts,
   writeJsonAtomically,
@@ -140,12 +141,12 @@ async function restoreSessionsModule(
 }
 
 async function restoreSettingsModule(
-  tempDir: string,
+  decoded: DecodedBackupArchive,
   paths: LocalDataPaths,
   strategy: DataPortabilityConflictStrategy,
   mode: RestoreMode,
 ): Promise<DataPortabilityModuleDryRunRow> {
-  const srcSettings = await readJsonOrNull(joinArchivePath(tempDir, SETTINGS_PATH));
+  const srcSettings = await readJsonFromZipOrNull(decoded.zipBuffer, SETTINGS_PATH);
   if (!srcSettings) return { moduleId: "settings", willAdd: 0, willSkip: 0, willOverwrite: 0 };
   const targetSettings = (await readJsonOrNull(paths.settingsFilePath)) ?? {};
   if (mode === "preview") {
@@ -213,7 +214,6 @@ async function restoreCredentialsEntries(
 
 async function restoreProvidersModule(
   decoded: DecodedBackupArchive,
-  tempDir: string,
   paths: LocalDataPaths,
   credentialService: Pick<ICredentialService, "load" | "save">,
   strategy: DataPortabilityConflictStrategy,
@@ -221,7 +221,7 @@ async function restoreProvidersModule(
   mode: RestoreMode,
   warnings: string[],
 ): Promise<DataPortabilityModuleDryRunRow> {
-  const srcProvider = await readJsonOrNull(joinArchivePath(tempDir, PROVIDER_CONFIG_PATH));
+  const srcProvider = await readJsonFromZipOrNull(decoded.zipBuffer, PROVIDER_CONFIG_PATH);
   let willAdd = 0;
   let willSkip = 0;
   let willOverwrite = 0;
@@ -328,13 +328,44 @@ export function createBackupRestoreEngine(
     const paths = deps.getPaths();
     const modules: DataPortabilityModuleDryRunRow[] = [];
     const warnings: string[] = [];
-    const tempDir = await mkdtemp(join(tmpdir(), `harnex-backup-${mode}-`));
+    const needsTempExtract = effective.sessions || effective.agentAssets || effective.memories;
+    const shouldExtract = (archivePath: string): boolean => {
+      // 敏感配置与凭据始终走内存 readZipEntryBuffer，绝不解包落盘到临时目录。
+      if (
+        archivePath === MANIFEST_PATH ||
+        archivePath === SETTINGS_PATH ||
+        archivePath === PROVIDER_CONFIG_PATH ||
+        archivePath === PORTABLE_API_KEYS_PATH ||
+        archivePath.startsWith("credentials/")
+      ) {
+        return false;
+      }
+      if (archivePath === TASKS_INDEX_PATH || archivePath === CLI_DB_PATH) {
+        return effective.sessions;
+      }
+      if (archivePath.startsWith("cli/memories/")) {
+        return effective.memories;
+      }
+      if (
+        archivePath === "AGENTS.md" ||
+        archivePath === CLI_CONFIG_PATH ||
+        archivePath.startsWith("skills/") ||
+        archivePath.startsWith("commands/") ||
+        archivePath.startsWith("agents/") ||
+        archivePath.startsWith("cli/plugins/")
+      ) {
+        return effective.agentAssets;
+      }
+      return false;
+    };
+
+    const tempDir = needsTempExtract
+      ? await mkdtemp(join(tmpdir(), `harnex-backup-${mode}-`))
+      : null;
     try {
-      await extractZipEntriesSafe(decoded.zipBuffer, tempDir);
-      // 凭据载荷统一从内存 zipBuffer 解读，立即移除临时解包副本。
-      await rm(join(tempDir, "credentials"), { recursive: true, force: true }).catch(
-        () => undefined,
-      );
+      if (tempDir) {
+        await extractZipEntriesSafe(decoded.zipBuffer, tempDir, { shouldExtract });
+      }
 
       // 实际写入任何目标文件前，先留存本机时间戳快照。
       const snapshotDir =
@@ -342,17 +373,16 @@ export function createBackupRestoreEngine(
           ? await createPreImportLocalSnapshot(paths, effective, new Date(now()))
           : "";
 
-      if (effective.sessions) {
+      if (effective.sessions && tempDir) {
         modules.push(await restoreSessionsModule(tempDir, paths, mode, warnings));
       }
       if (effective.settings) {
-        modules.push(await restoreSettingsModule(tempDir, paths, request.strategy, mode));
+        modules.push(await restoreSettingsModule(decoded, paths, request.strategy, mode));
       }
       if (effective.providers) {
         modules.push(
           await restoreProvidersModule(
             decoded,
-            tempDir,
             paths,
             deps.credentialService,
             request.strategy,
@@ -362,12 +392,12 @@ export function createBackupRestoreEngine(
           ),
         );
       }
-      if (effective.agentAssets) {
+      if (effective.agentAssets && tempDir) {
         modules.push(
           await restoreAgentAssetsModule(tempDir, paths, request.strategy, mode, warnings),
         );
       }
-      if (effective.memories) {
+      if (effective.memories && tempDir) {
         const memRun = mode === "apply" ? applyDirectoryAssetsMerge : previewDirectoryAssetsMerge;
         const memSummary = await memRun(tempDir, paths.dataRootDir, "memories", request.strategy);
         warnings.push(...memSummary.warnings);
@@ -380,7 +410,9 @@ export function createBackupRestoreEngine(
       }
       return { snapshotDir, modules, warnings };
     } finally {
-      await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
+      if (tempDir) {
+        await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
+      }
     }
   }
 
