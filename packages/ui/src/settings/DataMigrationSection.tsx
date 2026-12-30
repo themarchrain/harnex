@@ -7,41 +7,31 @@ import {
   type DataPortabilityApplyResult,
   type DataPortabilityConflictStrategy,
   type DataPortabilityDryRunReport,
-  type DataPortabilityModuleDryRunRow,
-  type DataPortabilityModuleId,
   type DataPortabilityModuleSelection,
   type ZCodeSourceDetectionResult,
   type ZCodeSourceScanResult,
 } from "@zcode/shared";
 import type { IDataPortabilityService } from "@zcode/services";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  FolderOpen,
-  KeyRound,
-  LoaderCircle,
-  Search,
-} from "lucide-react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog.js";
+import { AlertTriangle, CheckCircle2, FolderOpen, LoaderCircle, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card.js";
-import { Checkbox } from "@/components/ui/checkbox.js";
 import { Input } from "@/components/ui/input.js";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group.js";
 import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import { useOptionalServices } from "@/hooks/useServices.js";
-import { useZCodeIntl, type IntlInstance } from "@/i18n/IntlProvider.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useZCodeStoreWithDefault } from "@/store/StoreProvider.js";
+import {
+  CONFLICT_STRATEGIES,
+  DEFAULT_SELECTION,
+  ExternalMigrationCard,
+  KeychainConsentDialog,
+  MigrationModuleList,
+  MigrationRowsTable,
+  readErrorCode,
+  readErrorMessage,
+} from "./DataMigrationParts.js";
 
 export interface DataMigrationSectionProps {
   /** 可选注入，便于测试直接传入替身服务；未传时从 useServices().dataPortabilityService 读取。 */
@@ -50,123 +40,9 @@ export interface DataMigrationSectionProps {
   onOpenExternalMigrationWizard?: () => void;
 }
 
-const DEFAULT_SELECTION: DataPortabilityModuleSelection = {
-  sessions: true,
-  settings: true,
-  providers: true,
-  includeApiKeys: false,
-  agentAssets: true,
-  memories: true,
-};
-const CONFLICT_STRATEGIES: readonly DataPortabilityConflictStrategy[] = ["merge", "overwrite"];
 const NOOP = () => {};
 const SELECT_REQUEST_ONBOARDING_DIALOG = (state: { requestOnboardingDialog: () => void }) =>
   state.requestOnboardingDialog;
-
-function readErrorCode(error: unknown): string | null {
-  if (typeof error === "object" && error !== null && "code" in error) {
-    const code = (error as { code?: unknown }).code;
-    return typeof code === "string" ? code : null;
-  }
-  return null;
-}
-
-function readErrorMessage(error: unknown): string {
-  return error instanceof Error && error.message.trim().length > 0 ? error.message : String(error);
-}
-
-function formatModuleBadge(
-  intl: IntlInstance,
-  moduleId: DataPortabilityModuleId,
-  summary: ZCodeSourceScanResult["summary"],
-): string {
-  if (moduleId === "sessions") {
-    return intl.formatMessage(
-      { id: "settings.dataMigration.module.sessions.badge" },
-      { projectCount: summary.projectCount, sessionCount: summary.sessionCount },
-    );
-  }
-  const countMap: Record<Exclude<DataPortabilityModuleId, "sessions">, number> = {
-    settings: summary.settingsFieldCount,
-    providers: summary.providerCount,
-    agentAssets: summary.agentAssetCount,
-    memories: summary.memoryWorkspaceCount,
-  };
-  return intl.formatMessage(
-    { id: `settings.dataMigration.module.${moduleId}.badge` },
-    { count: countMap[moduleId] },
-  );
-}
-
-function formatRowNote(intl: IntlInstance, row: DataPortabilityModuleDryRunRow): string {
-  if (row.note) return row.note;
-  if (row.moduleId === "providers" && row.includesApiKeys) {
-    return intl.formatMessage(
-      { id: "settings.dataMigration.dryRun.apiKeysNote" },
-      {
-        addCount: row.apiKeyAddCount ?? 0,
-        skipCount: row.apiKeySkipCount ?? 0,
-        overwriteCount: row.apiKeyOverwriteCount ?? 0,
-      },
-    );
-  }
-  return "-";
-}
-
-function MigrationRowsTable({
-  intl,
-  modules,
-  testId,
-  rowTestIdPrefix,
-}: {
-  intl: IntlInstance;
-  modules: readonly DataPortabilityModuleDryRunRow[];
-  testId?: string;
-  rowTestIdPrefix?: string;
-}) {
-  return (
-    <div className="overflow-x-auto">
-      <table data-testid={testId} className="w-full border-collapse text-left text-ui-xs">
-        <thead>
-          <tr className="border-b border-border text-foreground-subtle">
-            <th className="py-1.5 pr-3 font-medium">
-              {intl.formatMessage({ id: "settings.dataMigration.dryRun.column.module" })}
-            </th>
-            <th className="py-1.5 pr-3 font-medium">
-              {intl.formatMessage({ id: "settings.dataMigration.dryRun.column.willAdd" })}
-            </th>
-            <th className="py-1.5 pr-3 font-medium">
-              {intl.formatMessage({ id: "settings.dataMigration.dryRun.column.willSkip" })}
-            </th>
-            <th className="py-1.5 pr-3 font-medium">
-              {intl.formatMessage({ id: "settings.dataMigration.dryRun.column.willOverwrite" })}
-            </th>
-            <th className="py-1.5 font-medium">
-              {intl.formatMessage({ id: "settings.dataMigration.dryRun.column.note" })}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {modules.map((row) => (
-            <tr
-              key={row.moduleId}
-              data-testid={rowTestIdPrefix ? `${rowTestIdPrefix}${row.moduleId}` : undefined}
-              className="border-b border-border/60 last:border-b-0"
-            >
-              <td className="py-1.5 pr-3 font-medium text-foreground">
-                {intl.formatMessage({ id: `settings.dataMigration.module.${row.moduleId}.label` })}
-              </td>
-              <td className="py-1.5 pr-3 tabular-nums">{row.willAdd}</td>
-              <td className="py-1.5 pr-3 tabular-nums">{row.willSkip}</td>
-              <td className="py-1.5 pr-3 tabular-nums">{row.willOverwrite}</td>
-              <td className="py-1.5 text-foreground-subtle">{formatRowNote(intl, row)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
 
 export function DataMigrationSection({
   dataPortabilityService,
@@ -180,6 +56,7 @@ export function DataMigrationSection({
 
   const [detection, setDetection] = useState<ZCodeSourceDetectionResult | null>(null);
   const [detecting, setDetecting] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
   const [sourceDir, setSourceDir] = useState("");
   const [scanning, setScanning] = useState(false);
   const [scanResult, setScanResult] = useState<ZCodeSourceScanResult | null>(null);
@@ -191,7 +68,19 @@ export function DataMigrationSection({
   const [applyResult, setApplyResult] = useState<DataPortabilityApplyResult | null>(null);
   const [consentModalOpen, setConsentModalOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const mountedRef = useRef(true);
+  const browsingRef = useRef(false);
+  const scanRequestIdRef = useRef(0);
   const hasUserEditedSourceDirRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      scanRequestIdRef.current += 1;
+    };
+  }, []);
 
   const normalizedSelection = useMemo(
     () => normalizeDataPortabilitySelection(selection),
@@ -201,7 +90,7 @@ export function DataMigrationSection({
     () => DATA_PORTABILITY_MODULE_IDS.some((id) => normalizedSelection[id]),
     [normalizedSelection],
   );
-  const isBusy = detecting || scanning || previewing || applying;
+  const isBusy = detecting || browsing || scanning || previewing || applying;
 
   const formatActionError = useCallback(
     (kind: "scan" | "preview" | "apply", error: unknown): string => {
@@ -227,17 +116,17 @@ export function DataMigrationSection({
     void service
       .detectZCodeSource()
       .then((result) => {
-        if (!active) return;
+        if (!active || !mountedRef.current) return;
         setDetection(result);
         if (!hasUserEditedSourceDirRef.current) {
           setSourceDir(result.detectedDir ?? result.defaultDir);
         }
       })
       .catch(() => {
-        if (active) setDetection(null);
+        if (active && mountedRef.current) setDetection(null);
       })
       .finally(() => {
-        if (active) setDetecting(false);
+        if (active && mountedRef.current) setDetecting(false);
       });
     return () => {
       active = false;
@@ -253,6 +142,8 @@ export function DataMigrationSection({
   const updateSourceDir = useCallback(
     (nextDir: string) => {
       hasUserEditedSourceDirRef.current = true;
+      scanRequestIdRef.current += 1;
+      setScanning(false);
       setSourceDir(nextDir);
       setScanResult(null);
       clearTransientResults();
@@ -261,25 +152,39 @@ export function DataMigrationSection({
   );
 
   const handleBrowseDirectory = useCallback(async () => {
-    if (!platform) return;
-    const selected = await platform.selectDirectory();
-    if (selected) updateSourceDir(selected);
+    if (!platform || browsingRef.current) return;
+    browsingRef.current = true;
+    setBrowsing(true);
+    try {
+      const selected = await platform.selectDirectory();
+      if (!mountedRef.current || !selected) return;
+      updateSourceDir(selected);
+    } finally {
+      browsingRef.current = false;
+      if (mountedRef.current) setBrowsing(false);
+    }
   }, [platform, updateSourceDir]);
 
   const handleScan = useCallback(async () => {
     if (!service) return;
+    const requestId = scanRequestIdRef.current + 1;
+    scanRequestIdRef.current = requestId;
     setScanning(true);
     clearTransientResults();
     try {
       const trimmed = sourceDir.trim();
       const result = await service.scanZCodeSource({ sourceDir: trimmed || undefined });
+      if (!mountedRef.current || scanRequestIdRef.current !== requestId) return;
       setSourceDir(result.sourceDir);
       setScanResult(result);
     } catch (error) {
+      if (!mountedRef.current || scanRequestIdRef.current !== requestId) return;
       setScanResult(null);
       setErrorMessage(formatActionError("scan", error));
     } finally {
-      setScanning(false);
+      if (mountedRef.current && scanRequestIdRef.current === requestId) {
+        setScanning(false);
+      }
     }
   }, [clearTransientResults, formatActionError, service, sourceDir]);
 
@@ -311,12 +216,14 @@ export function DataMigrationSection({
         selection: normalizedSelection,
         strategy,
       });
+      if (!mountedRef.current) return;
       setDryRunReport(report);
     } catch (error) {
+      if (!mountedRef.current) return;
       setDryRunReport(null);
       setErrorMessage(formatActionError("preview", error));
     } finally {
-      setPreviewing(false);
+      if (mountedRef.current) setPreviewing(false);
     }
   }, [
     formatActionError,
@@ -340,13 +247,15 @@ export function DataMigrationSection({
           strategy,
           keychainConsentConfirmed,
         });
+        if (!mountedRef.current) return;
         setApplyResult(result);
         setDryRunReport(null);
       } catch (error) {
+        if (!mountedRef.current) return;
         setApplyResult(null);
         setErrorMessage(formatActionError("apply", error));
       } finally {
-        setApplying(false);
+        if (mountedRef.current) setApplying(false);
       }
     },
     [
@@ -488,82 +397,13 @@ export function DataMigrationSection({
 
           {scanResult ? (
             <div data-testid="data-migration-scan-result" className="space-y-4">
-              <div className="space-y-2">
-                {DATA_PORTABILITY_MODULE_IDS.map((moduleId) => (
-                  <div key={moduleId} className="space-y-2">
-                    <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-surface px-3 py-2.5">
-                      <Checkbox
-                        data-testid={`data-migration-module-${moduleId}`}
-                        checked={normalizedSelection[moduleId]}
-                        disabled={isBusy}
-                        onCheckedChange={(checked) =>
-                          updateSelection({ [moduleId]: checked === true })
-                        }
-                        className="mt-0.5"
-                      />
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-ui-base font-medium text-foreground">
-                            {intl.formatMessage({
-                              id: `settings.dataMigration.module.${moduleId}.label`,
-                            })}
-                          </span>
-                          <Badge
-                            variant="secondary"
-                            data-testid={`data-migration-module-badge-${moduleId}`}
-                          >
-                            {formatModuleBadge(intl, moduleId, scanResult.summary)}
-                          </Badge>
-                        </div>
-                        <p className="text-ui-xs text-foreground-subtle">
-                          {intl.formatMessage({
-                            id: `settings.dataMigration.module.${moduleId}.description`,
-                          })}
-                        </p>
-                      </div>
-                    </label>
-
-                    {moduleId === "providers" ? (
-                      <label
-                        className={`ml-6 flex cursor-pointer items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 ${
-                          normalizedSelection.providers ? "" : "opacity-50"
-                        }`}
-                      >
-                        <Checkbox
-                          data-testid="data-migration-include-api-keys"
-                          checked={normalizedSelection.includeApiKeys}
-                          disabled={!normalizedSelection.providers || isBusy}
-                          onCheckedChange={(checked) =>
-                            updateSelection({ includeApiKeys: checked === true })
-                          }
-                          className="mt-0.5"
-                        />
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <KeyRound className="size-3.5 text-amber-500" aria-hidden="true" />
-                            <span className="text-ui-base font-medium text-amber-700 dark:text-amber-300">
-                              {intl.formatMessage({
-                                id: "settings.dataMigration.module.includeApiKeys.label",
-                              })}
-                            </span>
-                            <Badge variant="outline" data-testid="data-migration-api-keys-badge">
-                              {intl.formatMessage(
-                                { id: "settings.dataMigration.module.includeApiKeys.badge" },
-                                { count: scanResult.summary.apiKeyCount },
-                              )}
-                            </Badge>
-                          </div>
-                          <p className="text-ui-xs text-foreground-subtle">
-                            {intl.formatMessage({
-                              id: "settings.dataMigration.module.includeApiKeys.description",
-                            })}
-                          </p>
-                        </div>
-                      </label>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
+              <MigrationModuleList
+                intl={intl}
+                selection={normalizedSelection}
+                summary={scanResult.summary}
+                disabled={isBusy}
+                onUpdateSelection={updateSelection}
+              />
 
               <div className="space-y-2">
                 <div className="text-ui-base font-medium text-foreground">
@@ -726,75 +566,18 @@ export function DataMigrationSection({
         </CardContent>
       </Card>
 
-      <Card data-testid="data-migration-external-card">
-        <CardHeader>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-1">
-              <CardTitle>
-                {intl.formatMessage({ id: "settings.dataMigration.external.title" })}
-              </CardTitle>
-              <CardDescription>
-                {intl.formatMessage({ id: "settings.dataMigration.external.description" })}
-              </CardDescription>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              data-testid="data-migration-open-external-wizard-btn"
-              onClick={handleOpenExternalWizard}
-            >
-              {intl.formatMessage({ id: "settings.dataMigration.external.openWizard" })}
-            </Button>
-          </div>
-        </CardHeader>
-      </Card>
+      <ExternalMigrationCard intl={intl} onOpenWizard={handleOpenExternalWizard} />
 
-      <AlertDialog open={consentModalOpen} onOpenChange={setConsentModalOpen}>
-        <AlertDialogContent data-testid="data-migration-keychain-consent-dialog">
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {intl.formatMessage({ id: "settings.dataMigration.keychainConsent.title" })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {intl.formatMessage({ id: "settings.dataMigration.keychainConsent.description" })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <div className="space-y-1.5 rounded-lg border border-border bg-surface px-3 py-3 text-ui-xs text-foreground">
-            <div className="font-medium">
-              {intl.formatMessage({ id: "settings.dataMigration.keychainConsent.detailTitle" })}
-            </div>
-            <ol className="list-decimal space-y-1 pl-4 text-foreground-subtle">
-              <li>
-                {intl.formatMessage({ id: "settings.dataMigration.keychainConsent.detailStep1" })}
-              </li>
-              <li>
-                {intl.formatMessage({ id: "settings.dataMigration.keychainConsent.detailStep2" })}
-              </li>
-              <li>
-                {intl.formatMessage({ id: "settings.dataMigration.keychainConsent.detailStep3" })}
-              </li>
-            </ol>
-          </div>
-          <AlertDialogFooter>
-            <AlertDialogCancel
-              data-testid="data-migration-keychain-consent-cancel"
-              onClick={() => setConsentModalOpen(false)}
-            >
-              {intl.formatMessage({ id: "settings.dataMigration.keychainConsent.cancel" })}
-            </AlertDialogCancel>
-            <AlertDialogAction
-              data-testid="data-migration-keychain-consent-confirm"
-              onClick={(event) => {
-                event.preventDefault();
-                setConsentModalOpen(false);
-                void executeApply(true);
-              }}
-            >
-              {intl.formatMessage({ id: "settings.dataMigration.keychainConsent.confirm" })}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <KeychainConsentDialog
+        intl={intl}
+        open={consentModalOpen}
+        onOpenChange={setConsentModalOpen}
+        onCancel={() => setConsentModalOpen(false)}
+        onConfirm={() => {
+          setConsentModalOpen(false);
+          void executeApply(true);
+        }}
+      />
     </div>
   );
 }

@@ -347,10 +347,16 @@ describe("zcodeKeychainReader", () => {
 
   it("rejects symlinked credentials.json and credential-secret", async () => {
     const dir = await makeTempDir();
-    const realFile = join(dir, "real.json");
     const linkCreds = join(dir, "credentials.json");
-    await writeFile(realFile, JSON.stringify({ "api-key:demo": "sk-synth" }), "utf8");
-    await symlink(realFile, linkCreds);
+    if (process.platform === "win32") {
+      const targetDir = join(dir, "real-creds-dir");
+      await mkdir(targetDir, { recursive: true });
+      await symlink(targetDir, linkCreds, "junction");
+    } else {
+      const realFile = join(dir, "real.json");
+      await writeFile(realFile, JSON.stringify({ "api-key:demo": "sk-synth" }), "utf8");
+      await symlink(realFile, linkCreds);
+    }
 
     await expect(
       readOriginalZCodePortableCredentials({ credentialsFilePath: linkCreds }),
@@ -359,9 +365,16 @@ describe("zcodeKeychainReader", () => {
     const secretDir = await makeTempDir();
     const envSecret = "S".repeat(48);
     const credsPath = join(secretDir, "credentials.json");
-    const realSecret = join(secretDir, "real-secret");
-    await writeFile(realSecret, envSecret, "utf8");
-    await symlink(realSecret, join(secretDir, "credential-secret"));
+    const linkSecret = join(secretDir, "credential-secret");
+    if (process.platform === "win32") {
+      const targetSecretDir = join(secretDir, "real-secret-dir");
+      await mkdir(targetSecretDir, { recursive: true });
+      await symlink(targetSecretDir, linkSecret, "junction");
+    } else {
+      const realSecret = join(secretDir, "real-secret");
+      await writeFile(realSecret, envSecret, "utf8");
+      await symlink(realSecret, linkSecret);
+    }
     await writeFile(
       credsPath,
       JSON.stringify({
@@ -373,6 +386,65 @@ describe("zcodeKeychainReader", () => {
     await expect(
       readOriginalZCodePortableCredentials({ credentialsFilePath: credsPath }),
     ).rejects.toMatchObject({ code: DATA_PORTABILITY_UNSAFE_PATH });
+  });
+
+  it("decrypts enc:v2:env and enc:v1 from credential-secret, ZCODE_CREDENTIAL_SECRET, and fallback while ignoring HARNEX_CREDENTIAL_SECRET", async () => {
+    const dir = await makeTempDir();
+    const credsPath = join(dir, "credentials.json");
+    const fileSecret = "F".repeat(48);
+    const zcodeEnvSecret = "Z".repeat(48);
+    const harnexEnvSecret = "H".repeat(48);
+
+    await writeFile(join(dir, "credential-secret"), fileSecret, { encoding: "utf8", mode: 0o600 });
+
+    const fileLegacyCipher = createLegacyCredentialCipher({ HARNEX_CREDENTIAL_SECRET: fileSecret });
+    const zcodeLegacyCipher = createLegacyCredentialCipher({
+      HARNEX_CREDENTIAL_SECRET: zcodeEnvSecret,
+    });
+    const fallbackLegacyCipher = createLegacyCredentialCipher({});
+    const harnexLegacyCipher = createLegacyCredentialCipher({
+      HARNEX_CREDENTIAL_SECRET: harnexEnvSecret,
+    });
+
+    await writeFile(
+      credsPath,
+      JSON.stringify({
+        "provider:v2-file:api-key": encryptV2("env", sha256(fileSecret), "sk-synth-v2-file"),
+        "provider:v2-zcode:api-key": encryptV2("env", sha256(zcodeEnvSecret), "sk-synth-v2-zcode"),
+        "provider:v2-harnex:api-key": encryptV2(
+          "env",
+          sha256(harnexEnvSecret),
+          "sk-synth-v2-harnex-blocked",
+        ),
+        "provider:v1-file:api-key": fileLegacyCipher.encrypt("sk-synth-v1-file"),
+        "provider:v1-zcode:api-key": zcodeLegacyCipher.encrypt("sk-synth-v1-zcode"),
+        "provider:v1-fallback:api-key": fallbackLegacyCipher.encrypt("sk-synth-v1-fallback"),
+        "provider:v1-harnex:api-key": harnexLegacyCipher.encrypt("sk-synth-v1-harnex-blocked"),
+      }),
+      "utf8",
+    );
+
+    const result = await readOriginalZCodePortableCredentials({
+      credentialsFilePath: credsPath,
+      env: {
+        ZCODE_CREDENTIAL_SECRET: zcodeEnvSecret,
+        HARNEX_CREDENTIAL_SECRET: harnexEnvSecret,
+      },
+    });
+
+    expect(result.credentials).toEqual({
+      "provider:v2-file:api-key": "sk-synth-v2-file",
+      "provider:v2-zcode:api-key": "sk-synth-v2-zcode",
+      "provider:v1-file:api-key": "sk-synth-v1-file",
+      "provider:v1-zcode:api-key": "sk-synth-v1-zcode",
+      "provider:v1-fallback:api-key": "sk-synth-v1-fallback",
+    });
+    const joinedWarnings = result.warnings.join("\n");
+    expect(joinedWarnings).toContain("provider:v2-harnex:api-key");
+    expect(joinedWarnings).toContain("provider:v1-harnex:api-key");
+    expect(joinedWarnings).not.toContain("sk-synth-v2-harnex-blocked");
+    expect(joinedWarnings).not.toContain("sk-synth-v1-harnex-blocked");
+    expect(joinedWarnings).not.toContain(harnexEnvSecret);
   });
 
   it("records controlled warnings without leaking ciphertext or plaintext on decrypt failure", async () => {
@@ -452,7 +524,11 @@ describe("zcodeMigrationEngine", () => {
     });
 
     const symlinkHome = await makeTempDir("harnex-symlink-home-");
-    await symlink(customDir, join(symlinkHome, ".zcode"));
+    await symlink(
+      customDir,
+      join(symlinkHome, ".zcode"),
+      process.platform === "win32" ? "junction" : undefined,
+    );
     const symlinkEngine = createZCodeMigrationEngine({
       getTargetPaths: () => createDataPathsFromRoot(targetRoot),
       targetCredentialService: createFakeCredentialService(),
@@ -799,5 +875,43 @@ describe("zcodeMigrationEngine", () => {
     expect(keyStoreFactory).not.toHaveBeenCalled();
     expect(keyStoreGet).not.toHaveBeenCalled();
     expect(credService.save).not.toHaveBeenCalled();
+  });
+
+  it("rejects source directory overlapping separated settings or credentials roots", async () => {
+    const dataRoot = await makeTempDir("harnex-split-data-");
+    const settingsRoot = await makeTempDir("harnex-split-settings-");
+    const settingsChild = join(settingsRoot, "nested");
+    const credentialsRoot = await makeTempDir("harnex-split-creds-");
+    await mkdir(settingsChild, { recursive: true });
+    await mkdir(join(settingsRoot, "v2"), { recursive: true });
+    await mkdir(join(credentialsRoot, "v2"), { recursive: true });
+
+    const targetPaths = {
+      ...createDataPathsFromRoot(dataRoot),
+      settingsFilePath: join(settingsRoot, "v2", "setting.json"),
+      credentialsFilePath: join(credentialsRoot, "v2", "credentials.json"),
+    };
+    const engine = createZCodeMigrationEngine({
+      getTargetPaths: () => targetPaths,
+      targetCredentialService: createFakeCredentialService(),
+    });
+
+    await expect(engine.scanZCodeSource({ sourceDir: settingsRoot })).rejects.toMatchObject({
+      code: DATA_PORTABILITY_UNSAFE_PATH,
+    });
+    await expect(
+      engine.previewZCodeMigration({
+        sourceDir: settingsChild,
+        selection: makeFullSelection(false),
+        strategy: "merge",
+      }),
+    ).rejects.toMatchObject({ code: DATA_PORTABILITY_UNSAFE_PATH });
+    await expect(
+      engine.applyZCodeMigration({
+        sourceDir: credentialsRoot,
+        selection: makeFullSelection(false),
+        strategy: "merge",
+      }),
+    ).rejects.toMatchObject({ code: DATA_PORTABILITY_UNSAFE_PATH });
   });
 });

@@ -2547,3 +2547,9 @@ exceptions:
       - packages/ui/src/settings/BackupRestoreParts.tsx
       - packages/ui/src/settings/BackupRestoreSection.tsx
     reason: 本机备份与还原设置页组件挂载在既有 ui/settings 目录内，仅消费 IDataPortabilityService 契约与平台文件对话框，不接管整个 ui 未受管模块。
+  - id: data-migration-settings-ui-files
+    rule: unmanaged-new-file
+    paths:
+      - packages/ui/src/settings/DataMigrationParts.tsx
+      - packages/ui/src/settings/DataMigrationSection.tsx
+    reason: 设置页数据迁移视图按职责拆分，纯辅助函数、结果表格与钥匙串授权弹窗位于 DataMigrationParts.tsx，主表单位于 DataMigrationSection.tsx；两者仅消费既有 IDataPortabilityService 契约与平台/商店上下文，不新增底层模块边界或状态 owner，接管整个 ui 未受管目录不在本次范围内。

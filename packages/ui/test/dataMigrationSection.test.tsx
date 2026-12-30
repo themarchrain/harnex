@@ -437,4 +437,82 @@ describe("DataMigrationSection", () => {
       keychainConsentConfirmed: false,
     });
   });
+
+  it("prevents concurrent directory browse re-entry and ignores stale scan results", async () => {
+    let resolveBrowse: (value: string | null) => void = () => {};
+    const browsePromise = new Promise<string | null>((resolve) => {
+      resolveBrowse = resolve;
+    });
+    const platform = {
+      selectDirectory: vi.fn(() => browsePromise),
+    } as unknown as IPlatformService;
+
+    let resolveStaleScan: (value: ZCodeSourceScanResult) => void = () => {};
+    const staleScanPromise = new Promise<ZCodeSourceScanResult>((resolve) => {
+      resolveStaleScan = resolve;
+    });
+    const service = createFakeDataPortabilityService();
+    const scanMock = vi.mocked(service.scanZCodeSource);
+    scanMock.mockImplementationOnce(() => staleScanPromise);
+
+    await act(async () => {
+      root.render(
+        <PlatformProvider platform={platform}>
+          <ZCodeIntlProvider initialLocale="zh-CN">
+            <DataMigrationSection dataPortabilityService={service} />
+          </ZCodeIntlProvider>
+        </PlatformProvider>,
+      );
+    });
+    await flushPromises();
+
+    const browseBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="data-migration-browse-dir-btn"]',
+    )!;
+    const scanBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="data-migration-scan-btn"]',
+    )!;
+
+    await act(async () => {
+      browseBtn.click();
+      browseBtn.click();
+    });
+    expect(platform.selectDirectory).toHaveBeenCalledTimes(1);
+    expect(browseBtn.disabled).toBe(true);
+    expect(scanBtn.disabled).toBe(true);
+
+    await act(async () => {
+      resolveBrowse("/tmp/fake-first-dir");
+      await browsePromise;
+    });
+    await flushPromises();
+    expect(browseBtn.disabled).toBe(false);
+
+    await act(async () => {
+      scanBtn.click();
+    });
+
+    // 在过期扫描尚未返回时卸载组件，后续 resolve 不应触发异常或回写状态。
+    act(() => {
+      root.unmount();
+    });
+    await act(async () => {
+      resolveStaleScan({
+        sourceDir: "/tmp/fake-stale-dir",
+        hasApiKeys: false,
+        warnings: [],
+        summary: {
+          projectCount: 99,
+          sessionCount: 99,
+          hasSettings: false,
+          settingsFieldCount: 0,
+          providerCount: 0,
+          apiKeyCount: 0,
+          agentAssetCount: 0,
+          memoryWorkspaceCount: 0,
+        },
+      });
+      await staleScanPromise;
+    });
+  });
 });

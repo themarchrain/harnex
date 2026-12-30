@@ -97,49 +97,61 @@ function parseV2CiphertextBody(body: string): { fingerprint: string; payload: st
   return { fingerprint, payload };
 }
 
-async function readCredentialSecretFileCandidates(
+async function readEnvSecretMaterial(
   credentialsFilePath: string,
   env: Readonly<Record<string, string | undefined>>,
   warnings: string[],
-): Promise<Buffer[]> {
+): Promise<{ rawSecrets: string[]; keyCandidates: Buffer[] }> {
+  const rawSecrets: string[] = [];
   const secretPath = join(dirname(credentialsFilePath), "credential-secret");
   let info;
   try {
     info = await lstat(secretPath);
   } catch (error) {
-    if (isNotFoundError(error)) {
-      const envSecret = env.ZCODE_CREDENTIAL_SECRET;
-      if (typeof envSecret === "string" && envSecret.length > 0) {
-        return [sha256(envSecret)];
-      }
-      return [];
+    if (!isNotFoundError(error)) {
+      warnings.push("Failed to inspect original ZCode credential-secret file");
     }
-    warnings.push("Failed to inspect original ZCode credential-secret file");
-    return [];
+    info = null;
   }
 
-  if (info.isSymbolicLink() || !info.isFile()) {
-    throw new DataPortabilityError(
-      DATA_PORTABILITY_UNSAFE_PATH,
-      "Refusing non-regular original ZCode credential-secret file",
-    );
+  if (info) {
+    if (info.isSymbolicLink() || !info.isFile()) {
+      throw new DataPortabilityError(
+        DATA_PORTABILITY_UNSAFE_PATH,
+        "Refusing non-regular original ZCode credential-secret file",
+      );
+    }
+    try {
+      const content = await readFile(secretPath, "utf8");
+      const byteLength = Buffer.byteLength(content, "utf8");
+      if (byteLength >= MIN_SECRET_FILE_BYTES && byteLength <= MAX_SECRET_FILE_BYTES) {
+        rawSecrets.push(content);
+      } else {
+        warnings.push("Original ZCode credential-secret file size is outside the valid range");
+      }
+    } catch {
+      warnings.push("Failed to read original ZCode credential-secret file");
+    }
   }
 
-  let content: string;
-  try {
-    content = await readFile(secretPath, "utf8");
-  } catch {
-    warnings.push("Failed to read original ZCode credential-secret file");
-    return [];
+  // 同时收集显式 ZCODE_CREDENTIAL_SECRET 与源目录 credential-secret，不读取宿主 HARNEX_CREDENTIAL_SECRET。
+  const envSecret = env.ZCODE_CREDENTIAL_SECRET;
+  if (typeof envSecret === "string" && envSecret.length > 0 && !rawSecrets.includes(envSecret)) {
+    rawSecrets.push(envSecret);
   }
 
-  const byteLength = Buffer.byteLength(content, "utf8");
-  if (byteLength < MIN_SECRET_FILE_BYTES || byteLength > MAX_SECRET_FILE_BYTES) {
-    warnings.push("Original ZCode credential-secret file size is outside the valid range");
-    return [];
+  const keyCandidates: Buffer[] = [];
+  const seenDigests = new Set<string>();
+  for (const secret of rawSecrets) {
+    const derived = sha256(secret);
+    const hex = derived.toString("hex");
+    if (!seenDigests.has(hex)) {
+      seenDigests.add(hex);
+      keyCandidates.push(derived);
+    }
   }
 
-  return [sha256(content)];
+  return { rawSecrets, keyCandidates };
 }
 
 /**
@@ -251,20 +263,30 @@ export async function readOriginalZCodePortableCredentials(
     return osKeyPromise;
   };
 
-  let envKeysPromise: Promise<Buffer[]> | undefined;
-  const loadEnvKeys = (): Promise<Buffer[]> => {
-    envKeysPromise ??= readCredentialSecretFileCandidates(resolvedPath, env, warnings);
-    return envKeysPromise;
+  let envSecretMaterialPromise:
+    | Promise<{ rawSecrets: string[]; keyCandidates: Buffer[] }>
+    | undefined;
+  const loadEnvSecretMaterial = () => {
+    envSecretMaterialPromise ??= readEnvSecretMaterial(resolvedPath, env, warnings);
+    return envSecretMaterialPromise;
   };
 
-  let legacyCipher: ReturnType<typeof createLegacyCredentialCipher> | undefined;
-  const getLegacyCipher = () => {
-    legacyCipher ??= createLegacyCredentialCipher(
-      env.ZCODE_CREDENTIAL_SECRET
-        ? { ...env, HARNEX_CREDENTIAL_SECRET: env.ZCODE_CREDENTIAL_SECRET }
-        : env,
-    );
-    return legacyCipher;
+  const decryptLegacyValue = async (rawValue: string): Promise<string> => {
+    const { rawSecrets } = await loadEnvSecretMaterial();
+    // 依次尝试源目录 credential-secret、显式 ZCODE_CREDENTIAL_SECRET 与默认回退规则，严禁读取 HARNEX_CREDENTIAL_SECRET。
+    const candidates = [...new Set([...rawSecrets, ""])];
+    let lastError: unknown;
+    for (const candidate of candidates) {
+      const cipher = createLegacyCredentialCipher(
+        candidate ? { HARNEX_CREDENTIAL_SECRET: candidate } : {},
+      );
+      try {
+        return cipher.decrypt(rawValue);
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError ?? new Error("Failed to decrypt legacy credential");
   };
 
   for (const [key, rawValue] of portableEntries) {
@@ -307,8 +329,8 @@ export async function readOriginalZCodePortableCredentials(
         warnings.push(`Skipped credential "${key}": malformed encrypted format`);
         continue;
       }
-      const candidates = await loadEnvKeys();
-      const matchedKey = candidates.find(
+      const { keyCandidates } = await loadEnvSecretMaterial();
+      const matchedKey = keyCandidates.find(
         (candidate) => computeKeyFingerprint(candidate) === parsedBody.fingerprint,
       );
       if (!matchedKey) {
@@ -330,7 +352,7 @@ export async function readOriginalZCodePortableCredentials(
 
     if (rawValue.startsWith(LEGACY_CIPHERTEXT_PREFIX)) {
       try {
-        const plaintext = getLegacyCipher().decrypt(rawValue);
+        const plaintext = await decryptLegacyValue(rawValue);
         if (plaintext.length > 0) {
           credentials[key] = plaintext;
         }

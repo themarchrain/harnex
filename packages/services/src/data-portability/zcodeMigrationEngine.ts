@@ -129,22 +129,29 @@ async function assertRegularFileIfExists(filePath: string, label: string): Promi
   return true;
 }
 
-async function assertNoPathOverlap(sourceDir: string, targetDataRootDir: string): Promise<void> {
-  const [src, dst] = [resolve(sourceDir), resolve(targetDataRootDir)];
-  const [cSrc, cDst] = await Promise.all([
-    resolveCanonicalPathForOverlap(src),
-    resolveCanonicalPathForOverlap(dst),
-  ]);
-  if (
-    isSameOrParentDir(src, dst) ||
-    isSameOrParentDir(dst, src) ||
-    isSameOrParentDir(cSrc, cDst) ||
-    isSameOrParentDir(cDst, cSrc)
-  ) {
-    throw new DataPortabilityError(
-      DATA_PORTABILITY_UNSAFE_PATH,
-      "Source directory cannot overlap with target data directory",
-    );
+async function assertNoPathOverlap(sourceDir: string, targetPaths: LocalDataPaths): Promise<void> {
+  const src = resolve(sourceDir);
+  const protectedRoots = [
+    ...new Set([
+      resolve(targetPaths.dataRootDir),
+      resolve(dirname(dirname(targetPaths.settingsFilePath))),
+      resolve(dirname(dirname(targetPaths.credentialsFilePath))),
+    ]),
+  ];
+  const canonicalSrc = await resolveCanonicalPathForOverlap(src);
+  for (const root of protectedRoots) {
+    const canonicalRoot = await resolveCanonicalPathForOverlap(root);
+    if (
+      isSameOrParentDir(src, root) ||
+      isSameOrParentDir(root, src) ||
+      isSameOrParentDir(canonicalSrc, canonicalRoot) ||
+      isSameOrParentDir(canonicalRoot, canonicalSrc)
+    ) {
+      throw new DataPortabilityError(
+        DATA_PORTABILITY_UNSAFE_PATH,
+        "Source directory cannot overlap with target data directory",
+      );
+    }
   }
 }
 
@@ -527,7 +534,7 @@ export function createZCodeMigrationEngine(
     }
     const sourceDir = await assertRegularDirectory(rawSourceDir.trim(), "Source directory");
     const targetPaths = deps.getTargetPaths();
-    await assertNoPathOverlap(sourceDir, targetPaths.dataRootDir);
+    await assertNoPathOverlap(sourceDir, targetPaths);
     return { sourceDir, sourcePaths: createDataPathsFromRoot(sourceDir), targetPaths };
   }
 
