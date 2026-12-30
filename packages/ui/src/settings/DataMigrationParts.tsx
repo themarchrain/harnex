@@ -1,4 +1,3 @@
-import { KeyRound } from "lucide-react";
 import {
   DATA_PORTABILITY_MODULE_IDS,
   type DataPortabilityConflictStrategy,
@@ -17,9 +16,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog.js";
-import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
-import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card.js";
+import { Card, CardAction, CardDescription, CardHeader, CardTitle } from "@/components/ui/card.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import type { IntlInstance } from "@/i18n/IntlProvider.js";
 
@@ -45,8 +43,17 @@ export function readErrorCode(error: unknown): string | null {
   return null;
 }
 
+export function readErrorMessageDetail(error: unknown): string {
+  if (error instanceof Error) return error.message.trim();
+  if (typeof error === "object" && error !== null && "message" in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === "string") return message.trim();
+  }
+  return "";
+}
+
 export function readErrorMessage(error: unknown): string {
-  return error instanceof Error && error.message.trim().length > 0 ? error.message : String(error);
+  return readErrorMessageDetail(error) || String(error);
 }
 
 export function formatModuleBadge(
@@ -87,6 +94,33 @@ export function formatRowNote(intl: IntlInstance, row: DataPortabilityModuleDryR
   return "-";
 }
 
+export function MigrationWarningsNotice({
+  warnings,
+  title,
+  testId,
+}: {
+  warnings: readonly string[];
+  title: string;
+  testId: string;
+}) {
+  if (warnings.length === 0) return null;
+  return (
+    <div
+      data-testid={testId}
+      className="space-y-1 rounded-lg border border-warning/35 bg-warning/10 px-3 py-2 text-ui-xs text-warning"
+    >
+      <div className="font-medium">{title}</div>
+      <ul className="list-disc space-y-0.5 pl-4">
+        {warnings.map((warning, index) => (
+          <li key={`${warning}-${index}`} className="break-words">
+            {warning}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function MigrationRowsTable({
   intl,
   modules,
@@ -106,13 +140,13 @@ export function MigrationRowsTable({
             <th className="py-1.5 pr-3 font-medium">
               {intl.formatMessage({ id: "settings.dataMigration.dryRun.column.module" })}
             </th>
-            <th className="py-1.5 pr-3 font-medium">
+            <th className="py-1.5 pr-3 text-right font-medium">
               {intl.formatMessage({ id: "settings.dataMigration.dryRun.column.willAdd" })}
             </th>
-            <th className="py-1.5 pr-3 font-medium">
+            <th className="py-1.5 pr-3 text-right font-medium">
               {intl.formatMessage({ id: "settings.dataMigration.dryRun.column.willSkip" })}
             </th>
-            <th className="py-1.5 pr-3 font-medium">
+            <th className="py-1.5 pr-3 text-right font-medium">
               {intl.formatMessage({ id: "settings.dataMigration.dryRun.column.willOverwrite" })}
             </th>
             <th className="py-1.5 font-medium">
@@ -127,12 +161,18 @@ export function MigrationRowsTable({
               data-testid={rowTestIdPrefix ? `${rowTestIdPrefix}${row.moduleId}` : undefined}
               className="border-b border-border/60 last:border-b-0"
             >
-              <td className="py-1.5 pr-3 font-medium text-foreground">
+              <td className="py-1.5 pr-3 text-foreground">
                 {intl.formatMessage({ id: `settings.dataMigration.module.${row.moduleId}.label` })}
               </td>
-              <td className="py-1.5 pr-3 tabular-nums">{row.willAdd}</td>
-              <td className="py-1.5 pr-3 tabular-nums">{row.willSkip}</td>
-              <td className="py-1.5 pr-3 tabular-nums">{row.willOverwrite}</td>
+              <td className="py-1.5 pr-3 text-right tabular-nums text-success-surface-foreground">
+                +{row.willAdd}
+              </td>
+              <td className="py-1.5 pr-3 text-right tabular-nums text-foreground-subtle">
+                {row.willSkip}
+              </td>
+              <td className="py-1.5 pr-3 text-right tabular-nums text-foreground-subtle">
+                {row.willOverwrite}
+              </td>
               <td className="py-1.5 text-foreground-subtle">{formatRowNote(intl, row)}</td>
             </tr>
           ))}
@@ -156,70 +196,65 @@ export function MigrationModuleList({
   onUpdateSelection: (patch: Partial<DataPortabilityModuleSelection>) => void;
 }) {
   return (
-    <div className="space-y-2">
+    <div className="border-t border-border">
       {DATA_PORTABILITY_MODULE_IDS.map((moduleId) => (
-        <div key={moduleId} className="space-y-2">
-          <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-surface px-3 py-2.5">
-            <Checkbox
-              data-testid={`data-migration-module-${moduleId}`}
-              checked={selection[moduleId]}
-              disabled={disabled}
-              onCheckedChange={(checked) => onUpdateSelection({ [moduleId]: checked === true })}
-              className="mt-0.5"
-            />
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-ui-base font-medium text-foreground">
-                  {intl.formatMessage({ id: `settings.dataMigration.module.${moduleId}.label` })}
-                </span>
-                <Badge variant="secondary" data-testid={`data-migration-module-badge-${moduleId}`}>
-                  {formatModuleBadge(intl, moduleId, summary)}
-                </Badge>
-              </div>
-              <p className="text-ui-xs text-foreground-subtle">
-                {intl.formatMessage({
-                  id: `settings.dataMigration.module.${moduleId}.description`,
-                })}
-              </p>
-            </div>
+        <div key={moduleId} className="group/row">
+          <label
+            className={`flex items-center justify-between gap-3 border-b border-border py-2.5 group-last/row:border-b-0 ${
+              disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"
+            }`}
+          >
+            <span className="flex min-w-0 items-center gap-2.5">
+              <Checkbox
+                data-testid={`data-migration-module-${moduleId}`}
+                checked={selection[moduleId]}
+                disabled={disabled}
+                onCheckedChange={(checked) => onUpdateSelection({ [moduleId]: checked === true })}
+              />
+              <span className="truncate text-ui-base text-foreground">
+                {intl.formatMessage({ id: `settings.dataMigration.module.${moduleId}.label` })}
+              </span>
+            </span>
+            <span
+              data-testid={`data-migration-module-badge-${moduleId}`}
+              className="shrink-0 whitespace-nowrap text-ui-xs tabular-nums text-foreground-subtle"
+            >
+              {formatModuleBadge(intl, moduleId, summary)}
+            </span>
           </label>
 
           {moduleId === "providers" ? (
             <label
-              className={`ml-6 flex cursor-pointer items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 ${
-                selection.providers ? "" : "opacity-50"
+              className={`-mx-4 flex items-center justify-between gap-3 border-b border-border bg-surface/60 py-2.5 pl-10 pr-4 ${
+                !selection.providers || disabled
+                  ? "cursor-not-allowed opacity-50"
+                  : "cursor-pointer"
               }`}
             >
-              <Checkbox
-                data-testid="data-migration-include-api-keys"
-                checked={selection.includeApiKeys}
-                disabled={!selection.providers || disabled}
-                onCheckedChange={(checked) =>
-                  onUpdateSelection({ includeApiKeys: checked === true })
-                }
-                className="mt-0.5"
-              />
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <KeyRound className="size-3.5 text-amber-500" aria-hidden="true" />
-                  <span className="text-ui-base font-medium text-amber-700 dark:text-amber-300">
-                    {intl.formatMessage({
-                      id: "settings.dataMigration.module.includeApiKeys.label",
-                    })}
-                  </span>
-                  <Badge variant="outline" data-testid="data-migration-api-keys-badge">
-                    {intl.formatMessage(
-                      { id: "settings.dataMigration.module.includeApiKeys.badge" },
-                      { count: summary.apiKeyCount },
-                    )}
-                  </Badge>
-                </div>
-                <p className="text-ui-xs text-foreground-subtle">
+              <span className="flex min-w-0 items-center gap-2.5">
+                <Checkbox
+                  data-testid="data-migration-include-api-keys"
+                  checked={selection.includeApiKeys}
+                  disabled={!selection.providers || disabled}
+                  onCheckedChange={(checked) =>
+                    onUpdateSelection({ includeApiKeys: checked === true })
+                  }
+                />
+                <span className="truncate text-ui-base text-foreground">
                   {intl.formatMessage({
-                    id: "settings.dataMigration.module.includeApiKeys.description",
+                    id: "settings.dataMigration.module.includeApiKeys.label",
                   })}
-                </p>
-              </div>
+                </span>
+              </span>
+              <span
+                data-testid="data-migration-api-keys-badge"
+                className="shrink-0 whitespace-nowrap text-ui-xs tabular-nums text-foreground-subtle"
+              >
+                {intl.formatMessage(
+                  { id: "settings.dataMigration.module.includeApiKeys.badge" },
+                  { count: summary.apiKeyCount },
+                )}
+              </span>
             </label>
           ) : null}
         </div>
@@ -237,16 +272,14 @@ export function ExternalMigrationCard({
 }) {
   return (
     <Card data-testid="data-migration-external-card">
-      <CardHeader>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1">
-            <CardTitle>
-              {intl.formatMessage({ id: "settings.dataMigration.external.title" })}
-            </CardTitle>
-            <CardDescription>
-              {intl.formatMessage({ id: "settings.dataMigration.external.description" })}
-            </CardDescription>
-          </div>
+      <CardHeader className="items-center">
+        <CardTitle className="text-base font-semibold">
+          {intl.formatMessage({ id: "settings.dataMigration.external.title" })}
+        </CardTitle>
+        <CardDescription>
+          {intl.formatMessage({ id: "settings.dataMigration.external.description" })}
+        </CardDescription>
+        <CardAction className="self-center">
           <Button
             type="button"
             variant="outline"
@@ -255,7 +288,7 @@ export function ExternalMigrationCard({
           >
             {intl.formatMessage({ id: "settings.dataMigration.external.openWizard" })}
           </Button>
-        </div>
+        </CardAction>
       </CardHeader>
     </Card>
   );

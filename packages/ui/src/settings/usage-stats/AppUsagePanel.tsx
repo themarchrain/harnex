@@ -1,4 +1,4 @@
-import { LoaderCircle, RefreshCcw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { Fragment, lazy, useState } from "react";
 import { APP_USAGE_RANGES } from "@zcode/shared";
 import type { AppUsageRange, AppUsageSnapshot } from "@zcode/shared";
@@ -123,11 +123,10 @@ export function AppUsagePanel() {
           disabled={refreshing}
           onClick={() => startRefresh(() => Promise.all([refresh(), refreshLifetime()]))}
         >
-          {refreshing ? (
-            <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
-          ) : (
-            <RefreshCcw className="size-3.5" aria-hidden="true" />
-          )}
+          <RefreshCw
+            className={refreshing ? "size-3.5 animate-spin" : "size-3.5"}
+            aria-hidden="true"
+          />
           {intl.formatMessage({ id: "settings.usage.refresh" })}
         </Button>
       </div>
@@ -140,9 +139,7 @@ export function AppUsageLifetimeSummaryStrip({ snapshot }: { snapshot: AppUsageS
   const items = [
     {
       label: intl.formatMessage({ id: "settings.usage.lifetimeTotalTokens" }),
-      value: snapshot
-        ? formatSummaryCompactTokenUsage(locale, snapshot.summary.totalTokens)
-        : "--",
+      value: snapshot ? formatSummaryCompactTokenUsage(locale, snapshot.summary.totalTokens) : "--",
     },
     {
       label: intl.formatMessage({ id: "settings.usage.lifetimePeakTokens" }),

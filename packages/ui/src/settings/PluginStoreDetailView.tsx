@@ -28,6 +28,7 @@ import { resolvePluginUiSurfaceTitle } from "@/plugin-ui/index.js";
 import { ExtensionPermissionsSection } from "@/extension-slots/index.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useOptionalPlatform } from "@/hooks/usePlatform.js";
+import { useMinimumRefreshFeedback } from "@/settings/SettingsResourceHeaderActions.js";
 import { PluginStoreAvatar } from "@/settings/PluginStoreAvatar.js";
 import { ThemeHeroVisual } from "@/openWorkspacePageThemeHero.js";
 import documentsIconUrl from "@/assets/document-skill-icons/documents@2x.png";
@@ -137,6 +138,7 @@ export function PluginStoreDetailView({
   ).filter((group): group is PluginComponentDisplayGroup => group !== undefined);
   const componentsLoading = !item.info && (describeEntry?.status ?? "loading") === "loading";
   const componentsFailed = !item.info && describeEntry?.status === "error";
+  const retryFeedback = useMinimumRefreshFeedback({ active: componentsLoading });
 
   return (
     <div className="space-y-8" data-testid="plugin-store-detail" data-plugin-id={item.id}>
@@ -250,9 +252,13 @@ export function PluginStoreDetailView({
             variant="outline"
             size="sm"
             data-testid="plugin-store-components-retry"
-            onClick={onRetryDescribe}
+            disabled={retryFeedback.refreshing}
+            onClick={() => retryFeedback.startRefresh(onRetryDescribe)}
           >
-            <RefreshCw className="size-3" aria-hidden="true" />
+            <RefreshCw
+              className={retryFeedback.refreshing ? "size-3 animate-spin" : "size-3"}
+              aria-hidden="true"
+            />
             {intl.formatMessage({ id: "settings.plugins.marketplace.componentsRetry" })}
           </Button>
         </div>

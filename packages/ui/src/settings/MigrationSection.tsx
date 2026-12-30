@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { LoaderCircle, RefreshCcw, TriangleAlert } from "lucide-react";
+import { RefreshCw, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import {
   Card,
@@ -93,11 +93,10 @@ export function MigrationSection({
               disabled={!supportState.supported || scanning}
               onClick={() => scanFeedback.startRefresh(scan)}
             >
-              {scanning ? (
-                <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <RefreshCcw className="size-3.5" aria-hidden="true" />
-              )}
+              <RefreshCw
+                className={scanning ? "size-3.5 animate-spin" : "size-3.5"}
+                aria-hidden="true"
+              />
               {intl.formatMessage({ id: "settings.migration.scan" })}
             </Button>
           </CardAction>

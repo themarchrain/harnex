@@ -1102,8 +1102,8 @@ export function SettingsPage({
                           // isWindowsDesktop && "pt-12",
                         )}
                       >
-                        {/* 数据同步与备份还原自带标题与说明，避免公共页头重复显示标题和间距。 */}
-                        {activeSection !== "dataSync" && activeSection !== "backupRestore" ? (
+                        {/* 数据同步自带标题与说明，避免公共页头重复显示标题和间距。 */}
+                        {activeSection !== "dataSync" ? (
                           <div>
                             <div className="flex flex-wrap items-center justify-between gap-3">
                               <div className="flex min-w-0 flex-wrap items-center gap-3">
@@ -1124,10 +1124,6 @@ export function SettingsPage({
                             {activeSection === "projects" ? (
                               <p className="mt-2 max-w-2xl text-ui-base text-foreground-subtle">
                                 {intl.formatMessage({ id: "projectManagement.intro" })}
-                              </p>
-                            ) : activeSection === "dataMigration" ? (
-                              <p className="mt-2 max-w-2xl text-ui-base text-foreground-subtle">
-                                {intl.formatMessage({ id: "settings.dataMigration.description" })}
                               </p>
                             ) : null}
                           </div>

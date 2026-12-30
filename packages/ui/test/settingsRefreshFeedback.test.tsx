@@ -3,9 +3,14 @@ import { useEffect } from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { StorageManagementBridge } from "@zcode/shared";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { IDataPortabilityService } from "@zcode/services";
+import type { DataPortabilityLocalSummary, StorageManagementBridge } from "@zcode/shared";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { ZCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { BackupRestoreSection } from "@/settings/BackupRestoreSection.js";
 import {
   MINIMUM_REFRESH_FEEDBACK_MS,
   SettingsResourceHeaderActions,
@@ -408,8 +413,22 @@ describe("useMinimumRefreshFeedback", () => {
   });
 });
 
+function expectSpinningRefreshCw(button: HTMLButtonElement) {
+  expect(button.querySelector("svg.lucide-loader-circle")).toBeNull();
+  const icon = button.querySelector("svg.lucide-refresh-cw");
+  expect(icon).not.toBeNull();
+  expect(icon?.classList.contains("animate-spin")).toBe(true);
+}
+
+function expectIdleRefreshCw(button: HTMLButtonElement) {
+  expect(button.querySelector("svg.lucide-loader-circle")).toBeNull();
+  const icon = button.querySelector("svg.lucide-refresh-cw");
+  expect(icon).not.toBeNull();
+  expect(icon?.classList.contains("animate-spin")).toBe(false);
+}
+
 describe("Settings refresh buttons alignment", () => {
-  it("spins LoaderCircle and disables SettingsResourceHeaderActions for 350ms", async () => {
+  it("spins RefreshCw and disables SettingsResourceHeaderActions for 350ms", async () => {
     const onRefresh = vi.fn(async () => {});
     await mountElement(
       <SettingsResourceHeaderActions refreshTestId="header-refresh" onRefresh={onRefresh} />,
@@ -418,20 +437,20 @@ describe("Settings refresh buttons alignment", () => {
       '[data-testid="header-refresh"]',
     ) as HTMLButtonElement;
 
-    expect(button.querySelector("svg.animate-spin")).toBeNull();
+    expectIdleRefreshCw(button);
     await act(async () => {
       button.click();
       await Promise.resolve();
     });
     expect(onRefresh).toHaveBeenCalledTimes(1);
     expect(button.disabled).toBe(true);
-    expect(button.querySelector("svg.animate-spin")).not.toBeNull();
+    expectSpinningRefreshCw(button);
 
     await act(async () => {
       vi.advanceTimersByTime(MINIMUM_REFRESH_FEEDBACK_MS);
     });
     expect(button.disabled).toBe(false);
-    expect(button.querySelector("svg.animate-spin")).toBeNull();
+    expectIdleRefreshCw(button);
   });
 
   it("spins and waits for both usage refreshes in AppUsagePanel", async () => {
@@ -445,13 +464,14 @@ describe("Settings refresh buttons alignment", () => {
       item.textContent?.includes("刷新"),
     ) as HTMLButtonElement;
 
+    expectIdleRefreshCw(button);
     await act(async () => {
       button.click();
     });
     expect(mocks.appUsageRefresh).toHaveBeenCalledTimes(1);
     expect(mocks.appUsageLifetimeRefresh).toHaveBeenCalledTimes(1);
     expect(button.disabled).toBe(true);
-    expect(button.querySelector("svg.animate-spin")).not.toBeNull();
+    expectSpinningRefreshCw(button);
 
     await act(async () => {
       d1.resolve();
@@ -465,7 +485,7 @@ describe("Settings refresh buttons alignment", () => {
       await Promise.resolve();
     });
     expect(button.disabled).toBe(false);
-    expect(button.querySelector("svg.animate-spin")).toBeNull();
+    expectIdleRefreshCw(button);
   });
 
   it("spins and disables SavedWorkflowsSection refresh for at least 350ms", async () => {
@@ -474,17 +494,18 @@ describe("Settings refresh buttons alignment", () => {
       'button[aria-label*="刷新"]',
     ) as HTMLButtonElement;
 
+    expectIdleRefreshCw(button);
     await act(async () => {
       button.click();
     });
     expect(button.disabled).toBe(true);
-    expect(button.querySelector("svg.animate-spin")).not.toBeNull();
+    expectSpinningRefreshCw(button);
 
     await act(async () => {
       vi.advanceTimersByTime(MINIMUM_REFRESH_FEEDBACK_MS);
     });
     expect(button.disabled).toBe(false);
-    expect(button.querySelector("svg.animate-spin")).toBeNull();
+    expectIdleRefreshCw(button);
   });
 
   it("waits for all mounted SavedWorkflowsSection group refreshes before restoring the button", async () => {
@@ -647,7 +668,93 @@ describe("Settings refresh buttons alignment", () => {
       vi.advanceTimersByTime(MINIMUM_REFRESH_FEEDBACK_MS);
     });
     expect(button.disabled).toBe(false);
-    expect(button.querySelector("svg.animate-spin")).toBeNull();
+    expectIdleRefreshCw(button);
+  });
+
+  it("spins and disables BackupRestoreSection summary refresh for at least 350ms", async () => {
+    const summary: DataPortabilityLocalSummary = {
+      projectCount: 1,
+      sessionCount: 2,
+      hasSettings: true,
+      settingsFieldCount: 3,
+      providerCount: 1,
+      apiKeyCount: 1,
+      agentAssetCount: 4,
+      memoryWorkspaceCount: 1,
+    };
+    const getLocalSummary = vi.fn(async () => summary);
+    const service = {
+      getLocalSummary,
+      exportBackup: vi.fn(),
+      inspectBackup: vi.fn(),
+      previewBackupRestore: vi.fn(),
+      applyBackupRestore: vi.fn(),
+      detectZCodeSource: vi.fn(),
+      scanZCodeSource: vi.fn(),
+      previewZCodeMigration: vi.fn(),
+      applyZCodeMigration: vi.fn(),
+    } as IDataPortabilityService;
+
+    await mountElement(<BackupRestoreSection dataPortabilityService={service} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const button = mounted!.container.querySelector(
+      '[data-testid="backup-export-refresh"]',
+    ) as HTMLButtonElement;
+    expect(button).not.toBeNull();
+    expect(button.disabled).toBe(false);
+    expectIdleRefreshCw(button);
+
+    await act(async () => {
+      button.click();
+      button.click();
+      await Promise.resolve();
+    });
+    expect(getLocalSummary).toHaveBeenCalledTimes(2);
+    expect(button.disabled).toBe(true);
+    expectSpinningRefreshCw(button);
+
+    await act(async () => {
+      vi.advanceTimersByTime(MINIMUM_REFRESH_FEEDBACK_MS - 1);
+    });
+    expect(button.disabled).toBe(true);
+    expectSpinningRefreshCw(button);
+
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(button.disabled).toBe(false);
+    expectIdleRefreshCw(button);
+  });
+
+  it("uses RefreshCw and removes RefreshCcw across settings refresh controls", () => {
+    const uiSrcDir = resolve(dirname(fileURLToPath(import.meta.url)), "../src");
+    const refreshFiles = [
+      "settings/SettingsResourceHeaderActions.tsx",
+      "settings/usage-stats/AppUsagePanel.tsx",
+      "settings/saved-workflows/SavedWorkflowsSection.tsx",
+      "settings/AutomationsSection.tsx",
+      "managed-worktrees/WorktreesSettingsSection.tsx",
+      "resource-manager/storage/StorageSection.tsx",
+      "settings/MigrationSection.tsx",
+      "settings/ExternalAgentImportDialog.tsx",
+      "settings/PluginStorePage.tsx",
+      "settings/PluginStoreSourcesDialog.tsx",
+      "settings/PluginStoreDetailView.tsx",
+      "settings/BackupRestoreParts.tsx",
+    ];
+    for (const relPath of refreshFiles) {
+      const content = readFileSync(resolve(uiSrcDir, relPath), "utf8");
+      expect(content, `${relPath} should not use RefreshCcw`).not.toContain("RefreshCcw");
+      expect(content, `${relPath} should wire useMinimumRefreshFeedback`).toContain(
+        "useMinimumRefreshFeedback",
+      );
+      expect(content, `${relPath} should keep RefreshCw or AutomationRefreshIcon`).toMatch(
+        /RefreshCw|AutomationRefreshIcon/,
+      );
+    }
   });
 
   it("keeps loading fallback on initial load while preserving header during manual refresh", async () => {

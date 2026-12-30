@@ -182,11 +182,10 @@ export function StorageSection({
             disabled={rescanFeedback || busy}
             onClick={() => startRescan(() => rescan())}
           >
-            {rescanFeedback ? (
-              <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <RefreshCw className="size-4" aria-hidden="true" />
-            )}
+            <RefreshCw
+              className={rescanFeedback ? "size-4 animate-spin" : "size-4"}
+              aria-hidden="true"
+            />
             {intl.formatMessage({ id: "resourceManager.storage.rescan" })}
           </Button>
         </div>

@@ -1,6 +1,6 @@
 import { useSavedWorkflowProjectOptions } from "@/project-sidebar/useSavedWorkflowProjectOptions.js";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { LoaderCircle, Plus, Settings2 } from "lucide-react";
+import { Plus, Settings2 } from "lucide-react";
 import {
   TID_WORKFLOWS_CREATE_VIA_CHAT,
   TID_WORKFLOWS_EMPTY,
@@ -335,11 +335,10 @@ export function SavedWorkflowsSection({
               disabled={refreshing}
               onClick={() => startRefresh(refreshAllGroups)}
             >
-              {refreshing ? (
-                <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <AutomationRefreshIcon className="size-3.5" aria-hidden="true" />
-              )}
+              <AutomationRefreshIcon
+                className={cn("size-3.5", refreshing && "animate-spin")}
+                aria-hidden="true"
+              />
             </Button>
           </ControlHintTooltip>
         </div>

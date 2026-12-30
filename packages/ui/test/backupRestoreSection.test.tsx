@@ -5,10 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IDataPortabilityService } from "@zcode/services";
 import {
   BACKUP_INVALID_PASSWORD,
+  DATA_PORTABILITY_UNSAFE_PATH,
   type BackupArchiveManifest,
   type DataPortabilityLocalSummary,
   type IPlatformService,
 } from "@zcode/shared";
+import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { PlatformProvider } from "@/hooks/usePlatform.js";
 import { ZCodeIntlProvider } from "@/i18n/IntlProvider.js";
 import { BackupRestoreSection } from "@/settings/BackupRestoreSection.js";
@@ -143,19 +145,98 @@ describe("BackupRestoreSection", () => {
   async function renderSection(service?: IDataPortabilityService, platform?: IPlatformService) {
     await act(async () => {
       root.render(
-        <PlatformProvider platform={platform ?? createTestPlatform()}>
-          <ZCodeIntlProvider initialLocale="zh-CN">
-            <BackupRestoreSection dataPortabilityService={service} />
-          </ZCodeIntlProvider>
-        </PlatformProvider>,
+        <TooltipProvider>
+          <PlatformProvider platform={platform ?? createTestPlatform()}>
+            <ZCodeIntlProvider initialLocale="zh-CN">
+              <BackupRestoreSection dataPortabilityService={service} />
+            </ZCodeIntlProvider>
+          </PlatformProvider>
+        </TooltipProvider>,
       );
       await flushMicrotasks();
     });
   }
 
-  it("renders unavailable notice when dataPortabilityService is missing", async () => {
+  it("renders unavailable notice without duplicate heading when dataPortabilityService is missing", async () => {
     await renderSection(undefined);
     expect(container.querySelector('[data-testid="backup-restore-unavailable"]')).not.toBeNull();
+    expect(container.querySelector("h2")).toBeNull();
+  });
+
+  it("omits internal heading and renders icon-only refresh button on export card", async () => {
+    const service = createFakeService();
+    await renderSection(service);
+    expect(container.querySelector("h2")).toBeNull();
+    const refreshButton = container.querySelector(
+      '[data-testid="backup-export-refresh"]',
+    ) as HTMLButtonElement;
+    expect(refreshButton.getAttribute("aria-label")).toBe("刷新概要");
+    expect(refreshButton.textContent?.trim()).toBe("");
+    expect(container.querySelector('[data-testid="backup-export-format-hint"]')).not.toBeNull();
+  });
+
+  it("surfaces concrete DATA_PORTABILITY_UNSAFE_PATH messages and renders restore warnings", async () => {
+    const unsafeDetail = "Unsafe path rejected: /sandbox/.harnex/skills/loop";
+    const symlinkWarning = "Materialized symlink skills/shared -> /ext/shared";
+    const service = createFakeService({
+      exportBackup: vi.fn(async () => {
+        throw Object.assign(new Error(unsafeDetail), { code: DATA_PORTABILITY_UNSAFE_PATH });
+      }),
+      previewBackupRestore: vi.fn(async (request) => ({
+        strategy: request.strategy,
+        modules: [{ moduleId: "agentAssets", willAdd: 1, willSkip: 0, willOverwrite: 0 }],
+        warnings: [symlinkWarning],
+      })),
+      applyBackupRestore: vi.fn(async () => ({
+        snapshotDir: "/sandbox/.harnex/v2/backup/pre-import-20261230-120000-000",
+        modules: [{ moduleId: "agentAssets", willAdd: 1, willSkip: 0, willOverwrite: 0 }],
+        warnings: [symlinkWarning],
+        restartRecommended: false,
+      })),
+    });
+    const platform = createTestPlatform({
+      saveBackupFile: async () => "/sandbox/out.zip",
+      selectBackupFile: async () => "/sandbox/in.zip",
+    });
+    await renderSection(service, platform);
+
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="backup-export-submit"]') as HTMLButtonElement
+      ).click();
+      await flushMicrotasks();
+    });
+    expect(container.querySelector('[data-testid="backup-export-error"]')?.textContent).toContain(
+      unsafeDetail,
+    );
+
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="backup-restore-select-file"]') as HTMLButtonElement
+      ).click();
+      await flushMicrotasks();
+    });
+    await act(async () => {
+      (
+        container.querySelector(
+          '[data-testid="backup-restore-dry-run-button"]',
+        ) as HTMLButtonElement
+      ).click();
+      await flushMicrotasks();
+    });
+    expect(
+      container.querySelector('[data-testid="backup-restore-dry-run-warnings"]')?.textContent,
+    ).toContain(symlinkWarning);
+
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="backup-restore-apply-button"]') as HTMLButtonElement
+      ).click();
+      await flushMicrotasks();
+    });
+    expect(
+      container.querySelector('[data-testid="backup-restore-receipt-warnings"]')?.textContent,
+    ).toContain(symlinkWarning);
   });
 
   it("unchecks and disables includeApiKeys when providers is unchecked", async () => {

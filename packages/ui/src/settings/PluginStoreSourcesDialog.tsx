@@ -107,11 +107,10 @@ function PluginStoreSourceRow({
         disabled={isUpdating}
         onClick={() => refreshFeedback.startRefresh(() => onUpdateMarketplace(marketplace.id))}
       >
-        {isUpdating ? (
-          <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
-        ) : (
-          <RefreshCw className="size-3.5" aria-hidden="true" />
-        )}
+        <RefreshCw
+          className={isUpdating ? "size-3.5 animate-spin" : "size-3.5"}
+          aria-hidden="true"
+        />
       </Button>
       {isRemovableMarketplace(marketplace) ? (
         <Button

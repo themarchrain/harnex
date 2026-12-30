@@ -1,14 +1,4 @@
-import {
-  AlertTriangle,
-  Archive,
-  CheckCircle2,
-  Download,
-  KeyRound,
-  LoaderCircle,
-  Lock,
-  RefreshCw,
-  ShieldAlert,
-} from "lucide-react";
+import { AlertTriangle, CheckCircle2, LoaderCircle, RefreshCw, ShieldAlert } from "lucide-react";
 import {
   BACKUP_INVALID_ARCHIVE,
   BACKUP_INVALID_PASSWORD,
@@ -23,14 +13,23 @@ import {
   type DataPortabilityModuleId,
   type DataPortabilityModuleSelection,
 } from "@zcode/shared";
+import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert.js";
-import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card.js";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { Input } from "@/components/ui/input.js";
 import { cn } from "@/components/lib/utils.js";
 import type { IntlInstance } from "@/i18n/IntlProvider.js";
+import { useMinimumRefreshFeedback } from "@/settings/SettingsResourceHeaderActions.js";
 
 export const MIN_PASSWORD_LENGTH = 8;
 export const EMPTY_SELECTION: DataPortabilityModuleSelection = {
@@ -78,22 +77,34 @@ export const buildDefaultFileName = (encrypted: boolean): string => {
   return `harnex-backup-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}.${encrypted ? "harnex-backup" : "zip"}`;
 };
 
+function readErrorMessageDetail(error: unknown): string {
+  if (error instanceof Error) return error.message.trim();
+  if (typeof error === "object" && error !== null && "message" in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === "string") return message.trim();
+  }
+  return "";
+}
+
 export function formatPortabilityError(intl: IntlInstance, error: unknown): string {
   const code =
     typeof error === "object" && error !== null && "code" in error
       ? (error as { code?: unknown }).code
       : undefined;
+  if (code === DATA_PORTABILITY_UNSAFE_PATH) {
+    const detail = readErrorMessageDetail(error);
+    return detail || intl.formatMessage({ id: "settings.backupRestore.error.unsafePath" });
+  }
   const keyMap: Record<string, string> = {
     [BACKUP_PASSWORD_REQUIRED]: "settings.backupRestore.error.passwordRequired",
     [BACKUP_INVALID_PASSWORD]: "settings.backupRestore.error.invalidPassword",
     [BACKUP_INVALID_ARCHIVE]: "settings.backupRestore.error.invalidArchive",
-    [DATA_PORTABILITY_UNSAFE_PATH]: "settings.backupRestore.error.unsafePath",
   };
   const matched = typeof code === "string" ? keyMap[code] : undefined;
   if (matched) return intl.formatMessage({ id: matched });
   return intl.formatMessage(
     { id: "settings.backupRestore.error.generic" },
-    { message: error instanceof Error ? error.message : String(error) },
+    { message: readErrorMessageDetail(error) || String(error) },
   );
 }
 
@@ -143,40 +154,34 @@ interface ModuleCheckboxRowProps {
 }
 
 export function ModuleCheckboxRow(props: ModuleCheckboxRowProps) {
+  const metaText = props.countText ?? props.unavailableLabel ?? null;
   return (
     <label
       htmlFor={props.id}
       className={cn(
-        "flex items-start gap-3 rounded-lg border border-border bg-surface px-3 py-2.5 transition-colors",
-        props.disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:bg-hover",
+        "flex items-center justify-between gap-3 border-b border-border py-2.5 group-last/row:border-b-0",
+        props.disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
       )}
     >
-      <Checkbox
-        id={props.id}
-        data-testid={props.testId}
-        checked={props.checked}
-        disabled={props.disabled}
-        onCheckedChange={(next) => props.onCheckedChange(next === true)}
-        className="mt-0.5"
-      />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2 text-ui-base font-medium text-foreground">
-          <span>
-            {props.intl.formatMessage({
-              id: `settings.backupRestore.module.${props.moduleId}.label`,
-            })}
-          </span>
-          {props.countText ? <Badge variant="secondary">{props.countText}</Badge> : null}
-          {!props.countText && props.unavailableLabel ? (
-            <Badge variant="outline">{props.unavailableLabel}</Badge>
-          ) : null}
-        </div>
-        <div className="mt-0.5 text-ui-xs text-foreground-subtle">
+      <span className="flex min-w-0 items-center gap-2.5">
+        <Checkbox
+          id={props.id}
+          data-testid={props.testId}
+          checked={props.checked}
+          disabled={props.disabled}
+          onCheckedChange={(next) => props.onCheckedChange(next === true)}
+        />
+        <span className="truncate text-ui-base text-foreground">
           {props.intl.formatMessage({
-            id: `settings.backupRestore.module.${props.moduleId}.description`,
+            id: `settings.backupRestore.module.${props.moduleId}.label`,
           })}
-        </div>
-      </div>
+        </span>
+      </span>
+      {metaText ? (
+        <span className="shrink-0 whitespace-nowrap text-ui-xs tabular-nums text-foreground-subtle">
+          {metaText}
+        </span>
+      ) : null}
     </label>
   );
 }
@@ -186,9 +191,8 @@ export function ApiKeySubRow(props: {
   testId: string;
   checked: boolean;
   disabled: boolean;
-  badgeText?: string;
   count: number | null;
-  descriptionId: string;
+  labelId: string;
   onCheckedChange: (checked: boolean) => void;
   intl: IntlInstance;
 }) {
@@ -196,42 +200,30 @@ export function ApiKeySubRow(props: {
     <label
       htmlFor={props.id}
       className={cn(
-        "ml-7 flex items-start gap-3 rounded-lg border border-warning/35 bg-warning/10 px-3 py-2.5 transition-opacity",
+        "-mx-4 flex items-center justify-between gap-3 border-b border-border bg-surface/60 py-2.5 pl-10 pr-4",
         props.disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
       )}
     >
-      <Checkbox
-        id={props.id}
-        data-testid={props.testId}
-        checked={props.checked}
-        disabled={props.disabled}
-        onCheckedChange={(next) => props.onCheckedChange(next === true)}
-        className="mt-0.5"
-      />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2 text-ui-base font-medium text-warning">
-          <KeyRound className="size-3.5" />
-          <span>
-            {props.intl.formatMessage({ id: "settings.backupRestore.module.includeApiKeys.label" })}
-          </span>
-          {props.badgeText ? (
-            <Badge variant="outline" className="border-warning/40 text-warning">
-              {props.badgeText}
-            </Badge>
-          ) : null}
-          {props.count !== null ? (
-            <Badge variant="secondary">
-              {props.intl.formatMessage(
-                { id: "settings.backupRestore.module.includeApiKeys.count" },
-                { count: props.count },
-              )}
-            </Badge>
-          ) : null}
-        </div>
-        <div className="mt-0.5 text-ui-xs text-foreground-subtle">
-          {props.intl.formatMessage({ id: props.descriptionId })}
-        </div>
-      </div>
+      <span className="flex min-w-0 items-center gap-2.5">
+        <Checkbox
+          id={props.id}
+          data-testid={props.testId}
+          checked={props.checked}
+          disabled={props.disabled}
+          onCheckedChange={(next) => props.onCheckedChange(next === true)}
+        />
+        <span className="truncate text-ui-base text-foreground">
+          {props.intl.formatMessage({ id: props.labelId })}
+        </span>
+      </span>
+      {props.count !== null ? (
+        <span className="shrink-0 whitespace-nowrap text-ui-xs tabular-nums text-foreground-subtle">
+          {props.intl.formatMessage(
+            { id: "settings.backupRestore.module.includeApiKeys.count" },
+            { count: props.count },
+          )}
+        </span>
+      ) : null}
     </label>
   );
 }
@@ -250,12 +242,11 @@ export function RestorePasswordForm(props: {
     <form
       data-testid={props.testId}
       onSubmit={props.onSubmit}
-      className="space-y-3 rounded-lg border border-warning/40 bg-warning/10 p-3.5"
+      className="space-y-2.5 border-t border-border pt-3.5"
     >
-      <div className="flex items-center gap-2 text-ui-base font-medium text-warning">
-        <Lock className="size-4 shrink-0" />
-        <span>{props.intl.formatMessage({ id: props.titleId })}</span>
-      </div>
+      <p className="text-ui-xs text-foreground-subtle">
+        {props.intl.formatMessage({ id: props.titleId })}
+      </p>
       <div className="flex flex-wrap items-center gap-2">
         <Input
           data-testid="backup-restore-password"
@@ -275,10 +266,8 @@ export function RestorePasswordForm(props: {
           disabled={props.password.length === 0 || props.busy}
         >
           {props.busy ? (
-            <LoaderCircle className="size-3.5 animate-spin" />
-          ) : (
-            <KeyRound className="size-3.5" />
-          )}
+            <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+          ) : null}
           {props.intl.formatMessage({
             id: props.busy
               ? "settings.backupRestore.restore.unlocking"
@@ -295,6 +284,33 @@ export function RestorePasswordForm(props: {
   );
 }
 
+export function WarningsNotice({
+  warnings,
+  title,
+  testId,
+}: {
+  warnings: readonly string[];
+  title: string;
+  testId: string;
+}) {
+  if (warnings.length === 0) return null;
+  return (
+    <div
+      data-testid={testId}
+      className="space-y-1 rounded-lg border border-warning/35 bg-warning/10 px-3 py-2 text-ui-xs text-warning"
+    >
+      <div className="font-medium">{title}</div>
+      <ul className="list-disc space-y-0.5 pl-4">
+        {warnings.map((warning, index) => (
+          <li key={`${warning}-${index}`} className="break-words">
+            {warning}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 interface ExportCardProps {
   summary: DataPortabilityLocalSummary | null;
   summaryLoading: boolean;
@@ -302,12 +318,11 @@ interface ExportCardProps {
   selection: DataPortabilityModuleSelection;
   password: string;
   confirmPassword: string;
-  passwordValid: boolean;
   exporting: boolean;
   canExport: boolean;
   exportError: string | null;
   exportResult: BackupExportResult | null;
-  onRefreshSummary: () => void;
+  onRefreshSummary: () => unknown;
   onUpdateSelection: (patch: Partial<DataPortabilityModuleSelection>) => void;
   onPasswordChange: (value: string) => void;
   onConfirmChange: (value: string) => void;
@@ -323,7 +338,6 @@ export function BackupExportCard(props: ExportCardProps) {
     selection,
     password,
     confirmPassword,
-    passwordValid,
     exporting,
     canExport,
     exportError,
@@ -335,37 +349,46 @@ export function BackupExportCard(props: ExportCardProps) {
     onExport,
     intl,
   } = props;
+  const refreshFeedback = useMinimumRefreshFeedback({ active: summaryLoading });
+  const refreshLabel = intl.formatMessage({ id: "settings.backupRestore.export.refresh" });
   const sensitive = selection.includeApiKeys;
+  const passwordTooShort = password.length > 0 && password.length < MIN_PASSWORD_LENGTH;
+  const passwordMismatch = confirmPassword.length > 0 && password !== confirmPassword;
+  const hintId = passwordTooShort
+    ? "settings.backupRestore.export.passwordTooShort"
+    : passwordMismatch
+      ? "settings.backupRestore.export.passwordMismatch"
+      : "settings.backupRestore.export.passwordHint";
+
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <CardTitle className="text-base font-semibold">
-              {intl.formatMessage({ id: "settings.backupRestore.export.title" })}
-            </CardTitle>
-            <CardDescription className="mt-1">
-              {intl.formatMessage({ id: "settings.backupRestore.export.description" })}
-            </CardDescription>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            data-testid="backup-export-refresh"
-            disabled={summaryLoading}
-            onClick={onRefreshSummary}
-          >
-            {summaryLoading ? (
-              <LoaderCircle className="size-3.5 animate-spin" />
-            ) : (
-              <RefreshCw className="size-3.5" />
-            )}
-            {intl.formatMessage({ id: "settings.backupRestore.export.refresh" })}
-          </Button>
-        </div>
+        <CardTitle className="text-base font-semibold">
+          {intl.formatMessage({ id: "settings.backupRestore.export.title" })}
+        </CardTitle>
+        <CardDescription>
+          {intl.formatMessage({ id: "settings.backupRestore.export.description" })}
+        </CardDescription>
+        <CardAction>
+          <ControlHintTooltip title={refreshLabel}>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              aria-label={refreshLabel}
+              data-testid="backup-export-refresh"
+              disabled={refreshFeedback.refreshing}
+              onClick={() => refreshFeedback.startRefresh(onRefreshSummary)}
+            >
+              <RefreshCw
+                className={cn("size-3.5", refreshFeedback.refreshing && "animate-spin")}
+                aria-hidden="true"
+              />
+            </Button>
+          </ControlHintTooltip>
+        </CardAction>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-3">
         {summaryError ? (
           <Alert variant="warning">
             <AlertTriangle className="size-4" />
@@ -374,9 +397,9 @@ export function BackupExportCard(props: ExportCardProps) {
             </AlertDescription>
           </Alert>
         ) : null}
-        <div className="space-y-2">
+        <div className="border-t border-border">
           {DATA_PORTABILITY_MODULE_IDS.map((moduleId) => (
-            <div key={moduleId} className="space-y-2">
+            <div key={moduleId} className="group/row">
               <ModuleCheckboxRow
                 id={`backup-export-module-${moduleId}`}
                 testId={`backup-export-module-${moduleId}`}
@@ -393,11 +416,8 @@ export function BackupExportCard(props: ExportCardProps) {
                   testId="backup-export-include-api-keys"
                   checked={selection.includeApiKeys}
                   disabled={!selection.providers || exporting}
-                  badgeText={intl.formatMessage({
-                    id: "settings.backupRestore.module.includeApiKeys.badge",
-                  })}
                   count={summary ? summary.apiKeyCount : null}
-                  descriptionId="settings.backupRestore.module.includeApiKeys.description"
+                  labelId="settings.backupRestore.module.includeApiKeys.label"
                   onCheckedChange={(checked) => onUpdateSelection({ includeApiKeys: checked })}
                   intl={intl}
                 />
@@ -408,14 +428,8 @@ export function BackupExportCard(props: ExportCardProps) {
         {sensitive ? (
           <div
             data-testid="backup-export-password-box"
-            className="space-y-3 rounded-lg border border-warning/40 bg-warning/10 p-3.5"
+            className="space-y-2 border-t border-border pt-3.5"
           >
-            <div className="flex items-center gap-2 text-ui-base font-medium text-warning">
-              <Lock className="size-4" />
-              <span>
-                {intl.formatMessage({ id: "settings.backupRestore.export.passwordBoxTitle" })}
-              </span>
-            </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {(
                 [
@@ -458,14 +472,12 @@ export function BackupExportCard(props: ExportCardProps) {
               data-testid="backup-export-password-hint"
               className={cn(
                 "text-ui-xs",
-                passwordValid ? "text-success-surface-foreground" : "text-destructive",
+                passwordTooShort || passwordMismatch
+                  ? "text-destructive"
+                  : "text-foreground-subtle",
               )}
             >
-              {intl.formatMessage({
-                id: passwordValid
-                  ? "settings.backupRestore.export.passwordValid"
-                  : "settings.backupRestore.export.passwordInvalid",
-              })}
+              {intl.formatMessage({ id: hintId })}
             </p>
           </div>
         ) : null}
@@ -482,7 +494,7 @@ export function BackupExportCard(props: ExportCardProps) {
               {intl.formatMessage({ id: "settings.backupRestore.export.resultTitle" })}
             </AlertTitle>
             <AlertDescription className="space-y-1">
-              <div className="font-mono text-ui-xs break-all">
+              <div className="break-all font-mono text-ui-xs">
                 {intl.formatMessage(
                   { id: "settings.backupRestore.export.resultPath" },
                   { path: exportResult.outputPath },
@@ -504,40 +516,31 @@ export function BackupExportCard(props: ExportCardProps) {
             </AlertDescription>
           </Alert>
         ) : null}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <Badge
-            variant="outline"
-            data-testid="backup-export-format-pill"
-            className={cn(sensitive && "border-warning/40 bg-warning/10 text-warning")}
-          >
-            {sensitive ? <Lock className="size-3" /> : <Archive className="size-3" />}
-            {intl.formatMessage({
-              id: sensitive
-                ? "settings.backupRestore.export.formatEncrypted"
-                : "settings.backupRestore.export.formatPlain",
-            })}
-          </Badge>
-          <Button
-            type="button"
-            data-testid="backup-export-submit"
-            disabled={!canExport}
-            onClick={onExport}
-          >
-            {exporting ? (
-              <LoaderCircle className="size-3.5 animate-spin" />
-            ) : (
-              <Download className="size-3.5" />
-            )}
-            {intl.formatMessage({
-              id: exporting
-                ? "settings.backupRestore.export.exporting"
-                : sensitive
-                  ? "settings.backupRestore.export.submitEncrypted"
-                  : "settings.backupRestore.export.submitPlain",
-            })}
-          </Button>
-        </div>
       </CardContent>
+      <CardFooter className="flex-wrap justify-between gap-3 border-t border-border">
+        <span data-testid="backup-export-format-hint" className="text-ui-xs text-foreground-subtle">
+          {intl.formatMessage({
+            id: sensitive
+              ? "settings.backupRestore.export.formatEncrypted"
+              : "settings.backupRestore.export.formatPlain",
+          })}
+        </span>
+        <Button
+          type="button"
+          data-testid="backup-export-submit"
+          disabled={!canExport}
+          onClick={onExport}
+        >
+          {exporting ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : null}
+          {intl.formatMessage({
+            id: exporting
+              ? "settings.backupRestore.export.exporting"
+              : sensitive
+                ? "settings.backupRestore.export.submitEncrypted"
+                : "settings.backupRestore.export.submitPlain",
+          })}
+        </Button>
+      </CardFooter>
     </Card>
   );
 }
@@ -550,22 +553,9 @@ export function DryRunPreviewBox({
   intl: IntlInstance;
 }) {
   return (
-    <div
-      data-testid="backup-restore-dry-run"
-      className="space-y-3 rounded-lg border border-primary/35 bg-primary/10 p-3.5"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-ui-base font-semibold text-foreground">
-          {intl.formatMessage({ id: "settings.backupRestore.restore.dryRunTitle" })}
-        </div>
-        <Badge variant="outline">
-          {intl.formatMessage({
-            id:
-              report.strategy === "merge"
-                ? "settings.backupRestore.restore.strategyTagMerge"
-                : "settings.backupRestore.restore.strategyTagOverwrite",
-          })}
-        </Badge>
+    <div data-testid="backup-restore-dry-run" className="space-y-3 border-t border-border pt-3.5">
+      <div className="text-ui-xs font-medium text-foreground-subtle">
+        {intl.formatMessage({ id: "settings.backupRestore.restore.dryRunTitle" })}
       </div>
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-left text-ui-xs">
@@ -573,7 +563,14 @@ export function DryRunPreviewBox({
             <tr className="border-b border-border text-foreground-subtle">
               {(["module", "willAdd", "willSkip", "willOverwrite", "note"] as const).map(
                 (col, idx) => (
-                  <th key={col} className={cn("py-1.5 font-medium", idx < 4 && "pr-3")}>
+                  <th
+                    key={col}
+                    className={cn(
+                      "py-1.5 font-medium",
+                      idx < 4 && "pr-3",
+                      idx >= 1 && idx <= 3 && "text-right",
+                    )}
+                  >
                     {intl.formatMessage({ id: `settings.backupRestore.restore.table.${col}` })}
                   </th>
                 ),
@@ -589,21 +586,21 @@ export function DryRunPreviewBox({
               </tr>
             ) : (
               report.modules.map((row) => (
-                <tr key={row.moduleId} className="border-b border-border/60">
-                  <td className="py-1.5 pr-3 font-medium text-foreground">
+                <tr key={row.moduleId} className="border-b border-border/60 last:border-b-0">
+                  <td className="py-1.5 pr-3 text-foreground">
                     {intl.formatMessage({
                       id: `settings.backupRestore.module.${row.moduleId}.label`,
                     })}
                   </td>
-                  <td className="py-1.5 pr-3 tabular-nums text-success-surface-foreground">
+                  <td className="py-1.5 pr-3 text-right tabular-nums text-success-surface-foreground">
                     +{row.willAdd}
                   </td>
-                  <td className="py-1.5 pr-3 tabular-nums text-foreground-subtle">
+                  <td className="py-1.5 pr-3 text-right tabular-nums text-foreground-subtle">
                     {row.willSkip}
                   </td>
                   <td
                     className={cn(
-                      "py-1.5 pr-3 tabular-nums",
+                      "py-1.5 pr-3 text-right tabular-nums",
                       row.willOverwrite > 0 ? "text-warning" : "text-foreground-subtle",
                     )}
                   >
@@ -627,18 +624,11 @@ export function DryRunPreviewBox({
           </tbody>
         </table>
       </div>
-      {report.warnings.length > 0 ? (
-        <div className="space-y-1 rounded-md border border-warning/35 bg-warning/10 p-2.5 text-ui-xs text-warning">
-          <div className="font-medium">
-            {intl.formatMessage({ id: "settings.backupRestore.restore.warningsTitle" })}
-          </div>
-          <ul className="list-inside list-disc space-y-0.5">
-            {report.warnings.map((warning) => (
-              <li key={warning}>{warning}</li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      <WarningsNotice
+        warnings={report.warnings}
+        title={intl.formatMessage({ id: "settings.backupRestore.restore.warningsTitle" })}
+        testId="backup-restore-dry-run-warnings"
+      />
     </div>
   );
 }
@@ -661,7 +651,7 @@ export function RestoreReceiptAlert({
           <span className="font-medium">
             {intl.formatMessage({ id: "settings.backupRestore.restore.receiptSnapshotLabel" })}
           </span>{" "}
-          <span data-testid="backup-restore-receipt-snapshot-dir" className="font-mono break-all">
+          <span data-testid="backup-restore-receipt-snapshot-dir" className="break-all font-mono">
             {result.snapshotDir}
           </span>
         </div>
@@ -680,13 +670,11 @@ export function RestoreReceiptAlert({
               : "settings.backupRestore.restore.receiptNoChanges",
           })}
         </div>
-        {result.warnings.length > 0 ? (
-          <ul className="list-inside list-disc space-y-0.5 text-ui-xs text-warning">
-            {result.warnings.map((warning) => (
-              <li key={warning}>{warning}</li>
-            ))}
-          </ul>
-        ) : null}
+        <WarningsNotice
+          warnings={result.warnings}
+          title={intl.formatMessage({ id: "settings.backupRestore.restore.warningsTitle" })}
+          testId="backup-restore-receipt-warnings"
+        />
       </AlertDescription>
     </Alert>
   );

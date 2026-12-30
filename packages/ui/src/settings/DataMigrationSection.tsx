@@ -12,8 +12,8 @@ import {
   type ZCodeSourceScanResult,
 } from "@zcode/shared";
 import type { IDataPortabilityService } from "@zcode/services";
-import { AlertTriangle, CheckCircle2, FolderOpen, LoaderCircle, Search } from "lucide-react";
-import { Badge } from "@/components/ui/badge.js";
+import { CheckCircle2, LoaderCircle, ShieldAlert } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert.js";
 import { Button } from "@/components/ui/button.js";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card.js";
 import { Input } from "@/components/ui/input.js";
@@ -29,8 +29,10 @@ import {
   KeychainConsentDialog,
   MigrationModuleList,
   MigrationRowsTable,
+  MigrationWarningsNotice,
   readErrorCode,
   readErrorMessage,
+  readErrorMessageDetail,
 } from "./DataMigrationParts.js";
 
 export interface DataMigrationSectionProps {
@@ -99,7 +101,8 @@ export function DataMigrationSection({
         return intl.formatMessage({ id: "settings.dataMigration.error.keychainConsentRequired" });
       }
       if (code === DATA_PORTABILITY_UNSAFE_PATH) {
-        return intl.formatMessage({ id: "settings.dataMigration.error.unsafePath" });
+        const detail = readErrorMessageDetail(error);
+        return detail || intl.formatMessage({ id: "settings.dataMigration.error.unsafePath" });
       }
       return intl.formatMessage(
         { id: `settings.dataMigration.error.${kind}Failed` },
@@ -300,24 +303,17 @@ export function DataMigrationSection({
   }
 
   return (
-    <div data-testid="data-migration-section" className="space-y-4">
+    <div data-testid="data-migration-section" className="space-y-5">
       <Card data-testid="data-migration-zcode-card">
         <CardHeader>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1">
-              <CardTitle>
-                {intl.formatMessage({ id: "settings.dataMigration.zcode.title" })}
-              </CardTitle>
-              <CardDescription>
-                {intl.formatMessage({ id: "settings.dataMigration.zcode.description" })}
-              </CardDescription>
-            </div>
-            <Badge variant="outline">
-              {intl.formatMessage({ id: "settings.dataMigration.zcode.readOnlyBadge" })}
-            </Badge>
-          </div>
+          <CardTitle className="text-base font-semibold">
+            {intl.formatMessage({ id: "settings.dataMigration.zcode.title" })}
+          </CardTitle>
+          <CardDescription>
+            {intl.formatMessage({ id: "settings.dataMigration.zcode.description" })}
+          </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <Input
               data-testid="data-migration-source-dir-input"
@@ -336,7 +332,6 @@ export function DataMigrationSection({
               disabled={!platform || isBusy}
               onClick={() => void handleBrowseDirectory()}
             >
-              <FolderOpen className="size-4" aria-hidden="true" />
               {intl.formatMessage({ id: "settings.dataMigration.zcode.browseDir" })}
             </Button>
             <Button
@@ -346,10 +341,8 @@ export function DataMigrationSection({
               onClick={() => void handleScan()}
             >
               {scanning ? (
-                <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Search className="size-4" aria-hidden="true" />
-              )}
+                <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+              ) : null}
               {intl.formatMessage({
                 id: scanning
                   ? "settings.dataMigration.zcode.scanning"
@@ -385,18 +378,20 @@ export function DataMigrationSection({
           ) : null}
 
           {errorMessage ? (
-            <div
-              role="alert"
-              data-testid="data-migration-error"
-              className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-base text-destructive"
-            >
-              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <span>{errorMessage}</span>
-            </div>
+            <Alert variant="destructive" data-testid="data-migration-error">
+              <ShieldAlert className="size-4" />
+              <AlertDescription className="break-words">{errorMessage}</AlertDescription>
+            </Alert>
           ) : null}
 
           {scanResult ? (
-            <div data-testid="data-migration-scan-result" className="space-y-4">
+            <div data-testid="data-migration-scan-result" className="space-y-3">
+              <MigrationWarningsNotice
+                warnings={scanResult.warnings}
+                title={intl.formatMessage({ id: "settings.dataMigration.warnings.title" })}
+                testId="data-migration-scan-warnings"
+              />
+
               <MigrationModuleList
                 intl={intl}
                 selection={normalizedSelection}
@@ -405,60 +400,104 @@ export function DataMigrationSection({
                 onUpdateSelection={updateSelection}
               />
 
-              <div className="space-y-2">
-                <div className="text-ui-base font-medium text-foreground">
-                  {intl.formatMessage({ id: "settings.dataMigration.strategy.title" })}
-                </div>
-                <RadioGroup
-                  value={strategy}
-                  onValueChange={handleStrategyChange}
-                  disabled={isBusy}
-                  className="grid gap-2 md:grid-cols-2"
-                >
-                  {CONFLICT_STRATEGIES.map((item) => (
-                    <label
-                      key={item}
-                      className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-surface px-3 py-2.5"
-                    >
-                      <RadioGroupItem
-                        value={item}
-                        data-testid={`data-migration-strategy-${item}`}
-                        className="mt-0.5"
-                      />
-                      <div className="space-y-0.5">
-                        <div className="text-ui-base font-medium text-foreground">
-                          {intl.formatMessage({
-                            id: `settings.dataMigration.strategy.${item}.label`,
-                          })}
-                        </div>
-                        <p className="text-ui-xs text-foreground-subtle">
-                          {intl.formatMessage({
-                            id: `settings.dataMigration.strategy.${item}.description`,
-                          })}
-                        </p>
-                      </div>
-                    </label>
-                  ))}
-                </RadioGroup>
-              </div>
+              <RadioGroup
+                value={strategy}
+                onValueChange={handleStrategyChange}
+                disabled={isBusy}
+                className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-border pt-3 text-ui-xs"
+              >
+                {CONFLICT_STRATEGIES.map((item) => (
+                  <label
+                    key={item}
+                    className="inline-flex cursor-pointer items-center gap-1.5 text-foreground"
+                  >
+                    <RadioGroupItem value={item} data-testid={`data-migration-strategy-${item}`} />
+                    <span>
+                      {intl.formatMessage({
+                        id: `settings.dataMigration.strategy.${item}.label`,
+                      })}
+                    </span>
+                  </label>
+                ))}
+              </RadioGroup>
 
-              {scanResult.warnings.length > 0 ? (
+              {dryRunReport ? (
                 <div
-                  data-testid="data-migration-scan-warnings"
-                  className="space-y-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-ui-xs text-foreground"
+                  data-testid="data-migration-dry-run-panel"
+                  className="space-y-3 border-t border-border pt-3.5"
                 >
-                  <div className="font-medium">
-                    {intl.formatMessage({ id: "settings.dataMigration.warnings.title" })}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-ui-xs font-medium text-foreground-subtle">
+                      {intl.formatMessage({ id: "settings.dataMigration.dryRun.title" })}
+                    </div>
+                    {dryRunReport.requiresKeychainConsent ? (
+                      <span
+                        data-testid="data-migration-dry-run-consent-hint"
+                        className="text-ui-xs text-foreground-subtle"
+                      >
+                        {intl.formatMessage({
+                          id: "settings.dataMigration.dryRun.keychainConsentRequiredHint",
+                        })}
+                      </span>
+                    ) : null}
                   </div>
-                  <ul className="list-disc space-y-0.5 pl-4">
-                    {scanResult.warnings.map((warning, index) => (
-                      <li key={`${warning}-${index}`}>{warning}</li>
-                    ))}
-                  </ul>
+                  <MigrationRowsTable
+                    intl={intl}
+                    modules={dryRunReport.modules}
+                    testId="data-migration-dry-run-table"
+                    rowTestIdPrefix="data-migration-dry-run-row-"
+                  />
+                  <MigrationWarningsNotice
+                    warnings={dryRunReport.warnings}
+                    title={intl.formatMessage({ id: "settings.dataMigration.warnings.title" })}
+                    testId="data-migration-dry-run-warnings"
+                  />
                 </div>
               ) : null}
 
-              <div className="flex flex-wrap items-center gap-2">
+              {applyResult ? (
+                <div
+                  data-testid="data-migration-apply-result"
+                  className="space-y-2.5 rounded-lg border border-border bg-surface p-3 text-ui-xs"
+                >
+                  <div className="flex items-center gap-2 text-ui-base font-medium text-foreground">
+                    <CheckCircle2
+                      className="size-4 shrink-0 text-success-surface-foreground"
+                      aria-hidden="true"
+                    />
+                    <span>{intl.formatMessage({ id: "settings.dataMigration.result.title" })}</span>
+                  </div>
+                  <div className="text-foreground-subtle">
+                    <span>
+                      {intl.formatMessage({ id: "settings.dataMigration.result.snapshotLabel" })}
+                    </span>{" "}
+                    <code
+                      data-testid="data-migration-snapshot-dir"
+                      className="break-all font-mono text-foreground"
+                    >
+                      {applyResult.snapshotDir}
+                    </code>
+                  </div>
+                  <MigrationRowsTable intl={intl} modules={applyResult.modules} />
+                  <MigrationWarningsNotice
+                    warnings={applyResult.warnings}
+                    title={intl.formatMessage({ id: "settings.dataMigration.warnings.title" })}
+                    testId="data-migration-apply-warnings"
+                  />
+                  {applyResult.restartRecommended ? (
+                    <p
+                      data-testid="data-migration-restart-notice"
+                      className="font-medium text-warning"
+                    >
+                      {intl.formatMessage({
+                        id: "settings.dataMigration.result.restartRecommended",
+                      })}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                 <Button
                   type="button"
                   variant="outline"
@@ -467,7 +506,7 @@ export function DataMigrationSection({
                   onClick={() => void handlePreview()}
                 >
                   {previewing ? (
-                    <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                    <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
                   ) : null}
                   {intl.formatMessage({ id: "settings.dataMigration.action.preview" })}
                 </Button>
@@ -478,7 +517,7 @@ export function DataMigrationSection({
                   onClick={handleStartMigration}
                 >
                   {applying ? (
-                    <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                    <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
                   ) : null}
                   {intl.formatMessage({
                     id: applying
@@ -487,80 +526,6 @@ export function DataMigrationSection({
                   })}
                 </Button>
               </div>
-
-              {dryRunReport ? (
-                <div
-                  data-testid="data-migration-dry-run-panel"
-                  className="space-y-2 rounded-lg border border-primary/30 bg-primary/5 p-3"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-ui-base font-medium text-foreground">
-                      {intl.formatMessage({ id: "settings.dataMigration.dryRun.title" })}
-                    </div>
-                    {dryRunReport.requiresKeychainConsent ? (
-                      <Badge variant="outline" data-testid="data-migration-dry-run-consent-badge">
-                        {intl.formatMessage({
-                          id: "settings.dataMigration.dryRun.keychainConsentRequiredBadge",
-                        })}
-                      </Badge>
-                    ) : null}
-                  </div>
-                  <MigrationRowsTable
-                    intl={intl}
-                    modules={dryRunReport.modules}
-                    testId="data-migration-dry-run-table"
-                    rowTestIdPrefix="data-migration-dry-run-row-"
-                  />
-                  {dryRunReport.warnings.length > 0 ? (
-                    <ul className="list-disc space-y-0.5 pl-4 text-ui-xs text-foreground-subtle">
-                      {dryRunReport.warnings.map((warning, index) => (
-                        <li key={`${warning}-${index}`}>{warning}</li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </div>
-              ) : null}
-
-              {applyResult ? (
-                <div
-                  data-testid="data-migration-apply-result"
-                  className="space-y-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-ui-base"
-                >
-                  <div className="flex items-center gap-2 font-medium text-emerald-700 dark:text-emerald-300">
-                    <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
-                    <span>{intl.formatMessage({ id: "settings.dataMigration.result.title" })}</span>
-                  </div>
-                  <div className="space-y-0.5 text-ui-xs text-foreground">
-                    <div className="text-foreground-subtle">
-                      {intl.formatMessage({ id: "settings.dataMigration.result.snapshotLabel" })}
-                    </div>
-                    <code
-                      data-testid="data-migration-snapshot-dir"
-                      className="block break-all font-mono"
-                    >
-                      {applyResult.snapshotDir}
-                    </code>
-                  </div>
-                  <MigrationRowsTable intl={intl} modules={applyResult.modules} />
-                  {applyResult.warnings.length > 0 ? (
-                    <ul className="list-disc space-y-0.5 pl-4 text-ui-xs text-foreground-subtle">
-                      {applyResult.warnings.map((warning, index) => (
-                        <li key={`${warning}-${index}`}>{warning}</li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  {applyResult.restartRecommended ? (
-                    <p
-                      data-testid="data-migration-restart-notice"
-                      className="text-ui-xs font-medium text-amber-700 dark:text-amber-300"
-                    >
-                      {intl.formatMessage({
-                        id: "settings.dataMigration.result.restartRecommended",
-                      })}
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
             </div>
           ) : null}
         </CardContent>

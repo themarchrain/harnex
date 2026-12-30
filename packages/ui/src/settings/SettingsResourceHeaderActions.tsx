@@ -1,12 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Download,
-  LoaderCircle,
-  MoreHorizontal,
-  Plus,
-  RefreshCcw,
-  SquareArrowRightEnter,
-} from "lucide-react";
+import { Download, MoreHorizontal, Plus, RefreshCw, SquareArrowRightEnter } from "lucide-react";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -227,11 +220,7 @@ export function SettingsResourceHeaderActions({
             disabled={refreshDisabled || isRefreshing}
             onClick={() => refreshFeedback.startRefresh(onRefresh)}
           >
-            {isRefreshing ? (
-              <LoaderCircle className="animate-spin" aria-hidden="true" />
-            ) : (
-              <RefreshCcw aria-hidden="true" />
-            )}
+            <RefreshCw className={isRefreshing ? "animate-spin" : undefined} aria-hidden="true" />
           </Button>
         </ControlHintTooltip>
       ) : null}

@@ -3,12 +3,13 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IDataPortabilityService } from "@zcode/services";
-import type {
-  DataPortabilityApplyResult,
-  DataPortabilityDryRunReport,
-  IPlatformService,
-  ZCodeSourceDetectionResult,
-  ZCodeSourceScanResult,
+import {
+  DATA_PORTABILITY_UNSAFE_PATH,
+  type DataPortabilityApplyResult,
+  type DataPortabilityDryRunReport,
+  type IPlatformService,
+  type ZCodeSourceDetectionResult,
+  type ZCodeSourceScanResult,
 } from "@zcode/shared";
 import { PlatformProvider } from "@/hooks/usePlatform.js";
 import { ZCodeIntlProvider } from "@/i18n/IntlProvider.js";
@@ -363,6 +364,104 @@ describe("DataMigrationSection", () => {
 
     expect(container.querySelector('[data-testid="data-migration-desktop-only"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="data-migration-zcode-card"]')).toBeNull();
+  });
+
+  it("removes source numbering and redundant badge while surfacing warnings and concrete unsafe path errors", async () => {
+    const scanWarning = "Materialized symlink skills/shared -> /ext/shared";
+    const previewWarning = "Skipped broken symlink agents/broken";
+    const applyWarning = "Materialized symlink commands/release -> /ext/release";
+    const unsafeDetail = "Source directory overlaps Harnex data: /tmp/fake-harnex";
+    const service = createFakeDataPortabilityService({
+      scan: {
+        sourceDir: "/tmp/fake-custom-zcode",
+        hasApiKeys: false,
+        warnings: [scanWarning],
+        summary: {
+          projectCount: 1,
+          sessionCount: 2,
+          hasSettings: true,
+          settingsFieldCount: 3,
+          providerCount: 1,
+          apiKeyCount: 0,
+          agentAssetCount: 4,
+          memoryWorkspaceCount: 1,
+        },
+      },
+      dryRun: {
+        strategy: "merge",
+        warnings: [previewWarning],
+        modules: [{ moduleId: "agentAssets", willAdd: 1, willSkip: 0, willOverwrite: 0 }],
+      },
+      apply: {
+        snapshotDir: "/tmp/fake-harnex/v2/backup/pre-import-20261230-130000-000",
+        warnings: [applyWarning],
+        restartRecommended: false,
+        modules: [{ moduleId: "agentAssets", willAdd: 1, willSkip: 0, willOverwrite: 0 }],
+      },
+    });
+    const platform = createFakePlatform();
+
+    await act(async () => {
+      root.render(
+        <PlatformProvider platform={platform}>
+          <ZCodeIntlProvider initialLocale="zh-CN">
+            <DataMigrationSection dataPortabilityService={service} />
+          </ZCodeIntlProvider>
+        </PlatformProvider>,
+      );
+    });
+    await flushPromises();
+
+    expect(container.textContent).toContain("从原版 ZCode 迁移");
+    expect(container.textContent).toContain("从外部 AI 工具迁移");
+    expect(container.textContent).not.toContain("来源一");
+    expect(container.textContent).not.toContain("来源二");
+    expect(container.textContent).not.toContain("零耦合");
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-testid="data-migration-scan-btn"]')
+        ?.click();
+    });
+    await flushPromises();
+    expect(
+      container.querySelector('[data-testid="data-migration-scan-warnings"]')?.textContent,
+    ).toContain(scanWarning);
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-testid="data-migration-dry-run-btn"]')
+        ?.click();
+    });
+    await flushPromises();
+    expect(
+      container.querySelector('[data-testid="data-migration-dry-run-warnings"]')?.textContent,
+    ).toContain(previewWarning);
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-testid="data-migration-apply-btn"]')
+        ?.click();
+    });
+    await flushPromises();
+    expect(
+      container.querySelector('[data-testid="data-migration-apply-warnings"]')?.textContent,
+    ).toContain(applyWarning);
+
+    // 报错时透传后端返回的 DATA_PORTABILITY_UNSAFE_PATH 具体原因。
+    vi.mocked(service.scanZCodeSource).mockRejectedValueOnce({
+      code: DATA_PORTABILITY_UNSAFE_PATH,
+      message: unsafeDetail,
+    });
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-testid="data-migration-scan-btn"]')
+        ?.click();
+    });
+    await flushPromises();
+    expect(container.querySelector('[data-testid="data-migration-error"]')?.textContent).toContain(
+      unsafeDetail,
+    );
   });
 
   it("clears stale Dry Run on edits, supports directory browse, and applies directly without API keys", async () => {

@@ -615,11 +615,10 @@ function ExternalAgentImportDialog({
                         onClick={() => rescanFeedback.startRefresh(importState.loadDiscovery)}
                         disabled={rescanFeedback.refreshing}
                       >
-                        {rescanFeedback.refreshing ? (
-                          <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <RefreshCw className="size-3" aria-hidden="true" />
-                        )}
+                        <RefreshCw
+                          className={cn("size-3", rescanFeedback.refreshing && "animate-spin")}
+                          aria-hidden="true"
+                        />
                       </Button>
                     </ControlHintTooltip>
                   </div>
@@ -758,11 +757,10 @@ export function ExternalAgentImportSelectionPanel({
               onClick={() => rescanFeedback.startRefresh(state.loadDiscovery)}
               disabled={rescanFeedback.refreshing}
             >
-              {rescanFeedback.refreshing ? (
-                <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />
-              ) : (
-                <RefreshCw className="size-3" aria-hidden="true" />
-              )}
+              <RefreshCw
+                className={cn("size-3", rescanFeedback.refreshing && "animate-spin")}
+                aria-hidden="true"
+              />
             </Button>
           </ControlHintTooltip>
         </div>

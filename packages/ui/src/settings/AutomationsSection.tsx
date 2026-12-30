@@ -6,7 +6,7 @@ import {
   type ComponentType,
   type SVGProps,
 } from "react";
-import { CircleCheck, LoaderCircle, RotateCcw, TriangleAlert } from "lucide-react";
+import { CircleCheck, RotateCcw, TriangleAlert } from "lucide-react";
 import {
   AUTOMATION_CREATE_LIMIT,
   isAutomationCreateLimitError,
@@ -911,11 +911,10 @@ export function AutomationsSection({
                 onClick={() => refreshFeedback.startRefresh(handleRefresh)}
                 disabled={refreshFeedback.refreshing}
               >
-                {refreshFeedback.refreshing ? (
-                  <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <AutomationRefreshIcon className="size-3.5" aria-hidden="true" />
-                )}
+                <AutomationRefreshIcon
+                  className={cn("size-3.5", refreshFeedback.refreshing && "animate-spin")}
+                  aria-hidden="true"
+                />
               </Button>
             </ControlHintTooltip>
             <AutomationCreateDropdown

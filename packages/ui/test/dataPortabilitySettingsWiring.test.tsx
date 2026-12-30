@@ -27,9 +27,6 @@ const DYNAMIC_TEMPLATE_EXPANSIONS: Record<string, readonly string[]> = {
   "`settings.backupRestore.module.${props.moduleId}.label`": MODULE_IDS.map(
     (id) => `settings.backupRestore.module.${id}.label`,
   ),
-  "`settings.backupRestore.module.${props.moduleId}.description`": MODULE_IDS.map(
-    (id) => `settings.backupRestore.module.${id}.description`,
-  ),
   "`settings.backupRestore.module.${row.moduleId}.label`": MODULE_IDS.map(
     (id) => `settings.backupRestore.module.${id}.label`,
   ),
@@ -45,17 +42,11 @@ const DYNAMIC_TEMPLATE_EXPANSIONS: Record<string, readonly string[]> = {
   "`settings.dataMigration.module.${row.moduleId}.label`": MODULE_IDS.map(
     (id) => `settings.dataMigration.module.${id}.label`,
   ),
-  "`settings.dataMigration.module.${moduleId}.description`": MODULE_IDS.map(
-    (id) => `settings.dataMigration.module.${id}.description`,
-  ),
   "`settings.dataMigration.error.${kind}Failed`": MIGRATION_ERROR_KINDS.map(
     (kind) => `settings.dataMigration.error.${kind}Failed`,
   ),
   "`settings.dataMigration.strategy.${item}.label`": MIGRATION_STRATEGIES.map(
     (item) => `settings.dataMigration.strategy.${item}.label`,
-  ),
-  "`settings.dataMigration.strategy.${item}.description`": MIGRATION_STRATEGIES.map(
-    (item) => `settings.dataMigration.strategy.${item}.description`,
   ),
 };
 
@@ -172,6 +163,8 @@ describe("data portability settings navigation, search, and i18n wiring", () => 
     const referencedKeys = [...collectReferencedKeys()].sort();
     const missingFromLocales = referencedKeys.filter((key) => !zhEntries.has(key));
     expect(missingFromLocales).toEqual([]);
+    const orphanLocaleKeys = zhKeys.filter((key) => !referencedKeys.includes(key));
+    expect(orphanLocaleKeys).toEqual([]);
 
     for (const key of referencedKeys) {
       const zhValue = zhEntries.get(key) ?? "";
@@ -183,22 +176,29 @@ describe("data portability settings navigation, search, and i18n wiring", () => 
       );
     }
 
-    const backupCount = zhKeys.filter((key) => key.startsWith("settings.backupRestore.")).length;
-    const migrationCount = zhKeys.filter((key) => key.startsWith("settings.dataMigration.")).length;
-    expect(backupCount).toBe(90);
-    expect(migrationCount).toBe(68);
+    expect(zhCN["settings.dataMigration.zcode.title"]).toBe("从原版 ZCode 迁移");
+    expect(zhCN["settings.dataMigration.external.title"]).toBe("从外部 AI 工具迁移");
+    expect(enUS["settings.dataMigration.zcode.title"]).toBe("Migrate from original ZCode");
+    expect(enUS["settings.dataMigration.external.title"]).toBe("Migrate from external AI tools");
   });
 
-  it("binds SettingsPage sections to localHostServices and avoids duplicate backupRestore headers", () => {
+  it("binds SettingsPage sections to localHostServices and aligns section headers", () => {
     const content = readFileSync(resolve(UI_SRC_DIR, "SettingsPage.tsx"), "utf8");
-    expect(content).toContain('activeSection !== "dataSync" && activeSection !== "backupRestore"');
-    expect(content).toContain('activeSection === "dataMigration"');
-    expect(content).toContain('id: "settings.dataMigration.description"');
+    expect(content).toContain('activeSection !== "dataSync" ?');
+    expect(content).not.toContain('activeSection !== "backupRestore"');
+    expect(content).not.toContain('id: "settings.dataMigration.description"');
     expect(content).toMatch(
       /activeSection === "backupRestore" && isDesktop \? \(\s*<ServiceProvider services=\{localHostServices\}>[\s\S]*?<BackupRestoreSection \/>/,
     );
     expect(content).toMatch(
       /activeSection === "dataMigration" && isDesktop \? \(\s*<ServiceProvider services=\{localHostServices\}>[\s\S]*?<DataMigrationSection \/>/,
     );
+    const backupContent = readFileSync(
+      resolve(UI_SRC_DIR, "settings/BackupRestoreSection.tsx"),
+      "utf8",
+    );
+    expect(backupContent).not.toContain("<h2");
+    expect(backupContent).not.toContain("settings.backupRestore.title");
+    expect(backupContent).not.toContain("settings.backupRestore.description");
   });
 });
