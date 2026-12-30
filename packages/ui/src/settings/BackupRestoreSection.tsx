@@ -1,14 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  AlertTriangle,
   Archive,
-  CheckCircle2,
-  Download,
   FolderOpen,
-  KeyRound,
   LoaderCircle,
   Lock,
-  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Upload,
@@ -25,28 +20,27 @@ import {
   type DataPortabilityLocalSummary,
   type DataPortabilityModuleSelection,
 } from "@zcode/shared";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert.js";
+import { Alert, AlertDescription } from "@/components/ui/alert.js";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card.js";
-import { Input } from "@/components/ui/input.js";
 import { cn } from "@/components/lib/utils.js";
 import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import { useOptionalServices } from "@/hooks/useServices.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   ApiKeySubRow,
+  BackupExportCard,
   DEFAULT_EXPORT_SELECTION,
   DryRunPreviewBox,
   EMPTY_SELECTION,
-  ExportPasswordBox,
   MIN_PASSWORD_LENGTH,
   ModuleCheckboxRow,
+  RestorePasswordForm,
   RestoreReceiptAlert,
   buildDefaultFileName,
   buildInitialRestoreSelection,
   formatArchiveDate,
-  formatByteSize,
   formatModuleCount,
   formatPortabilityError,
   getFileName,
@@ -102,6 +96,9 @@ export function BackupRestoreSection(props: BackupRestoreSectionProps) {
   const [applying, setApplying] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [applyResult, setApplyResult] = useState<DataPortabilityApplyResult | null>(null);
+  const [needsReunlock, setNeedsReunlock] = useState(false);
+  const [reunlocking, setReunlocking] = useState(false);
+  const [reunlockError, setReunlockError] = useState<string | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -144,9 +141,8 @@ export function BackupRestoreSection(props: BackupRestoreSectionProps) {
     });
   }, []);
 
-  const exportSensitive = exportSelection.includeApiKeys;
   const exportPasswordValid =
-    !exportSensitive ||
+    !exportSelection.includeApiKeys ||
     (exportPassword.length >= MIN_PASSWORD_LENGTH &&
       exportPassword.trim().length > 0 &&
       exportPassword === exportPasswordConfirm);
@@ -186,38 +182,43 @@ export function BackupRestoreSection(props: BackupRestoreSectionProps) {
   }, [canExport, exportPassword, exportSelection, intl, platform, service]);
 
   const runInspect = useCallback(
-    async (targetPath: string, password?: string) => {
+    async (targetPath: string, password?: string, preserveReceipt = false) => {
       if (!service) return;
       const seq = ++inspectSeqRef.current;
-      setInspectState("inspecting");
-      setInspectError(null);
-      setRestoreError(null);
-      setDryRunReport(null);
-      setApplyResult(null);
+      if (preserveReceipt) {
+        setReunlocking(true);
+        setReunlockError(null);
+      } else {
+        setInspectState("inspecting");
+        setInspectError(null);
+        setRestoreError(null);
+        setDryRunReport(null);
+        setApplyResult(null);
+        setNeedsReunlock(false);
+        setReunlockError(null);
+      }
       try {
         const result = await service.inspectBackup({
           archivePath: targetPath,
           ...(password !== undefined ? { password } : {}),
         });
         if (!mountedRef.current || inspectSeqRef.current !== seq) return;
-        if (result.status === "passwordRequired") {
+        if (result.status === "passwordRequired" || result.status === "invalidPassword") {
           setEncrypted(true);
-          setManifest(null);
-          setInspectState("passwordRequired");
-          return;
-        }
-        if (result.status === "invalidPassword") {
-          setEncrypted(true);
-          setManifest(null);
-          setInspectError(
-            intl.formatMessage({ id: "settings.backupRestore.restore.invalidPassword" }),
-          );
-          setInspectState("invalidPassword");
+          const msg = intl.formatMessage({ id: "settings.backupRestore.restore.invalidPassword" });
+          if (preserveReceipt) {
+            setReunlockError(msg);
+          } else {
+            setManifest(null);
+            setInspectError(result.status === "invalidPassword" ? msg : null);
+            setInspectState(result.status);
+          }
           return;
         }
         if (result.status === "invalidArchive") {
           setEncrypted(result.encrypted);
           setManifest(null);
+          setNeedsReunlock(false);
           setInspectError(
             intl.formatMessage({ id: "settings.backupRestore.restore.invalidArchive" }),
           );
@@ -226,14 +227,24 @@ export function BackupRestoreSection(props: BackupRestoreSectionProps) {
         }
         setEncrypted(result.encrypted);
         setManifest(result.manifest);
-        setRestoreSelection(buildInitialRestoreSelection(result.manifest, result.encrypted));
-        setStrategy("merge");
+        if (preserveReceipt) {
+          setNeedsReunlock(false);
+          setReunlockError(null);
+        } else {
+          setRestoreSelection(buildInitialRestoreSelection(result.manifest, result.encrypted));
+          setStrategy("merge");
+        }
         setInspectState("ready");
       } catch (error) {
         if (!mountedRef.current || inspectSeqRef.current !== seq) return;
         setManifest(null);
+        setNeedsReunlock(false);
         setInspectError(formatPortabilityError(intl, error));
         setInspectState("invalidArchive");
+      } finally {
+        if (preserveReceipt && mountedRef.current && inspectSeqRef.current === seq) {
+          setReunlocking(false);
+        }
       }
     },
     [intl, service],
@@ -250,15 +261,17 @@ export function BackupRestoreSection(props: BackupRestoreSectionProps) {
     setDryRunReport(null);
     setApplyResult(null);
     setRestoreError(null);
+    setNeedsReunlock(false);
+    setReunlockError(null);
     await runInspect(selected);
   }, [platform, runInspect, service]);
 
   const handleUnlockArchive = useCallback(
     async (event: React.FormEvent) => {
       event.preventDefault();
-      if (archivePath) await runInspect(archivePath, restorePassword);
+      if (archivePath) await runInspect(archivePath, restorePassword, needsReunlock);
     },
-    [archivePath, restorePassword, runInspect],
+    [archivePath, needsReunlock, restorePassword, runInspect],
   );
 
   const updateRestoreSelection = useCallback((patch: Partial<DataPortabilityModuleSelection>) => {
@@ -268,14 +281,12 @@ export function BackupRestoreSection(props: BackupRestoreSectionProps) {
     setRestoreSelection((prev) => normalizeDataPortabilitySelection({ ...prev, ...patch }));
   }, []);
 
-  const restoreCredentialsCleared =
-    encrypted && applyResult !== null && restorePassword.length === 0;
   const canRunRestoreAction =
     Boolean(service && archivePath && manifest) &&
     inspectState === "ready" &&
     !previewing &&
     !applying &&
-    !restoreCredentialsCleared &&
+    !needsReunlock &&
     hasAnyModule(restoreSelection);
 
   const handlePreviewRestore = useCallback(async () => {
@@ -322,6 +333,9 @@ export function BackupRestoreSection(props: BackupRestoreSectionProps) {
       setApplyResult(result);
       setDryRunReport(null);
       setRestorePassword("");
+      setReunlockError(null);
+      // 加密包还原后已清空内存口令；引导用户按需重新解锁再执行后续预演或还原。
+      if (encrypted) setNeedsReunlock(true);
       void loadSummary();
     } catch (error) {
       if (mountedRef.current) setRestoreError(formatPortabilityError(intl, error));
@@ -382,168 +396,31 @@ export function BackupRestoreSection(props: BackupRestoreSectionProps) {
         </p>
       </div>
 
-      <Card>
-        <CardHeader>
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <CardTitle className="text-base font-semibold">
-                {intl.formatMessage({ id: "settings.backupRestore.export.title" })}
-              </CardTitle>
-              <CardDescription className="mt-1">
-                {intl.formatMessage({ id: "settings.backupRestore.export.description" })}
-              </CardDescription>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid="backup-export-refresh"
-              disabled={summaryLoading}
-              onClick={() => void loadSummary()}
-            >
-              {summaryLoading ? (
-                <LoaderCircle className="size-3.5 animate-spin" />
-              ) : (
-                <RefreshCw className="size-3.5" />
-              )}
-              {intl.formatMessage({ id: "settings.backupRestore.export.refresh" })}
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {summaryError ? (
-            <Alert variant="warning">
-              <AlertTriangle className="size-4" />
-              <AlertDescription>
-                {intl.formatMessage({ id: "settings.backupRestore.export.summaryError" })}
-              </AlertDescription>
-            </Alert>
-          ) : null}
-
-          <div className="space-y-2">
-            {DATA_PORTABILITY_MODULE_IDS.map((moduleId) => (
-              <div key={moduleId} className="space-y-2">
-                <ModuleCheckboxRow
-                  id={`backup-export-module-${moduleId}`}
-                  testId={`backup-export-module-${moduleId}`}
-                  moduleId={moduleId}
-                  checked={exportSelection[moduleId]}
-                  disabled={exporting}
-                  countText={formatModuleCount(intl, moduleId, summary)}
-                  onCheckedChange={(checked) => updateExportSelection({ [moduleId]: checked })}
-                  intl={intl}
-                />
-                {moduleId === "providers" ? (
-                  <ApiKeySubRow
-                    id="backup-export-include-api-keys"
-                    testId="backup-export-include-api-keys"
-                    checked={exportSelection.includeApiKeys}
-                    disabled={!exportSelection.providers || exporting}
-                    badgeText={intl.formatMessage({
-                      id: "settings.backupRestore.module.includeApiKeys.badge",
-                    })}
-                    count={summary ? summary.apiKeyCount : null}
-                    descriptionId="settings.backupRestore.module.includeApiKeys.description"
-                    onCheckedChange={(checked) =>
-                      updateExportSelection({ includeApiKeys: checked })
-                    }
-                    intl={intl}
-                  />
-                ) : null}
-              </div>
-            ))}
-          </div>
-
-          {exportSensitive ? (
-            <ExportPasswordBox
-              password={exportPassword}
-              confirmPassword={exportPasswordConfirm}
-              valid={exportPasswordValid}
-              disabled={exporting}
-              onPasswordChange={(value) => {
-                setExportError(null);
-                setExportPassword(value);
-              }}
-              onConfirmChange={(value) => {
-                setExportError(null);
-                setExportPasswordConfirm(value);
-              }}
-              intl={intl}
-            />
-          ) : null}
-
-          {exportError ? (
-            <Alert variant="destructive" data-testid="backup-export-error">
-              <ShieldAlert className="size-4" />
-              <AlertDescription>{exportError}</AlertDescription>
-            </Alert>
-          ) : null}
-
-          {exportResult ? (
-            <Alert data-testid="backup-export-result" className="border-border bg-surface">
-              <CheckCircle2 className="size-4 text-success-surface-foreground" />
-              <AlertTitle>
-                {intl.formatMessage({ id: "settings.backupRestore.export.resultTitle" })}
-              </AlertTitle>
-              <AlertDescription className="space-y-1">
-                <div className="font-mono text-ui-xs break-all">
-                  {intl.formatMessage(
-                    { id: "settings.backupRestore.export.resultPath" },
-                    { path: exportResult.outputPath },
-                  )}
-                </div>
-                <div className="text-ui-xs">
-                  {intl.formatMessage(
-                    { id: "settings.backupRestore.export.resultMeta" },
-                    {
-                      size: formatByteSize(exportResult.byteSize),
-                      encrypted: intl.formatMessage({
-                        id: exportResult.encrypted
-                          ? "settings.backupRestore.export.encryptedYes"
-                          : "settings.backupRestore.export.encryptedNo",
-                      }),
-                    },
-                  )}
-                </div>
-              </AlertDescription>
-            </Alert>
-          ) : null}
-
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <Badge
-              variant="outline"
-              data-testid="backup-export-format-pill"
-              className={cn(exportSensitive && "border-warning/40 bg-warning/10 text-warning")}
-            >
-              {exportSensitive ? <Lock className="size-3" /> : <Archive className="size-3" />}
-              {intl.formatMessage({
-                id: exportSensitive
-                  ? "settings.backupRestore.export.formatEncrypted"
-                  : "settings.backupRestore.export.formatPlain",
-              })}
-            </Badge>
-            <Button
-              type="button"
-              data-testid="backup-export-submit"
-              disabled={!canExport}
-              onClick={() => void handleExport()}
-            >
-              {exporting ? (
-                <LoaderCircle className="size-3.5 animate-spin" />
-              ) : (
-                <Download className="size-3.5" />
-              )}
-              {intl.formatMessage({
-                id: exporting
-                  ? "settings.backupRestore.export.exporting"
-                  : exportSensitive
-                    ? "settings.backupRestore.export.submitEncrypted"
-                    : "settings.backupRestore.export.submitPlain",
-              })}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+      <BackupExportCard
+        summary={summary}
+        summaryLoading={summaryLoading}
+        summaryError={summaryError}
+        selection={exportSelection}
+        password={exportPassword}
+        confirmPassword={exportPasswordConfirm}
+        passwordValid={exportPasswordValid}
+        exporting={exporting}
+        canExport={canExport}
+        exportError={exportError}
+        exportResult={exportResult}
+        onRefreshSummary={() => void loadSummary()}
+        onUpdateSelection={updateExportSelection}
+        onPasswordChange={(value) => {
+          setExportError(null);
+          setExportPassword(value);
+        }}
+        onConfirmChange={(value) => {
+          setExportError(null);
+          setExportPasswordConfirm(value);
+        }}
+        onExport={() => void handleExport()}
+        intl={intl}
+      />
 
       <Card>
         <CardHeader>
@@ -624,60 +501,21 @@ export function BackupRestoreSection(props: BackupRestoreSectionProps) {
           ) : null}
 
           {showPasswordForm ? (
-            <form
-              data-testid="backup-restore-password-form"
+            <RestorePasswordForm
+              testId="backup-restore-password-form"
+              titleId="settings.backupRestore.restore.passwordPromptTitle"
+              password={restorePassword}
+              busy={inspectState === "inspecting"}
+              errorText={
+                inspectState === "invalidPassword"
+                  ? (inspectError ??
+                    intl.formatMessage({ id: "settings.backupRestore.restore.invalidPassword" }))
+                  : null
+              }
+              onPasswordChange={setRestorePassword}
               onSubmit={(event) => void handleUnlockArchive(event)}
-              className="space-y-3 rounded-lg border border-warning/40 bg-warning/10 p-3.5"
-            >
-              <div className="flex items-center gap-2 text-ui-base font-medium text-warning">
-                <Lock className="size-4" />
-                <span>
-                  {intl.formatMessage({
-                    id: "settings.backupRestore.restore.passwordPromptTitle",
-                  })}
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Input
-                  data-testid="backup-restore-password"
-                  type="password"
-                  autoComplete="current-password"
-                  value={restorePassword}
-                  disabled={inspectState === "inspecting"}
-                  placeholder={intl.formatMessage({
-                    id: "settings.backupRestore.restore.passwordPlaceholder",
-                  })}
-                  onChange={(event) => setRestorePassword(event.currentTarget.value)}
-                  className="min-w-[220px] flex-1"
-                />
-                <Button
-                  type="submit"
-                  data-testid="backup-restore-unlock-submit"
-                  disabled={restorePassword.length === 0 || inspectState === "inspecting"}
-                >
-                  {inspectState === "inspecting" ? (
-                    <LoaderCircle className="size-3.5 animate-spin" />
-                  ) : (
-                    <KeyRound className="size-3.5" />
-                  )}
-                  {intl.formatMessage({
-                    id:
-                      inspectState === "inspecting"
-                        ? "settings.backupRestore.restore.unlocking"
-                        : "settings.backupRestore.restore.unlockButton",
-                  })}
-                </Button>
-              </div>
-              {inspectState === "invalidPassword" ? (
-                <p
-                  data-testid="backup-restore-password-error"
-                  className="text-ui-xs text-destructive"
-                >
-                  {inspectError ??
-                    intl.formatMessage({ id: "settings.backupRestore.restore.invalidPassword" })}
-                </p>
-              ) : null}
-            </form>
+              intl={intl}
+            />
           ) : null}
 
           {inspectState === "ready" && manifest ? (
@@ -825,6 +663,18 @@ export function BackupRestoreSection(props: BackupRestoreSectionProps) {
 
               {dryRunReport ? <DryRunPreviewBox report={dryRunReport} intl={intl} /> : null}
               {applyResult ? <RestoreReceiptAlert result={applyResult} intl={intl} /> : null}
+              {needsReunlock ? (
+                <RestorePasswordForm
+                  testId="backup-restore-reunlock-form"
+                  titleId="settings.backupRestore.restore.reunlockHint"
+                  password={restorePassword}
+                  busy={reunlocking}
+                  errorText={reunlockError}
+                  onPasswordChange={setRestorePassword}
+                  onSubmit={(event) => void handleUnlockArchive(event)}
+                  intl={intl}
+                />
+              ) : null}
             </div>
           ) : null}
         </CardContent>

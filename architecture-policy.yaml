@@ -2540,3 +2540,9 @@ exceptions:
     rule: unmanaged-new-file
     paths: [packages/ui/src/v4/timelineResponseSpacer.ts]
     reason: 发送后消息置顶与回复区留白需要一组无 DOM/React 依赖的纯高度计算函数，供 ConversationTimeline 复用并独立测试。不新增 owner、协议或模块边界，不接管整个 ui 未受管模块。
+  - id: backup-restore-settings-ui-files
+    rule: unmanaged-new-file
+    paths:
+      - packages/ui/src/settings/BackupRestoreParts.tsx
+      - packages/ui/src/settings/BackupRestoreSection.tsx
+    reason: 本机备份与还原设置页组件挂载在既有 ui/settings 目录内，仅消费 IDataPortabilityService 契约与平台文件对话框，不接管整个 ui 未受管模块。

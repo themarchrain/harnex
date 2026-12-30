@@ -376,5 +376,38 @@ describe("BackupRestoreSection", () => {
       container.querySelector('[data-testid="backup-restore-receipt-restart-hint"]'),
     ).not.toBeNull();
     expect(applyButton.disabled).toBe(true);
+
+    // After applying an encrypted archive, password is cleared and re-unlock form is shown.
+    expect(container.querySelector('[data-testid="backup-restore-reunlock-form"]')).not.toBeNull();
+    const reunlockInput = container.querySelector(
+      '[data-testid="backup-restore-password"]',
+    ) as HTMLInputElement;
+    const reunlockSubmit = container.querySelector(
+      '[data-testid="backup-restore-unlock-submit"]',
+    ) as HTMLButtonElement;
+
+    await act(async () => {
+      setInputValue(reunlockInput, "wrong-again");
+      await flushMicrotasks();
+    });
+    await act(async () => {
+      reunlockSubmit.click();
+      await flushMicrotasks();
+    });
+    expect(container.querySelector('[data-testid="backup-restore-password-error"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="backup-restore-receipt"]')).not.toBeNull();
+    expect(applyButton.disabled).toBe(true);
+
+    await act(async () => {
+      setInputValue(reunlockInput, "correct-pass-9");
+      await flushMicrotasks();
+    });
+    await act(async () => {
+      reunlockSubmit.click();
+      await flushMicrotasks();
+    });
+    expect(container.querySelector('[data-testid="backup-restore-reunlock-form"]')).toBeNull();
+    expect(container.querySelector('[data-testid="backup-restore-receipt"]')).not.toBeNull();
+    expect(applyButton.disabled).toBe(false);
   });
 });
