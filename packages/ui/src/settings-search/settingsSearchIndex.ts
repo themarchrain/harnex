@@ -409,6 +409,18 @@ export const SETTINGS_SEARCH_ITEMS = [
     description: "settings.browser.htmlClickOpensBrowserDescription",
     visibility: "desktop",
   },
+  {
+    id: "settings.backupRestore.nav",
+    section: "backupRestore",
+    description: "settings.backupRestore.description",
+    visibility: "desktop",
+  },
+  {
+    id: "settings.dataMigration.nav",
+    section: "dataMigration",
+    description: "settings.dataMigration.description",
+    visibility: "desktop",
+  },
 ] as const satisfies readonly {
   id: string;
   section: SettingsSectionId;

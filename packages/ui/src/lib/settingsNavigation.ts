@@ -10,6 +10,8 @@ export type SettingsSectionId =
   | "modelProvider"
   | "remoteDevices"
   | "dataSync"
+  | "backupRestore"
+  | "dataMigration"
   | "personalization"
   | "memory"
   | "plugin"
@@ -94,6 +96,8 @@ function isSettingsSectionId(value: string): value is SettingsSectionId {
     value === "modelProvider" ||
     value === "remoteDevices" ||
     value === "dataSync" ||
+    value === "backupRestore" ||
+    value === "dataMigration" ||
     value === "personalization" ||
     value === "memory" ||
     value === "plugin" ||

@@ -81,6 +81,8 @@ import {
 } from "@/settings-search/index.js";
 import { resolveComputerUseAvailability } from "@/settings/computerUseAvailability.js";
 import { MigrationSection } from "@/settings/MigrationSection.js";
+import { BackupRestoreSection } from "@/settings/BackupRestoreSection.js";
+import { DataMigrationSection } from "@/settings/DataMigrationSection.js";
 import { SETTINGS_FRAME_CONTENT_CLASSNAME } from "@/settings/SettingsPageParts.js";
 import {
   SettingsBreadcrumbProvider,
@@ -1100,8 +1102,8 @@ export function SettingsPage({
                           // isWindowsDesktop && "pt-12",
                         )}
                       >
-                        {/* 数据同步自带标题与迁移入口，避免公共页头重复显示标题和间距。 */}
-                        {activeSection !== "dataSync" ? (
+                        {/* 数据同步与备份还原自带标题与说明，避免公共页头重复显示标题和间距。 */}
+                        {activeSection !== "dataSync" && activeSection !== "backupRestore" ? (
                           <div>
                             <div className="flex flex-wrap items-center justify-between gap-3">
                               <div className="flex min-w-0 flex-wrap items-center gap-3">
@@ -1122,6 +1124,10 @@ export function SettingsPage({
                             {activeSection === "projects" ? (
                               <p className="mt-2 max-w-2xl text-ui-base text-foreground-subtle">
                                 {intl.formatMessage({ id: "projectManagement.intro" })}
+                              </p>
+                            ) : activeSection === "dataMigration" ? (
+                              <p className="mt-2 max-w-2xl text-ui-base text-foreground-subtle">
+                                {intl.formatMessage({ id: "settings.dataMigration.description" })}
                               </p>
                             ) : null}
                           </div>
@@ -1234,6 +1240,16 @@ export function SettingsPage({
                                 onOpenRemoteConnection={onOpenRemoteWorkspace}
                               />
                             ) : null
+                          ) : activeSection === "backupRestore" && isDesktop ? (
+                            <ServiceProvider services={localHostServices}>
+                              {/* 备份与还原仅操作桌面本机 Host，激活远端工作区时也不能注入远端服务。 */}
+                              <BackupRestoreSection />
+                            </ServiceProvider>
+                          ) : activeSection === "dataMigration" && isDesktop ? (
+                            <ServiceProvider services={localHostServices}>
+                              {/* 数据迁移只读本机原版数据并写入本机 Host，激活远端工作区时也不能注入远端服务。 */}
+                              <DataMigrationSection />
+                            </ServiceProvider>
                           ) : activeSection === "remoteDevices" ? (
                             sharedSettings && isDesktop && sourceManagement ? (
                               <SourceServerManagementPanel

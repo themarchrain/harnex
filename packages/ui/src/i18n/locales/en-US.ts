@@ -893,7 +893,8 @@ const enUS: Record<string, string> = {
   "occupationOnboarding.migration": "Migrate conversations",
   "occupationOnboarding.migrationDescription": "Migrate conversation history from Claude Code",
   "occupationOnboarding.memory": "Enable Workspace Memory",
-  "occupationOnboarding.memoryDescription": "Let Harnex remember your preferences and work context.",
+  "occupationOnboarding.memoryDescription":
+    "Let Harnex remember your preferences and work context.",
   "occupationOnboarding.suggestions": "Enable proactive task suggestions",
   "occupationOnboarding.suggestionsDescription":
     "Show suggestions in new conversations. Click to fill the composer.",
@@ -2028,7 +2029,8 @@ const enUS: Record<string, string> = {
   "welcome.loggingIn": "Logging in...",
   "welcome.loginFailed": "Login failed",
   "login.title": "Welcome to Harnex",
-  "login.description": "Configure your own API key to get started, or skip for now to enter the workbench.",
+  "login.description":
+    "Configure your own API key to get started, or skip for now to enter the workbench.",
   "login.singleLogin.browserButton": "Login with Browser",
   // 切换链接使用目标区域语言，和当前界面语言相反：给目标区域用户看的入口。
   "login.singleLogin.switchToGlobal": "Switch to Global",
@@ -5902,8 +5904,7 @@ const enUS: Record<string, string> = {
   "settings.skills.group.toggle.disableAll": "Disable all skills in this group",
   "settings.skills.group.toggle.enableAllPartial": "Partially enabled; click to enable all",
   "settings.skills.group.toggle.allOverridden": "All overridden by higher-priority skills",
-  "settings.skills.skill.switch.enable":
-    "Enable (path-only config; files stay untouched)",
+  "settings.skills.skill.switch.enable": "Enable (path-only config; files stay untouched)",
   "settings.skills.skill.switch.disable": "Disable",
   "settings.skills.skill.overriddenBadge": "Overridden by {path}",
   "settings.skills.skill.overriddenTitle": "Overridden by a same-name skill in {path}",
@@ -6550,7 +6551,8 @@ const enUS: Record<string, string> = {
   "settings.workspaceFileSearch.transformFailed":
     "Failed to apply the section operation; check the logs",
   "settings.workspaceFileSearch.reveal": "Reveal file location",
-  "settings.workspaceFileSearch.revealHint": "Save first; .agentsignore lives at the workspace root",
+  "settings.workspaceFileSearch.revealHint":
+    "Save first; .agentsignore lives at the workspace root",
   "settings.workspaceFileSearch.unsaved": "Unsaved changes",
   "settings.workspaceFileSearch.noWorkspace":
     "No workspace is open, so search ignore rules cannot be configured.",
@@ -9548,6 +9550,224 @@ const enUS: Record<string, string> = {
   "voiceInput.error.audio_limit_exceeded":
     "The recording reached the maximum length. The recognized text was kept.",
   "voiceInput.error.failed": "Speech recognition failed. Try again.",
+  "settings.backupRestore.nav": "Backup & Restore",
+  "settings.backupRestore.title": "Backup & Restore",
+  "settings.backupRestore.description":
+    "Export or restore local Harnex data by module. Including API keys enforces password-based AES-256-GCM encryption, and a local timestamp snapshot is saved before any restore writes.",
+  "settings.backupRestore.unavailable": "Backup and restore is only available on desktop.",
+  "settings.backupRestore.error.passwordRequired":
+    "A password of at least 8 characters is required when API keys are included.",
+  "settings.backupRestore.error.invalidPassword":
+    "Incorrect password or corrupted encrypted archive. Unable to unlock.",
+  "settings.backupRestore.error.invalidArchive":
+    "The backup archive is invalid or corrupted. Unable to read its manifest.",
+  "settings.backupRestore.error.unsafePath":
+    "An unsafe path or symbolic link was detected. The operation was aborted.",
+  "settings.backupRestore.error.generic": "Operation failed: {message}",
+  "settings.backupRestore.export.title": "Export backup",
+  "settings.backupRestore.export.description":
+    "Select local data modules to package into a Harnex backup archive.",
+  "settings.backupRestore.export.refresh": "Refresh summary",
+  "settings.backupRestore.export.summaryError":
+    "Failed to load local data summary. You can retry refreshing or continue exporting.",
+  "settings.backupRestore.export.passwordBoxTitle":
+    "Sensitive credentials included — an encryption password is required",
+  "settings.backupRestore.export.passwordLabel": "Export password (at least 8 characters)",
+  "settings.backupRestore.export.passwordPlaceholder": "Enter encryption password",
+  "settings.backupRestore.export.passwordConfirmLabel": "Confirm password",
+  "settings.backupRestore.export.passwordConfirmPlaceholder": "Re-enter password",
+  "settings.backupRestore.export.passwordValid":
+    "Password check passed. Encrypted export is ready.",
+  "settings.backupRestore.export.passwordInvalid":
+    "Enter matching passwords of at least 8 characters to enable export.",
+  "settings.backupRestore.export.formatPlain":
+    "Output format: Standard ZIP (no API keys, no password required)",
+  "settings.backupRestore.export.formatEncrypted":
+    "Output format: AES-256-GCM encrypted archive (includes API keys)",
+  "settings.backupRestore.export.submitPlain": "Export ZIP backup",
+  "settings.backupRestore.export.submitEncrypted": "Export encrypted backup",
+  "settings.backupRestore.export.exporting": "Exporting…",
+  "settings.backupRestore.export.resultTitle": "Backup exported",
+  "settings.backupRestore.export.resultPath": "Output path: {path}",
+  "settings.backupRestore.export.resultMeta": "Size: {size} · Encryption: {encrypted}",
+  "settings.backupRestore.export.encryptedYes": "AES-256-GCM encrypted",
+  "settings.backupRestore.export.encryptedNo": "Unencrypted (standard ZIP)",
+  "settings.backupRestore.module.sessions.label": "Sessions & projects",
+  "settings.backupRestore.module.sessions.description":
+    "SQLite session history, project list, and archive metadata (exported from a consistent snapshot and merged incrementally by ID).",
+  "settings.backupRestore.module.sessions.count": "{projects} projects · {sessions} sessions",
+  "settings.backupRestore.module.settings.label": "General, appearance & behavior settings",
+  "settings.backupRestore.module.settings.description":
+    "Theme, fonts, reading width, work mode, and preferences (automatically excludes data directory path, sign-in state, and telemetry).",
+  "settings.backupRestore.module.settings.count": "{fields} settings",
+  "settings.backupRestore.module.providers.label": "Model providers & models",
+  "settings.backupRestore.module.providers.description":
+    "Enabled providers, base URLs, default models, and custom model lists.",
+  "settings.backupRestore.module.providers.count": "{providers} providers",
+  "settings.backupRestore.module.includeApiKeys.label": "Include API keys",
+  "settings.backupRestore.module.includeApiKeys.badge": "Sensitive · Encrypted",
+  "settings.backupRestore.module.includeApiKeys.description":
+    "Requires an export password and encrypts the archive with AES-256-GCM so no plaintext keys are written. Includes provider API keys only.",
+  "settings.backupRestore.module.includeApiKeys.count": "{count} keys",
+  "settings.backupRestore.module.includeApiKeys.restoreDescription":
+    "Restores provider API keys only and re-encrypts them with the local Harnex keychain.",
+  "settings.backupRestore.module.agentAssets.label": "Agent extension assets",
+  "settings.backupRestore.module.agentAssets.description":
+    "Custom instructions, skills, commands, hooks, subagents, MCP, and plugin switches under ~/.harnex/.",
+  "settings.backupRestore.module.agentAssets.count": "{count} assets",
+  "settings.backupRestore.module.memories.label": "Workspace memories",
+  "settings.backupRestore.module.memories.description":
+    "All project-level memory files, exported or restored as a single module.",
+  "settings.backupRestore.module.memories.count": "{workspaces} workspaces",
+  "settings.backupRestore.restore.title": "Restore from backup",
+  "settings.backupRestore.restore.description":
+    "Load a Harnex backup archive, choose modules, and preview changes with Dry Run. A local timestamp snapshot is saved automatically before writing.",
+  "settings.backupRestore.restore.selectFile": "Select backup file…",
+  "settings.backupRestore.restore.inspecting": "Inspecting backup archive…",
+  "settings.backupRestore.restore.packageMeta":
+    "Format v{formatVersion} · Harnex {appVersion} · Exported {createdAt}",
+  "settings.backupRestore.restore.badgeEncrypted": "AES-256-GCM encrypted",
+  "settings.backupRestore.restore.badgePlain": "Standard ZIP",
+  "settings.backupRestore.restore.passwordPromptTitle":
+    "This backup contains encrypted credentials. Enter the export password to unlock.",
+  "settings.backupRestore.restore.reunlockHint":
+    "Restore finished and the decryption password was cleared from memory. Re-enter the password to unlock before running another preview or restore.",
+  "settings.backupRestore.restore.passwordPlaceholder": "Enter backup password",
+  "settings.backupRestore.restore.unlockButton": "Unlock manifest",
+  "settings.backupRestore.restore.unlocking": "Unlocking…",
+  "settings.backupRestore.restore.invalidPassword":
+    "Incorrect password or corrupted encrypted archive. Unable to unlock.",
+  "settings.backupRestore.restore.invalidArchive":
+    "The backup archive is invalid or corrupted. Unable to read its manifest.",
+  "settings.backupRestore.restore.modulesHeading": "1. Select modules to restore",
+  "settings.backupRestore.restore.moduleUnavailable": "Not in archive",
+  "settings.backupRestore.restore.strategyHeading":
+    "2. Conflict strategy (local timestamp snapshot saved automatically before writing)",
+  "settings.backupRestore.restore.strategyMerge.label": "Safe merge (recommended)",
+  "settings.backupRestore.restore.strategyMerge.description":
+    "Merges sessions incrementally by ID while preserving existing local sessions and added settings.",
+  "settings.backupRestore.restore.strategyOverwrite.label": "Overwrite matching config",
+  "settings.backupRestore.restore.strategyOverwrite.description":
+    "Overwrites matching settings, providers, and files from the backup. Sessions still merge by ID to prevent loss.",
+  "settings.backupRestore.restore.dryRunButton": "Preview changes (Dry Run)",
+  "settings.backupRestore.restore.previewing": "Previewing…",
+  "settings.backupRestore.restore.applyButton": "Start restore",
+  "settings.backupRestore.restore.applying": "Restoring…",
+  "settings.backupRestore.restore.dryRunTitle": "Dry Run preview (no changes written to disk)",
+  "settings.backupRestore.restore.strategyTagMerge": "Strategy: Safe merge",
+  "settings.backupRestore.restore.strategyTagOverwrite": "Strategy: Overwrite matching config",
+  "settings.backupRestore.restore.table.module": "Module",
+  "settings.backupRestore.restore.table.willAdd": "To add",
+  "settings.backupRestore.restore.table.willSkip": "To skip",
+  "settings.backupRestore.restore.table.willOverwrite": "To overwrite",
+  "settings.backupRestore.restore.table.note": "Notes",
+  "settings.backupRestore.restore.table.empty": "No restorable modules selected.",
+  "settings.backupRestore.restore.apiKeySummary":
+    "API keys: +{add} added, {skip} skipped, {overwrite} overwritten",
+  "settings.backupRestore.restore.warningsTitle": "Notices & skipped items",
+  "settings.backupRestore.restore.receiptTitle": "Restore completed",
+  "settings.backupRestore.restore.receiptSnapshotLabel": "Pre-restore snapshot:",
+  "settings.backupRestore.restore.receiptRestartHint":
+    "Some settings or databases were updated. Restart Harnex to ensure all changes take effect.",
+  "settings.backupRestore.restore.receiptNoChanges":
+    "No additional changes were written for the selected modules.",
+  "settings.dataMigration.nav": "Data Migration",
+  "settings.dataMigration.description":
+    "Import data read-only from the original ZCode directory or open the external AI tool migration wizard. Core runtime stays decoupled from ~/.zcode.",
+  "settings.dataMigration.desktopOnly.title": "Desktop only",
+  "settings.dataMigration.desktopOnly.description":
+    "Data migration accesses local data directories and is only available on desktop.",
+  "settings.dataMigration.zcode.title": "Source 1: Migrate from original ZCode",
+  "settings.dataMigration.zcode.description":
+    "Scans the local original ZCode directory in read-only mode and imports selected modules into Harnex. Official accounts, telemetry, and removed plugins are excluded, and the source directory is never modified.",
+  "settings.dataMigration.zcode.readOnlyBadge": "Read-only · Decoupled",
+  "settings.dataMigration.zcode.dirPlaceholder":
+    "Choose or enter the original ZCode data directory (e.g. ~/.zcode)",
+  "settings.dataMigration.zcode.browseDir": "Change directory…",
+  "settings.dataMigration.zcode.scan": "Scan original data",
+  "settings.dataMigration.zcode.scanning": "Scanning…",
+  "settings.dataMigration.zcode.detecting": "Detecting default original ZCode directory…",
+  "settings.dataMigration.zcode.notDetectedHint":
+    "Original ZCode directory was not detected at the default path ({defaultDir}). Select a directory manually to scan.",
+  "settings.dataMigration.zcode.customDirDetected":
+    "Detected custom original data directory: {dir}",
+  "settings.dataMigration.module.sessions.label": "Sessions & projects",
+  "settings.dataMigration.module.sessions.description":
+    "Validates SQLite schema and merges incrementally by ID without overwriting existing Harnex sessions.",
+  "settings.dataMigration.module.sessions.badge":
+    "{projectCount} projects · {sessionCount} sessions",
+  "settings.dataMigration.module.settings.label": "General & appearance settings",
+  "settings.dataMigration.module.settings.description":
+    "Migrates allowlisted fields only, ignoring data directory path, official account state, telemetry, and removed plugins.",
+  "settings.dataMigration.module.settings.badge": "{count} compatible fields",
+  "settings.dataMigration.module.providers.label": "Model providers & custom models",
+  "settings.dataMigration.module.providers.description":
+    "Imports provider base URLs, model lists, and default selections (API keys excluded by default).",
+  "settings.dataMigration.module.providers.badge": "{count} providers",
+  "settings.dataMigration.module.includeApiKeys.label": "Also migrate API keys",
+  "settings.dataMigration.module.includeApiKeys.description":
+    "Scan and Dry Run never touch the system keychain. Applying requires explicit confirmation for a one-time read-only access to the original ZCode Credential Encryption keychain, then re-encrypts keys into Harnex's separate keychain.",
+  "settings.dataMigration.module.includeApiKeys.badge": "{count} key entries detected",
+  "settings.dataMigration.module.agentAssets.label": "Agent extension assets",
+  "settings.dataMigration.module.agentAssets.description":
+    "Imports into ~/.harnex/ following Harnex path conventions without writing .zcode/ into project roots.",
+  "settings.dataMigration.module.agentAssets.badge": "{count} assets",
+  "settings.dataMigration.module.memories.label": "Workspace memories",
+  "settings.dataMigration.module.memories.description":
+    "Safely merges or overwrites all project memory files as a single module.",
+  "settings.dataMigration.module.memories.badge": "{count} workspaces",
+  "settings.dataMigration.strategy.title":
+    "Conflict strategy (local timestamp snapshot saved automatically before writing)",
+  "settings.dataMigration.strategy.merge.label": "Safe merge (recommended)",
+  "settings.dataMigration.strategy.merge.description":
+    "Merges sessions incrementally by ID while preserving existing local sessions and added settings.",
+  "settings.dataMigration.strategy.overwrite.label": "Overwrite matching config",
+  "settings.dataMigration.strategy.overwrite.description":
+    "Overwrites matching settings, providers, and files from the source directory. Sessions still merge by ID to prevent loss.",
+  "settings.dataMigration.action.preview": "Preview migration (Dry Run)",
+  "settings.dataMigration.action.apply": "Start migration to Harnex",
+  "settings.dataMigration.action.applying": "Migrating…",
+  "settings.dataMigration.warnings.title": "Scan notices & filtered items",
+  "settings.dataMigration.dryRun.title":
+    "Original ZCode migration Dry Run preview (no changes written to disk)",
+  "settings.dataMigration.dryRun.keychainConsentRequiredBadge":
+    "Keychain consent required on apply",
+  "settings.dataMigration.dryRun.column.module": "Module",
+  "settings.dataMigration.dryRun.column.willAdd": "To add",
+  "settings.dataMigration.dryRun.column.willSkip": "To skip",
+  "settings.dataMigration.dryRun.column.willOverwrite": "To overwrite",
+  "settings.dataMigration.dryRun.column.note": "Notes",
+  "settings.dataMigration.dryRun.apiKeysNote":
+    "API keys: +{addCount} added, {skipCount} skipped, {overwriteCount} overwritten",
+  "settings.dataMigration.result.title": "Migration completed",
+  "settings.dataMigration.result.snapshotLabel": "Pre-migration timestamp snapshot:",
+  "settings.dataMigration.result.restartRecommended":
+    "Some settings or databases were updated. Restart Harnex to ensure all changes take effect.",
+  "settings.dataMigration.error.keychainConsentRequired":
+    "Keychain read authorization was not confirmed. Migration stopped without accessing the keychain.",
+  "settings.dataMigration.error.unsafePath":
+    "The source directory is invalid, contains a symbolic link, or overlaps Harnex local data. Migration was aborted.",
+  "settings.dataMigration.error.scanFailed": "Failed to scan source directory: {message}",
+  "settings.dataMigration.error.previewFailed": "Failed to build Dry Run preview: {message}",
+  "settings.dataMigration.error.applyFailed": "Failed to apply migration: {message}",
+  "settings.dataMigration.keychainConsent.title":
+    "Explicit authorization required: read original ZCode keychain",
+  "settings.dataMigration.keychainConsent.description":
+    'You selected "Also migrate API keys". To keep both apps isolated, Harnex never reads the original ZCode system keychain during normal operation.',
+  "settings.dataMigration.keychainConsent.detailTitle": "This performs a single read-only action:",
+  "settings.dataMigration.keychainConsent.detailStep1":
+    "Reads the original ZCode Credential Encryption key once to decrypt provider API keys;",
+  "settings.dataMigration.keychainConsent.detailStep2":
+    "Immediately re-encrypts and saves them into ~/.harnex using Harnex's separate keychain (Harnex Credential Encryption);",
+  "settings.dataMigration.keychainConsent.detailStep3":
+    "Never modifies or deletes any files or keychain entries belonging to original ZCode.",
+  "settings.dataMigration.keychainConsent.cancel": "Cancel (skip API keys)",
+  "settings.dataMigration.keychainConsent.confirm": "Authorize and start migration",
+  "settings.dataMigration.external.title":
+    "Source 2: Migrate from external AI tools (Claude Code / Codex, etc.)",
+  "settings.dataMigration.external.description":
+    "Open the external AI tool migration wizard to import session history, MCP servers, commands, and AGENTS.md.",
+  "settings.dataMigration.external.openWizard": "Open external tool migration wizard",
   ...requestSecurityMessagesEnUS,
 };
 

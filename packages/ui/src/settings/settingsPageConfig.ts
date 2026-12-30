@@ -1,5 +1,7 @@
 import {
   Archive,
+  ArchiveRestore,
+  ArrowLeftRight,
   Folders,
   FolderGit2,
   Monitor,
@@ -187,6 +189,19 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     contentTitleId: "remoteSync.title",
     groupId: "dataAndStats",
   },
+  // 备份与还原仅操作桌面本机 Host，与数据迁移同属桌面专属入口。
+  {
+    id: "backupRestore",
+    icon: ArchiveRestore,
+    titleId: "settings.backupRestore.nav",
+    groupId: "dataAndStats",
+  },
+  {
+    id: "dataMigration",
+    icon: ArrowLeftRight,
+    titleId: "settings.dataMigration.nav",
+    groupId: "dataAndStats",
+  },
   {
     id: "usage",
     icon: BarChart3,
@@ -270,10 +285,12 @@ export const SETTINGS_SECTION_GROUPS = BASE_SETTINGS_SECTION_GROUPS.map((group) 
 
 export type { SettingsSectionId };
 
-/** 依赖本机 Source Server 管理与设备连接的设置页，Web 与手机远控不显示。 */
+/** 依赖本机 Host 专属能力、Source Server 管理与设备连接的设置页，Web 与手机远控不显示。 */
 const DESKTOP_ONLY_SETTINGS_SECTIONS = new Set<SettingsSectionId>([
   "remoteDevices",
   "dataSync",
+  "backupRestore",
+  "dataMigration",
   "worktrees",
 ]);
 
