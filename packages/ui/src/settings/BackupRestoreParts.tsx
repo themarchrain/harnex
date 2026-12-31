@@ -1,4 +1,11 @@
-import { AlertTriangle, CheckCircle2, LoaderCircle, RefreshCw, ShieldAlert } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  FolderOpen,
+  LoaderCircle,
+  RefreshCw,
+  ShieldAlert,
+} from "lucide-react";
 import {
   BACKUP_INVALID_ARCHIVE,
   BACKUP_INVALID_PASSWORD,
@@ -29,6 +36,7 @@ import { Input } from "@/components/ui/input.js";
 import { cn } from "@/components/lib/utils.js";
 import type { IntlInstance } from "@/i18n/IntlProvider.js";
 import { useMinimumRefreshFeedback } from "@/settings/SettingsResourceHeaderActions.js";
+import { PortabilityWarningsNotice } from "@/settings/PortabilityWarningsNotice.js";
 
 export const MIN_PASSWORD_LENGTH = 8;
 export const EMPTY_SELECTION: DataPortabilityModuleSelection = {
@@ -129,7 +137,7 @@ export function formatModuleCount(
 
 export function buildInitialRestoreSelection(
   manifest: BackupArchiveManifest,
-  encrypted: boolean,
+  _encrypted?: boolean,
 ): DataPortabilityModuleSelection {
   const available = new Set(manifest.modules);
   const providers = available.has("providers");
@@ -137,7 +145,7 @@ export function buildInitialRestoreSelection(
     sessions: available.has("sessions"),
     settings: available.has("settings"),
     providers,
-    includeApiKeys: providers && encrypted && manifest.includesApiKeys,
+    includeApiKeys: providers && manifest.includesApiKeys,
     agentAssets: available.has("agentAssets"),
     memories: available.has("memories"),
   };
@@ -286,49 +294,27 @@ export function RestorePasswordForm(props: {
   );
 }
 
-export function WarningsNotice({
-  warnings,
-  title,
-  testId,
-}: {
-  warnings: readonly string[];
-  title: string;
-  testId: string;
-}) {
-  if (warnings.length === 0) return null;
-  return (
-    <div
-      data-testid={testId}
-      className="space-y-1 rounded-lg border border-warning/35 bg-warning/10 px-3 py-2 text-ui-xs text-warning"
-    >
-      <div className="font-medium">{title}</div>
-      <ul className="list-disc space-y-0.5 pl-4">
-        {warnings.map((warning, index) => (
-          <li key={`${warning}-${index}`} className="break-words">
-            {warning}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 interface ExportCardProps {
   summary: DataPortabilityLocalSummary | null;
   summaryLoading: boolean;
   summaryError: string | null;
   selection: DataPortabilityModuleSelection;
+  encrypt: boolean;
   password: string;
   confirmPassword: string;
   exporting: boolean;
   canExport: boolean;
   exportError: string | null;
   exportResult: BackupExportResult | null;
+  canRevealExport: boolean;
+  revealError: string | null;
   onRefreshSummary: () => unknown;
   onUpdateSelection: (patch: Partial<DataPortabilityModuleSelection>) => void;
+  onEncryptChange: (checked: boolean) => void;
   onPasswordChange: (value: string) => void;
   onConfirmChange: (value: string) => void;
   onExport: () => void;
+  onRevealExport: (outputPath: string) => void;
   intl: IntlInstance;
 }
 
@@ -338,22 +324,26 @@ export function BackupExportCard(props: ExportCardProps) {
     summaryLoading,
     summaryError,
     selection,
+    encrypt,
     password,
     confirmPassword,
     exporting,
     canExport,
     exportError,
     exportResult,
+    canRevealExport,
+    revealError,
     onRefreshSummary,
     onUpdateSelection,
+    onEncryptChange,
     onPasswordChange,
     onConfirmChange,
     onExport,
+    onRevealExport,
     intl,
   } = props;
   const refreshFeedback = useMinimumRefreshFeedback({ active: summaryLoading });
   const refreshLabel = intl.formatMessage({ id: "settings.backupRestore.export.refresh" });
-  const sensitive = selection.includeApiKeys;
   const passwordTooShort = password.length > 0 && password.length < MIN_PASSWORD_LENGTH;
   const passwordMismatch = confirmPassword.length > 0 && password !== confirmPassword;
   const hintId = passwordTooShort
@@ -426,62 +416,98 @@ export function BackupExportCard(props: ExportCardProps) {
             </div>
           ))}
         </div>
-        {sensitive ? (
-          <div
-            data-testid="backup-export-password-box"
-            className="space-y-2 border-t border-border pt-3.5"
+        <div className="space-y-3 border-t border-border pt-3">
+          <label
+            htmlFor="backup-export-encrypt-toggle-input"
+            className={cn(
+              "flex items-center justify-between gap-3",
+              exporting ? "cursor-not-allowed opacity-50" : "cursor-pointer",
+            )}
           >
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {(
-                [
-                  {
-                    id: "backup-export-password-input",
-                    testId: "backup-export-password",
-                    labelId: "settings.backupRestore.export.passwordLabel",
-                    placeholderId: "settings.backupRestore.export.passwordPlaceholder",
-                    value: password,
-                    onChange: onPasswordChange,
-                  },
-                  {
-                    id: "backup-export-password-confirm-input",
-                    testId: "backup-export-password-confirm",
-                    labelId: "settings.backupRestore.export.passwordConfirmLabel",
-                    placeholderId: "settings.backupRestore.export.passwordConfirmPlaceholder",
-                    value: confirmPassword,
-                    onChange: onConfirmChange,
-                  },
-                ] as const
-              ).map((field) => (
-                <div key={field.id} className="space-y-1">
-                  <label htmlFor={field.id} className="block text-ui-xs text-foreground-subtle">
-                    {intl.formatMessage({ id: field.labelId })}
-                  </label>
-                  <Input
-                    id={field.id}
-                    data-testid={field.testId}
-                    type="password"
-                    autoComplete="new-password"
-                    value={field.value}
-                    disabled={exporting}
-                    placeholder={intl.formatMessage({ id: field.placeholderId })}
-                    onChange={(e) => field.onChange(e.currentTarget.value)}
-                  />
-                </div>
-              ))}
+            <span className="flex min-w-0 items-center gap-2.5">
+              <Checkbox
+                id="backup-export-encrypt-toggle-input"
+                data-testid="backup-export-encrypt-toggle"
+                checked={encrypt}
+                disabled={exporting}
+                onCheckedChange={(checked) => onEncryptChange(checked === true)}
+              />
+              <span className="truncate text-ui-base text-foreground">
+                {intl.formatMessage({ id: "settings.backupRestore.export.encryptToggle" })}
+              </span>
+            </span>
+            <span className="shrink-0 whitespace-nowrap text-ui-xs text-foreground-subtle">
+              {intl.formatMessage({
+                id: encrypt
+                  ? "settings.backupRestore.export.encryptToggleHintActive"
+                  : "settings.backupRestore.export.encryptToggleHintIdle",
+              })}
+            </span>
+          </label>
+          {encrypt ? (
+            <div data-testid="backup-export-password-box" className="space-y-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {(
+                  [
+                    {
+                      id: "backup-export-password-input",
+                      testId: "backup-export-password",
+                      labelId: "settings.backupRestore.export.passwordLabel",
+                      placeholderId: "settings.backupRestore.export.passwordPlaceholder",
+                      value: password,
+                      onChange: onPasswordChange,
+                    },
+                    {
+                      id: "backup-export-password-confirm-input",
+                      testId: "backup-export-password-confirm",
+                      labelId: "settings.backupRestore.export.passwordConfirmLabel",
+                      placeholderId: "settings.backupRestore.export.passwordConfirmPlaceholder",
+                      value: confirmPassword,
+                      onChange: onConfirmChange,
+                    },
+                  ] as const
+                ).map((field) => (
+                  <div key={field.id} className="space-y-1">
+                    <label htmlFor={field.id} className="block text-ui-xs text-foreground-subtle">
+                      {intl.formatMessage({ id: field.labelId })}
+                    </label>
+                    <Input
+                      id={field.id}
+                      data-testid={field.testId}
+                      type="password"
+                      autoComplete="new-password"
+                      value={field.value}
+                      disabled={exporting}
+                      placeholder={intl.formatMessage({ id: field.placeholderId })}
+                      onChange={(e) => field.onChange(e.currentTarget.value)}
+                    />
+                  </div>
+                ))}
+              </div>
+              <p
+                data-testid="backup-export-password-hint"
+                className={cn(
+                  "text-ui-xs",
+                  passwordTooShort || passwordMismatch
+                    ? "text-destructive"
+                    : "text-foreground-subtle",
+                )}
+              >
+                {intl.formatMessage({ id: hintId })}
+              </p>
             </div>
-            <p
-              data-testid="backup-export-password-hint"
-              className={cn(
-                "text-ui-xs",
-                passwordTooShort || passwordMismatch
-                  ? "text-destructive"
-                  : "text-foreground-subtle",
-              )}
+          ) : (
+            <div
+              data-testid="backup-export-plaintext-warning"
+              className="flex items-center gap-2 rounded-lg border border-warning/35 bg-warning/10 px-2.5 py-2 text-ui-xs text-warning"
             >
-              {intl.formatMessage({ id: hintId })}
-            </p>
-          </div>
-        ) : null}
+              <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                {intl.formatMessage({ id: "settings.backupRestore.export.plaintextWarning" })}
+              </span>
+            </div>
+          )}
+        </div>
         {exportError ? (
           <Alert variant="destructive" data-testid="backup-export-error">
             <ShieldAlert className="size-4" />
@@ -489,44 +515,72 @@ export function BackupExportCard(props: ExportCardProps) {
           </Alert>
         ) : null}
         {exportResult ? (
-          <Alert data-testid="backup-export-result" className="border-border bg-surface">
-            <CheckCircle2 className="size-4 text-success-surface-foreground" />
-            <AlertTitle>
-              {intl.formatMessage({ id: "settings.backupRestore.export.resultTitle" })}
-            </AlertTitle>
-            <AlertDescription className="space-y-1">
-              <div className="break-all font-mono text-ui-xs">
-                {intl.formatMessage(
-                  { id: "settings.backupRestore.export.resultPath" },
-                  { path: exportResult.outputPath },
-                )}
+          <div
+            data-testid="backup-export-result"
+            className="space-y-2.5 rounded-lg border border-border bg-surface px-3.5 py-3"
+          >
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                <CheckCircle2
+                  className="mt-0.5 size-4 shrink-0 text-success-surface-foreground"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-ui-base font-medium text-foreground">
+                    {intl.formatMessage({ id: "settings.backupRestore.export.resultTitle" })}
+                  </div>
+                  <div className="break-all font-mono text-ui-xs text-foreground-subtle">
+                    {intl.formatMessage(
+                      { id: "settings.backupRestore.export.resultPath" },
+                      { path: exportResult.outputPath },
+                    )}
+                  </div>
+                  <div className="text-ui-xs text-foreground-subtle">
+                    {intl.formatMessage(
+                      { id: "settings.backupRestore.export.resultMeta" },
+                      {
+                        size: formatByteSize(exportResult.byteSize),
+                        encrypted: intl.formatMessage({
+                          id: exportResult.encrypted
+                            ? "settings.backupRestore.export.encryptedYes"
+                            : "settings.backupRestore.export.encryptedNo",
+                        }),
+                      },
+                    )}
+                  </div>
+                </div>
               </div>
-              <div className="text-ui-xs">
-                {intl.formatMessage(
-                  { id: "settings.backupRestore.export.resultMeta" },
-                  {
-                    size: formatByteSize(exportResult.byteSize),
-                    encrypted: intl.formatMessage({
-                      id: exportResult.encrypted
-                        ? "settings.backupRestore.export.encryptedYes"
-                        : "settings.backupRestore.export.encryptedNo",
-                    }),
-                  },
-                )}
-              </div>
-              <WarningsNotice
-                warnings={exportResult.warnings ?? []}
-                title={intl.formatMessage({ id: "settings.backupRestore.restore.warningsTitle" })}
-                testId="backup-export-result-warnings"
-              />
-            </AlertDescription>
-          </Alert>
+              {canRevealExport ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="backup-export-reveal"
+                  onClick={() => onRevealExport(exportResult.outputPath)}
+                  className="shrink-0"
+                >
+                  <FolderOpen className="size-3.5" aria-hidden="true" />
+                  {intl.formatMessage({ id: "settings.backupRestore.export.revealLocation" })}
+                </Button>
+              ) : null}
+            </div>
+            {revealError ? (
+              <p data-testid="backup-export-reveal-error" className="text-ui-xs text-warning">
+                {revealError}
+              </p>
+            ) : null}
+            <PortabilityWarningsNotice
+              warnings={exportResult.warnings ?? []}
+              title={intl.formatMessage({ id: "settings.backupRestore.restore.warningsTitle" })}
+              testId="backup-export-result-warnings"
+            />
+          </div>
         ) : null}
       </CardContent>
       <CardFooter className="flex-wrap justify-between gap-3 border-t border-border">
         <span data-testid="backup-export-format-hint" className="text-ui-xs text-foreground-subtle">
           {intl.formatMessage({
-            id: sensitive
+            id: encrypt
               ? "settings.backupRestore.export.formatEncrypted"
               : "settings.backupRestore.export.formatPlain",
           })}
@@ -541,7 +595,7 @@ export function BackupExportCard(props: ExportCardProps) {
           {intl.formatMessage({
             id: exporting
               ? "settings.backupRestore.export.exporting"
-              : sensitive
+              : encrypt
                 ? "settings.backupRestore.export.submitEncrypted"
                 : "settings.backupRestore.export.submitPlain",
           })}
@@ -630,7 +684,7 @@ export function DryRunPreviewBox({
           </tbody>
         </table>
       </div>
-      <WarningsNotice
+      <PortabilityWarningsNotice
         warnings={report.warnings}
         title={intl.formatMessage({ id: "settings.backupRestore.restore.warningsTitle" })}
         testId="backup-restore-dry-run-warnings"
@@ -676,7 +730,7 @@ export function RestoreReceiptAlert({
               : "settings.backupRestore.restore.receiptNoChanges",
           })}
         </div>
-        <WarningsNotice
+        <PortabilityWarningsNotice
           warnings={result.warnings}
           title={intl.formatMessage({ id: "settings.backupRestore.restore.warningsTitle" })}
           testId="backup-restore-receipt-warnings"

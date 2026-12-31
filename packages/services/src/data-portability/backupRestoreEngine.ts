@@ -478,8 +478,9 @@ export function createBackupRestoreEngine(
         "At least one backup module must be selected",
       );
     }
-    // 敏感项口令校验必须先于任何凭据读取与目标文件写入。
-    if (selection.includeApiKeys) assertValidBackupPassword(request.password);
+    const encrypt = request.encrypt === true;
+    // 仅在显式启用加密时校验口令，校验须先于任何凭据读取与目标文件写入。
+    if (encrypt) assertValidBackupPassword(request.password);
 
     const paths = deps.getPaths();
     const resolvedOutput = resolve(request.outputPath);
@@ -598,7 +599,7 @@ export function createBackupRestoreEngine(
         app: "harnex",
         appVersion: deps.appVersion,
         createdAt: now(),
-        encrypted: selection.includeApiKeys,
+        encrypted: encrypt,
         includesApiKeys: selection.includeApiKeys,
         modules: selectedModules,
         summary: {
@@ -617,7 +618,7 @@ export function createBackupRestoreEngine(
         { archivePath: MANIFEST_PATH, content: `${JSON.stringify(manifest, null, 2)}\n` },
         ...entries,
       ];
-      if (selection.includeApiKeys) {
+      if (encrypt) {
         const envelope = encryptArchiveBuffer(
           await packEntriesToZipBuffer(allEntries),
           request.password!,
@@ -631,7 +632,7 @@ export function createBackupRestoreEngine(
       return {
         outputPath: resolvedOutput,
         byteSize: size,
-        encrypted: selection.includeApiKeys,
+        encrypted: encrypt,
         manifest,
         warnings,
       };
@@ -683,18 +684,7 @@ export function createBackupRestoreEngine(
     }
 
     try {
-      const entries = await inspectZipEntries(zipBuffer);
-      if (
-        !encrypted &&
-        entries.some((entry) => !entry.isDirectory && entry.path === PORTABLE_API_KEYS_PATH)
-      ) {
-        return {
-          status: "invalidArchive",
-          encrypted: false,
-          errorCode: BACKUP_INVALID_ARCHIVE,
-          message: "Unencrypted backup archive must not contain credentials",
-        };
-      }
+      await inspectZipEntries(zipBuffer);
       const manifest = parseAndValidateManifest(
         await readZipEntryBuffer(zipBuffer, MANIFEST_PATH),
         encrypted,

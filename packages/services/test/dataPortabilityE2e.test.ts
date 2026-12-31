@@ -594,6 +594,7 @@ describe("dataPortability end-to-end encrypted 5-module round trip", () => {
       const exported = await machineAEngine.exportBackup({
         outputPath: archivePath,
         selection: FULL_SELECTION,
+        encrypt: true,
         password: BACKUP_PASSWORD,
       });
       expect(exported.encrypted).toBe(true);

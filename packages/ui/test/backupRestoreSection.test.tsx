@@ -46,10 +46,14 @@ function createTestPlatform(overrides?: {
     defaultFileName: string;
     encrypted: boolean;
   }) => Promise<string | null>;
+  openInEditor?: IPlatformService["openInEditor"];
+  openInFileManager?: IPlatformService["openInFileManager"];
 }): IPlatformService {
   return {
     selectBackupFile: vi.fn(overrides?.selectBackupFile ?? (async () => null)),
     saveBackupFile: vi.fn(overrides?.saveBackupFile ?? (async () => null)),
+    ...(overrides?.openInEditor ? { openInEditor: overrides.openInEditor } : {}),
+    ...(overrides?.openInFileManager ? { openInFileManager: overrides.openInFileManager } : {}),
   } as unknown as IPlatformService;
 }
 
@@ -58,16 +62,19 @@ function createFakeService(
 ): IDataPortabilityService {
   return {
     getLocalSummary: vi.fn(async () => SAMPLE_SUMMARY),
-    exportBackup: vi.fn(async (request) => ({
-      outputPath: request.outputPath,
-      byteSize: 4096,
-      encrypted: request.selection.includeApiKeys,
-      manifest: {
-        ...ENCRYPTED_MANIFEST,
-        encrypted: request.selection.includeApiKeys,
-        includesApiKeys: request.selection.includeApiKeys,
-      },
-    })),
+    exportBackup: vi.fn(async (request) => {
+      const encrypted = request.encrypt === true;
+      return {
+        outputPath: request.outputPath,
+        byteSize: 4096,
+        encrypted,
+        manifest: {
+          ...ENCRYPTED_MANIFEST,
+          encrypted,
+          includesApiKeys: request.selection.includeApiKeys,
+        },
+      };
+    }),
     inspectBackup: vi.fn(async () => ({
       status: "ready" as const,
       encrypted: false,
@@ -256,25 +263,45 @@ describe("BackupRestoreSection", () => {
     });
     expect(
       container.querySelector('[data-testid="backup-export-result-warnings"]')?.textContent,
-    ).toContain(exportWarning);
+    ).toContain("跳过 1 个失效链接");
+    expect(
+      container.querySelector('[data-testid="backup-export-result-warnings-body"]'),
+    ).toBeNull();
+    await act(async () => {
+      (
+        container.querySelector(
+          '[data-testid="backup-export-result-warnings-toggle"]',
+        ) as HTMLButtonElement
+      ).click();
+      await flushMicrotasks();
+    });
+    const exportWarnBody = container.querySelector(
+      '[data-testid="backup-export-result-warnings-body"]',
+    );
+    expect(exportWarnBody?.className).toContain("max-h-60");
+    expect(exportWarnBody?.className).toContain("overflow-y-auto");
+    expect(exportWarnBody?.textContent).toContain("skills/broken");
   });
 
-  it("surfaces concrete DATA_PORTABILITY_UNSAFE_PATH messages and renders restore warnings", async () => {
+  it("surfaces concrete DATA_PORTABILITY_UNSAFE_PATH messages and renders grouped restore warnings with nested scroll", async () => {
     const unsafeDetail = "Unsafe path rejected: /sandbox/.harnex/skills/loop";
-    const symlinkWarning = "Materialized symlink skills/shared -> /ext/shared";
+    const symlinkWarningA =
+      'Materialized symlink "skills/shared/SKILL.md" from target "/ext/shared/SKILL.md"';
+    const symlinkWarningB =
+      'Materialized symlink "skills/shared/guide.md" from target "/ext/shared/guide.md"';
     const service = createFakeService({
       exportBackup: vi.fn(async () => {
         throw Object.assign(new Error(unsafeDetail), { code: DATA_PORTABILITY_UNSAFE_PATH });
       }),
       previewBackupRestore: vi.fn(async (request) => ({
         strategy: request.strategy,
-        modules: [{ moduleId: "agentAssets", willAdd: 1, willSkip: 0, willOverwrite: 0 }],
-        warnings: [symlinkWarning],
+        modules: [{ moduleId: "agentAssets", willAdd: 2, willSkip: 0, willOverwrite: 0 }],
+        warnings: [symlinkWarningA, symlinkWarningB],
       })),
       applyBackupRestore: vi.fn(async () => ({
         snapshotDir: "/sandbox/.harnex/v2/backup/pre-import-20261230-120000-000",
-        modules: [{ moduleId: "agentAssets", willAdd: 1, willSkip: 0, willOverwrite: 0 }],
-        warnings: [symlinkWarning],
+        modules: [{ moduleId: "agentAssets", willAdd: 2, willSkip: 0, willOverwrite: 0 }],
+        warnings: [symlinkWarningA, symlinkWarningB],
         restartRecommended: false,
       })),
     });
@@ -308,9 +335,38 @@ describe("BackupRestoreSection", () => {
       ).click();
       await flushMicrotasks();
     });
+    const dryRunWarn = container.querySelector('[data-testid="backup-restore-dry-run-warnings"]');
+    expect(dryRunWarn?.textContent).toContain("已实体化 1 个符号链接目录（共 2 个文件）");
     expect(
-      container.querySelector('[data-testid="backup-restore-dry-run-warnings"]')?.textContent,
-    ).toContain(symlinkWarning);
+      container.querySelector('[data-testid="backup-restore-dry-run-warnings-body"]'),
+    ).toBeNull();
+    await act(async () => {
+      (
+        container.querySelector(
+          '[data-testid="backup-restore-dry-run-warnings-toggle"]',
+        ) as HTMLButtonElement
+      ).click();
+      await flushMicrotasks();
+    });
+    const group0 = container.querySelector(
+      '[data-testid="backup-restore-dry-run-warnings-group-0"]',
+    );
+    expect(group0?.className).toContain("shrink-0");
+    await act(async () => {
+      (
+        container.querySelector(
+          '[data-testid="backup-restore-dry-run-warnings-group-toggle-0"]',
+        ) as HTMLButtonElement
+      ).click();
+      await flushMicrotasks();
+    });
+    const groupFiles = container.querySelector(
+      '[data-testid="backup-restore-dry-run-warnings-group-files-0"]',
+    );
+    expect(groupFiles?.className).toContain("max-h-40");
+    expect(groupFiles?.className).toContain("overflow-y-auto");
+    expect(groupFiles?.textContent).toContain("skills/shared/SKILL.md");
+    expect(groupFiles?.textContent).toContain("skills/shared/guide.md");
 
     await act(async () => {
       (
@@ -320,12 +376,16 @@ describe("BackupRestoreSection", () => {
     });
     expect(
       container.querySelector('[data-testid="backup-restore-receipt-warnings"]')?.textContent,
-    ).toContain(symlinkWarning);
+    ).toContain("已实体化 1 个符号链接目录（共 2 个文件）");
   });
 
-  it("unchecks and disables includeApiKeys when providers is unchecked", async () => {
+  it("decouples includeApiKeys from encryption toggle and keeps plaintext warning visible when unencrypted", async () => {
     const service = createFakeService();
-    await renderSection(service);
+    const saveBackupFile = vi
+      .fn<(options: { defaultFileName: string; encrypted: boolean }) => Promise<string | null>>()
+      .mockResolvedValue("/sandbox/plain-with-keys.zip");
+    const platform = createTestPlatform({ saveBackupFile });
+    await renderSection(service, platform);
 
     const providersCheckbox = container.querySelector(
       '[data-testid="backup-export-module-providers"]',
@@ -333,18 +393,49 @@ describe("BackupRestoreSection", () => {
     const apiKeysCheckbox = container.querySelector(
       '[data-testid="backup-export-include-api-keys"]',
     ) as HTMLButtonElement;
+    const encryptCheckbox = container.querySelector(
+      '[data-testid="backup-export-encrypt-toggle"]',
+    ) as HTMLButtonElement;
+    const exportButton = container.querySelector(
+      '[data-testid="backup-export-submit"]',
+    ) as HTMLButtonElement;
 
     expect(providersCheckbox.getAttribute("aria-checked")).toBe("true");
     expect(apiKeysCheckbox.getAttribute("aria-checked")).toBe("false");
-    expect(apiKeysCheckbox.disabled).toBe(false);
+    expect(encryptCheckbox.getAttribute("aria-checked")).toBe("false");
+    expect(
+      container.querySelector('[data-testid="backup-export-plaintext-warning"]'),
+    ).not.toBeNull();
+    expect(container.querySelector('[data-testid="backup-export-password-box"]')).toBeNull();
+    expect(exportButton.textContent).toContain("导出备份 ZIP");
 
+    // Checking includeApiKeys alone must NOT force encryption or show password inputs.
     await act(async () => {
       apiKeysCheckbox.click();
       await flushMicrotasks();
     });
     expect(apiKeysCheckbox.getAttribute("aria-checked")).toBe("true");
-    expect(container.querySelector('[data-testid="backup-export-password-box"]')).not.toBeNull();
+    expect(encryptCheckbox.getAttribute("aria-checked")).toBe("false");
+    expect(container.querySelector('[data-testid="backup-export-password-box"]')).toBeNull();
+    expect(
+      container.querySelector('[data-testid="backup-export-plaintext-warning"]'),
+    ).not.toBeNull();
+    expect(exportButton.disabled).toBe(false);
 
+    await act(async () => {
+      exportButton.click();
+      await flushMicrotasks();
+    });
+    expect(saveBackupFile).toHaveBeenCalledWith(expect.objectContaining({ encrypted: false }));
+    expect(service.exportBackup).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outputPath: "/sandbox/plain-with-keys.zip",
+        encrypt: false,
+        selection: expect.objectContaining({ includeApiKeys: true }),
+      }),
+    );
+
+    // Unchecking providers still disables and clears includeApiKeys.
     await act(async () => {
       providersCheckbox.click();
       await flushMicrotasks();
@@ -352,10 +443,9 @@ describe("BackupRestoreSection", () => {
     expect(providersCheckbox.getAttribute("aria-checked")).toBe("false");
     expect(apiKeysCheckbox.getAttribute("aria-checked")).toBe("false");
     expect(apiKeysCheckbox.disabled).toBe(true);
-    expect(container.querySelector('[data-testid="backup-export-password-box"]')).toBeNull();
   });
 
-  it("validates encryption password before enabling export and invokes saveBackupFile then exportBackup", async () => {
+  it("validates encryption password independently of includeApiKeys and invokes saveBackupFile then exportBackup", async () => {
     const service = createFakeService();
     const saveBackupFile = vi
       .fn<(options: { defaultFileName: string; encrypted: boolean }) => Promise<string | null>>()
@@ -364,17 +454,20 @@ describe("BackupRestoreSection", () => {
     const platform = createTestPlatform({ saveBackupFile });
     await renderSection(service, platform);
 
-    const apiKeysCheckbox = container.querySelector(
-      '[data-testid="backup-export-include-api-keys"]',
+    const encryptCheckbox = container.querySelector(
+      '[data-testid="backup-export-encrypt-toggle"]',
     ) as HTMLButtonElement;
     const exportButton = container.querySelector(
       '[data-testid="backup-export-submit"]',
     ) as HTMLButtonElement;
 
     await act(async () => {
-      apiKeysCheckbox.click();
+      encryptCheckbox.click();
       await flushMicrotasks();
     });
+    expect(container.querySelector('[data-testid="backup-export-plaintext-warning"]')).toBeNull();
+    expect(container.querySelector('[data-testid="backup-export-password-box"]')).not.toBeNull();
+    expect(exportButton.textContent).toContain("导出加密备份");
     expect(exportButton.disabled).toBe(true);
 
     const pwdInput = container.querySelector(
@@ -423,12 +516,145 @@ describe("BackupRestoreSection", () => {
     expect(service.exportBackup).toHaveBeenCalledWith(
       expect.objectContaining({
         outputPath: "/sandbox/out.harnex-backup",
+        encrypt: true,
         password: "strong-pass-1",
+        selection: expect.objectContaining({ includeApiKeys: false }),
       }),
     );
     expect(container.querySelector('[data-testid="backup-export-result"]')).not.toBeNull();
     expect(pwdInput.value).toBe("");
     expect(confirmInput.value).toBe("");
+  });
+
+  it("renders Open location button only when reveal is available and handles click and errors safely", async () => {
+    const service = createFakeService();
+    const saveBackupFile = async () => "/sandbox/exports/backup-20261231.zip";
+    const openInEditor = vi
+      .fn<IPlatformService["openInEditor"]>()
+      .mockResolvedValueOnce({ success: true })
+      .mockResolvedValueOnce({ success: false, error: "failed" });
+    const platform = createTestPlatform({ saveBackupFile, openInEditor });
+    const originalUserAgent = navigator.userAgent;
+
+    Object.defineProperty(navigator, "userAgent", {
+      value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)",
+      configurable: true,
+    });
+    try {
+      // Without reveal capability on platform stub, button is omitted.
+      await renderSection(service, createTestPlatform({ saveBackupFile }));
+      await act(async () => {
+        (
+          container.querySelector('[data-testid="backup-export-submit"]') as HTMLButtonElement
+        ).click();
+        await flushMicrotasks();
+      });
+      expect(container.querySelector('[data-testid="backup-export-result"]')).not.toBeNull();
+      expect(container.querySelector('[data-testid="backup-export-reveal"]')).toBeNull();
+
+      // With reveal capability, clicking invokes openInEditor with outputPath.
+      await renderSection(service, platform);
+      await act(async () => {
+        (
+          container.querySelector('[data-testid="backup-export-submit"]') as HTMLButtonElement
+        ).click();
+        await flushMicrotasks();
+      });
+      const revealButton = container.querySelector(
+        '[data-testid="backup-export-reveal"]',
+      ) as HTMLButtonElement;
+      expect(revealButton).not.toBeNull();
+      expect(revealButton.textContent).toContain("打开所在位置");
+
+      await act(async () => {
+        revealButton.click();
+        await flushMicrotasks();
+      });
+      expect(openInEditor).toHaveBeenCalledWith("finder", "/sandbox/exports/backup-20261231.zip", {
+        pathKind: "file",
+      });
+      expect(container.querySelector('[data-testid="backup-export-reveal-error"]')).toBeNull();
+
+      await act(async () => {
+        revealButton.click();
+        await flushMicrotasks();
+      });
+      expect(container.querySelector('[data-testid="backup-export-reveal-error"]')).not.toBeNull();
+    } finally {
+      Object.defineProperty(navigator, "userAgent", {
+        value: originalUserAgent,
+        configurable: true,
+      });
+    }
+  });
+
+  it("shows API key restore option for unencrypted zips with keys and hides it for encrypted backups without keys", async () => {
+    const plainWithKeysService = createFakeService({
+      inspectBackup: vi.fn(async () => ({
+        status: "ready" as const,
+        encrypted: false,
+        manifest: {
+          ...ENCRYPTED_MANIFEST,
+          encrypted: false,
+          includesApiKeys: true,
+        },
+      })),
+    });
+    await renderSection(
+      plainWithKeysService,
+      createTestPlatform({ selectBackupFile: async () => "/sandbox/plain-keys.zip" }),
+    );
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="backup-restore-select-file"]') as HTMLButtonElement
+      ).click();
+      await flushMicrotasks();
+    });
+    const plainKeysRow = container.querySelector(
+      '[data-testid="backup-restore-include-api-keys"]',
+    ) as HTMLButtonElement;
+    expect(plainKeysRow).not.toBeNull();
+    expect(plainKeysRow.getAttribute("aria-checked")).toBe("true");
+
+    const encryptedNoKeysService = createFakeService({
+      inspectBackup: vi.fn(async ({ password }: { archivePath: string; password?: string }) =>
+        password
+          ? {
+              status: "ready" as const,
+              encrypted: true,
+              manifest: {
+                ...ENCRYPTED_MANIFEST,
+                encrypted: true,
+                includesApiKeys: false,
+              },
+            }
+          : { status: "passwordRequired" as const, encrypted: true as const },
+      ),
+    });
+    await renderSection(
+      encryptedNoKeysService,
+      createTestPlatform({ selectBackupFile: async () => "/sandbox/enc-no-keys.harnex-backup" }),
+    );
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="backup-restore-select-file"]') as HTMLButtonElement
+      ).click();
+      await flushMicrotasks();
+    });
+    const pwdInput = container.querySelector(
+      '[data-testid="backup-restore-password"]',
+    ) as HTMLInputElement;
+    await act(async () => {
+      setInputValue(pwdInput, "valid-pass-1");
+      await flushMicrotasks();
+    });
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="backup-restore-unlock-submit"]') as HTMLButtonElement
+      ).click();
+      await flushMicrotasks();
+    });
+    expect(container.querySelector('[data-testid="backup-restore-include-api-keys"]')).toBeNull();
   });
 
   it("handles encrypted restore unlock flow, dry run table, strategy invalidation, and apply receipt", async () => {

@@ -426,7 +426,17 @@ describe("DataMigrationSection", () => {
     await flushPromises();
     expect(
       container.querySelector('[data-testid="data-migration-scan-warnings"]')?.textContent,
-    ).toContain(scanWarning);
+    ).toContain("已实体化 1 个符号链接文件");
+    expect(container.querySelector('[data-testid="data-migration-scan-warnings-body"]')).toBeNull();
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-testid="data-migration-scan-warnings-toggle"]')
+        ?.click();
+    });
+    const scanBody = container.querySelector('[data-testid="data-migration-scan-warnings-body"]');
+    expect(scanBody?.className).toContain("max-h-60");
+    expect(scanBody?.className).toContain("overflow-y-auto");
+    expect(scanBody?.textContent).toContain("skills/shared");
 
     await act(async () => {
       container
@@ -436,7 +446,15 @@ describe("DataMigrationSection", () => {
     await flushPromises();
     expect(
       container.querySelector('[data-testid="data-migration-dry-run-warnings"]')?.textContent,
-    ).toContain(previewWarning);
+    ).toContain("跳过 1 个失效链接");
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-testid="data-migration-dry-run-warnings-toggle"]')
+        ?.click();
+    });
+    expect(
+      container.querySelector('[data-testid="data-migration-dry-run-warnings-body"]')?.textContent,
+    ).toContain("agents/broken");
 
     await act(async () => {
       container
@@ -446,7 +464,15 @@ describe("DataMigrationSection", () => {
     await flushPromises();
     expect(
       container.querySelector('[data-testid="data-migration-apply-warnings"]')?.textContent,
-    ).toContain(applyWarning);
+    ).toContain("已实体化 1 个符号链接文件");
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-testid="data-migration-apply-warnings-toggle"]')
+        ?.click();
+    });
+    expect(
+      container.querySelector('[data-testid="data-migration-apply-warnings-body"]')?.textContent,
+    ).toContain("commands/release");
 
     // 报错时透传后端返回的 DATA_PORTABILITY_UNSAFE_PATH 具体原因。
     vi.mocked(service.scanZCodeSource).mockRejectedValueOnce({

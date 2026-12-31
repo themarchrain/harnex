@@ -571,7 +571,7 @@ describe("backupRestoreEngine", () => {
     expect(repeat.modules.every((row) => row.willAdd === 0 && row.willOverwrite === 0)).toBe(true);
   });
 
-  it("enforces password length for sensitive exports without writing files", async () => {
+  it("enforces password length only when encrypt is enabled without writing files", async () => {
     const root = await makeTempDir();
     const srcRoot = join(root, "src");
     const outPath = join(root, "existing.harnex-backup");
@@ -589,7 +589,8 @@ describe("backupRestoreEngine", () => {
       await expect(
         engine.exportBackup({
           outputPath: outPath,
-          selection: ALL_MODULES_WITH_KEYS,
+          selection: ALL_MODULES_NO_KEYS,
+          encrypt: true,
           password,
         }),
       ).rejects.toMatchObject({ code: BACKUP_PASSWORD_REQUIRED });
@@ -621,6 +622,7 @@ describe("backupRestoreEngine", () => {
     const exported = await srcEngine.exportBackup({
       outputPath: archivePath,
       selection: ALL_MODULES_WITH_KEYS,
+      encrypt: true,
       password: "strong-password-123",
     });
     expect(exported.encrypted).toBe(true);
@@ -771,7 +773,115 @@ describe("backupRestoreEngine", () => {
     ).toBe("source-memory-index");
   });
 
-  it("rejects tampered unencrypted archives claiming includesApiKeys or bundling credentials", async () => {
+  it("supports all four export/restore quadrants of includeApiKeys and encrypt", async () => {
+    const root = await makeTempDir();
+    const srcRoot = join(root, "quad-src");
+    await seedSourceWorkspace(srcRoot);
+    const srcCreds = createFakeCredentialService({
+      "provider:openai:api-key": "sk-synth-quad-openai",
+      "provider-api-key:anthropic": "sk-synth-quad-anthropic",
+    });
+    const srcEngine = createBackupRestoreEngine({
+      getPaths: () => createDataPathsFromRoot(srcRoot),
+      credentialService: srcCreds,
+      appVersion: "0.0.1",
+      now: () => Date.UTC(2026, 11, 31, 9, 0, 0),
+    });
+
+    const cases: Array<{
+      name: string;
+      includeApiKeys: boolean;
+      encrypt: boolean;
+      ext: string;
+    }> = [
+      { name: "no-keys-plain", includeApiKeys: false, encrypt: false, ext: "zip" },
+      { name: "with-keys-plain", includeApiKeys: true, encrypt: false, ext: "zip" },
+      { name: "no-keys-encrypted", includeApiKeys: false, encrypt: true, ext: "harnex-backup" },
+      { name: "with-keys-encrypted", includeApiKeys: true, encrypt: true, ext: "harnex-backup" },
+    ];
+
+    for (const tc of cases) {
+      const archivePath = join(root, `${tc.name}.${tc.ext}`);
+      const dstRoot = join(root, `quad-dst-${tc.name}`);
+      await seedTargetWorkspace(dstRoot);
+      const password = tc.encrypt ? "quad-strong-pass-8" : undefined;
+
+      const exported = await srcEngine.exportBackup({
+        outputPath: archivePath,
+        selection: {
+          sessions: false,
+          settings: true,
+          providers: true,
+          includeApiKeys: tc.includeApiKeys,
+          agentAssets: false,
+          memories: false,
+        },
+        encrypt: tc.encrypt,
+        password,
+      });
+      expect(exported.encrypted).toBe(tc.encrypt);
+      expect(exported.manifest.encrypted).toBe(tc.encrypt);
+      expect(exported.manifest.includesApiKeys).toBe(tc.includeApiKeys);
+      expect(isEncryptedArchiveEnvelope(await readFile(archivePath))).toBe(tc.encrypt);
+
+      const dstCreds = createFakeCredentialService();
+      const dstEngine = createBackupRestoreEngine({
+        getPaths: () => createDataPathsFromRoot(dstRoot),
+        credentialService: dstCreds,
+        appVersion: "0.0.1",
+        now: () => Date.UTC(2026, 11, 31, 9, 5, 0),
+      });
+
+      if (tc.encrypt) {
+        expect(await dstEngine.inspectBackup({ archivePath })).toEqual({
+          status: "passwordRequired",
+          encrypted: true,
+        });
+      }
+      const inspected = await dstEngine.inspectBackup({ archivePath, password });
+      expect(inspected).toMatchObject({
+        status: "ready",
+        encrypted: tc.encrypt,
+        manifest: {
+          encrypted: tc.encrypt,
+          includesApiKeys: tc.includeApiKeys,
+        },
+      });
+
+      const restoreSelection: DataPortabilityModuleSelection = {
+        sessions: false,
+        settings: true,
+        providers: true,
+        includeApiKeys: tc.includeApiKeys,
+        agentAssets: false,
+        memories: false,
+      };
+      const preview = await dstEngine.previewBackupRestore({
+        archivePath,
+        password,
+        selection: restoreSelection,
+        strategy: "overwrite",
+      });
+      const providerPreview = preview.modules.find((row) => row.moduleId === "providers");
+      expect(providerPreview?.includesApiKeys).toBe(tc.includeApiKeys);
+
+      await dstEngine.applyBackupRestore({
+        archivePath,
+        password,
+        selection: restoreSelection,
+        strategy: "overwrite",
+      });
+
+      if (tc.includeApiKeys) {
+        expect(dstCreds.store.get("provider:openai:api-key")).toBe("sk-synth-quad-openai");
+        expect(dstCreds.store.get("provider-api-key:anthropic")).toBe("sk-synth-quad-anthropic");
+      } else {
+        expect(dstCreds.save).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it("rejects tampered manifest encryption flag mismatch while accepting unencrypted api key backups", async () => {
     const root = await makeTempDir();
     const dstRoot = join(root, "dst");
     await seedTargetWorkspace(dstRoot);
@@ -804,7 +914,7 @@ describe("backupRestoreEngine", () => {
             app: "harnex",
             appVersion: "0.0.1",
             createdAt: Date.now(),
-            encrypted: false,
+            encrypted: true,
             includesApiKeys: true,
             modules: ["providers"],
             summary: baseSummary,
@@ -833,7 +943,7 @@ describe("backupRestoreEngine", () => {
       }),
     ).rejects.toMatchObject({ code: BACKUP_INVALID_ARCHIVE });
 
-    const smuggledCredsZip = join(root, "smuggled-creds.zip");
+    const plainWithCredsZip = join(root, "plain-with-creds.zip");
     await packEntriesToZipFile(
       [
         {
@@ -844,31 +954,29 @@ describe("backupRestoreEngine", () => {
             appVersion: "0.0.1",
             createdAt: Date.now(),
             encrypted: false,
-            includesApiKeys: false,
+            includesApiKeys: true,
             modules: ["providers"],
-            summary: { ...baseSummary, apiKeyCount: 0 },
+            summary: baseSummary,
           }),
         },
         {
           archivePath: "credentials/portable-api-keys.json",
-          content: JSON.stringify({ "provider:openai:api-key": "sk-synth-evil" }),
+          content: JSON.stringify({ "provider:openai:api-key": "sk-synth-plain-key" }),
         },
       ],
-      smuggledCredsZip,
+      plainWithCredsZip,
     );
-    expect(await engine.inspectBackup({ archivePath: smuggledCredsZip })).toMatchObject({
-      status: "invalidArchive",
+    expect(await engine.inspectBackup({ archivePath: plainWithCredsZip })).toMatchObject({
+      status: "ready",
       encrypted: false,
-      errorCode: BACKUP_INVALID_ARCHIVE,
+      manifest: { encrypted: false, includesApiKeys: true },
     });
-    await expect(
-      engine.applyBackupRestore({
-        archivePath: smuggledCredsZip,
-        selection: ALL_MODULES_WITH_KEYS,
-        strategy: "overwrite",
-      }),
-    ).rejects.toMatchObject({ code: BACKUP_INVALID_ARCHIVE });
-    expect(creds.save).not.toHaveBeenCalled();
+    await engine.applyBackupRestore({
+      archivePath: plainWithCredsZip,
+      selection: ALL_MODULES_WITH_KEYS,
+      strategy: "overwrite",
+    });
+    expect(creds.store.get("provider:openai:api-key")).toBe("sk-synth-plain-key");
   });
 
   it("never extracts manifest, settings, provider config, or credentials to temp disk during preview or apply", async () => {
@@ -892,6 +1000,7 @@ describe("backupRestoreEngine", () => {
     await srcEngine.exportBackup({
       outputPath: archivePath,
       selection: ALL_MODULES_WITH_KEYS,
+      encrypt: true,
       password: "strong-password-123",
     });
 

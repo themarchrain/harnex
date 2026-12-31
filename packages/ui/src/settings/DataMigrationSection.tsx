@@ -29,11 +29,11 @@ import {
   KeychainConsentDialog,
   MigrationModuleList,
   MigrationRowsTable,
-  MigrationWarningsNotice,
   readErrorCode,
   readErrorMessage,
   readErrorMessageDetail,
 } from "./DataMigrationParts.js";
+import { PortabilityWarningsNotice } from "./PortabilityWarningsNotice.js";
 
 export interface DataMigrationSectionProps {
   /** 可选注入，便于测试直接传入替身服务；未传时从 useServices().dataPortabilityService 读取。 */
@@ -386,7 +386,7 @@ export function DataMigrationSection({
 
           {scanResult ? (
             <div data-testid="data-migration-scan-result" className="space-y-3">
-              <MigrationWarningsNotice
+              <PortabilityWarningsNotice
                 warnings={scanResult.warnings}
                 title={intl.formatMessage({ id: "settings.dataMigration.warnings.title" })}
                 testId="data-migration-scan-warnings"
@@ -447,7 +447,7 @@ export function DataMigrationSection({
                     testId="data-migration-dry-run-table"
                     rowTestIdPrefix="data-migration-dry-run-row-"
                   />
-                  <MigrationWarningsNotice
+                  <PortabilityWarningsNotice
                     warnings={dryRunReport.warnings}
                     title={intl.formatMessage({ id: "settings.dataMigration.warnings.title" })}
                     testId="data-migration-dry-run-warnings"
@@ -479,7 +479,7 @@ export function DataMigrationSection({
                     </code>
                   </div>
                   <MigrationRowsTable intl={intl} modules={applyResult.modules} />
-                  <MigrationWarningsNotice
+                  <PortabilityWarningsNotice
                     warnings={applyResult.warnings}
                     title={intl.formatMessage({ id: "settings.dataMigration.warnings.title" })}
                     testId="data-migration-apply-warnings"

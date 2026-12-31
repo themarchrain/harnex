@@ -2553,3 +2553,9 @@ exceptions:
       - packages/ui/src/settings/DataMigrationParts.tsx
       - packages/ui/src/settings/DataMigrationSection.tsx
     reason: 设置页数据迁移视图按职责拆分，纯辅助函数、结果表格与钥匙串授权弹窗位于 DataMigrationParts.tsx，主表单位于 DataMigrationSection.tsx；两者仅消费既有 IDataPortabilityService 契约与平台/商店上下文，不新增底层模块边界或状态 owner，接管整个 ui 未受管目录不在本次范围内。
+  - id: portability-warnings-shared-ui
+    rule: unmanaged-new-file
+    paths:
+      - packages/ui/src/settings/PortabilityWarningsNotice.tsx
+      - packages/ui/src/settings/portabilityWarnings.ts
+    reason: 数据迁移与备份还原共用的提示聚合纯函数与折叠展示组件挂载在既有 ui/settings 目录内，仅处理既有 warnings 字符串数组展示，不新增底层模块边界或状态 owner，接管整个 ui 未受管目录不在本次范围内。

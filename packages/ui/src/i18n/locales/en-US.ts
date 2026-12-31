@@ -9553,7 +9553,7 @@ const enUS: Record<string, string> = {
   "settings.backupRestore.nav": "Backup & Restore",
   "settings.backupRestore.unavailable": "Backup and restore is only available on desktop.",
   "settings.backupRestore.error.passwordRequired":
-    "A password of at least 8 characters is required when API keys are included.",
+    "A password of at least 8 characters is required when encryption is enabled.",
   "settings.backupRestore.error.invalidPassword":
     "Incorrect password or corrupted encrypted archive. Unable to unlock.",
   "settings.backupRestore.error.invalidArchive":
@@ -9566,32 +9566,41 @@ const enUS: Record<string, string> = {
   "settings.backupRestore.export.refresh": "Refresh summary",
   "settings.backupRestore.export.summaryError":
     "Failed to load local summary. You can retry or continue exporting.",
+  "settings.backupRestore.export.encryptToggle": "Encrypt backup with password",
+  "settings.backupRestore.export.encryptToggleHintIdle":
+    "Optional · creates an encrypted .harnex-backup archive",
+  "settings.backupRestore.export.encryptToggleHintActive":
+    "Will create an encrypted .harnex-backup archive",
+  "settings.backupRestore.export.plaintextWarning":
+    "Encryption is off. The exported ZIP file is a plaintext archive and may contain personal data. Please store it safely.",
   "settings.backupRestore.export.passwordLabel": "Export password",
   "settings.backupRestore.export.passwordPlaceholder": "At least 8 characters",
   "settings.backupRestore.export.passwordConfirmLabel": "Confirm password",
   "settings.backupRestore.export.passwordConfirmPlaceholder": "Re-enter password",
   "settings.backupRestore.export.passwordHint":
-    "Encrypts the .harnex-backup archive with this password when API keys are included.",
+    "Encrypts the archive with AES-256-GCM using this password. You will need the same password to restore it.",
   "settings.backupRestore.export.passwordTooShort": "Password must be at least 8 characters.",
   "settings.backupRestore.export.passwordMismatch": "Passwords do not match.",
-  "settings.backupRestore.export.formatPlain": "Standard ZIP archive, without API keys",
+  "settings.backupRestore.export.formatPlain": "Output format: Standard ZIP archive (unencrypted)",
   "settings.backupRestore.export.formatEncrypted":
-    "AES-256-GCM encrypted archive (includes API keys)",
-  "settings.backupRestore.export.submitPlain": "Export backup",
+    "Output format: AES-256-GCM encrypted archive (.harnex-backup)",
+  "settings.backupRestore.export.submitPlain": "Export backup ZIP",
   "settings.backupRestore.export.submitEncrypted": "Export encrypted backup",
   "settings.backupRestore.export.exporting": "Exporting…",
   "settings.backupRestore.export.resultTitle": "Backup exported",
   "settings.backupRestore.export.resultPath": "Output path: {path}",
   "settings.backupRestore.export.resultMeta": "Size: {size} · Encryption: {encrypted}",
+  "settings.backupRestore.export.revealLocation": "Open location",
+  "settings.backupRestore.export.revealFailed": "Could not locate the file in your file manager.",
   "settings.backupRestore.export.encryptedYes": "AES-256-GCM encrypted",
-  "settings.backupRestore.export.encryptedNo": "Unencrypted",
+  "settings.backupRestore.export.encryptedNo": "Standard ZIP (unencrypted)",
   "settings.backupRestore.module.sessions.label": "Sessions & projects",
   "settings.backupRestore.module.sessions.count": "{projects} projects · {sessions} sessions",
   "settings.backupRestore.module.settings.label": "General, appearance & behavior settings",
   "settings.backupRestore.module.settings.count": "{fields} items",
   "settings.backupRestore.module.providers.label": "Model providers & models",
   "settings.backupRestore.module.providers.count": "{providers} providers",
-  "settings.backupRestore.module.includeApiKeys.label": "Include API keys (encrypted)",
+  "settings.backupRestore.module.includeApiKeys.label": "Include API keys",
   "settings.backupRestore.module.includeApiKeys.restoreLabel": "Include API keys",
   "settings.backupRestore.module.includeApiKeys.count": "{count} keys",
   "settings.backupRestore.module.agentAssets.label": "Agent extension assets",
@@ -9599,14 +9608,13 @@ const enUS: Record<string, string> = {
   "settings.backupRestore.module.memories.label": "Workspace memories",
   "settings.backupRestore.module.memories.count": "{workspaces} workspaces",
   "settings.backupRestore.restore.title": "Restore from backup",
-  "settings.backupRestore.restore.description":
-    "Existing local data is backed up before writing.",
+  "settings.backupRestore.restore.description": "Existing local data is backed up before writing.",
   "settings.backupRestore.restore.selectFile": "Select backup file…",
   "settings.backupRestore.restore.inspecting": "Inspecting…",
   "settings.backupRestore.restore.packageMeta":
     "v{formatVersion} · Harnex {appVersion} · {createdAt}",
   "settings.backupRestore.restore.passwordPromptTitle":
-    "This backup contains encrypted credentials. Enter the password to unlock.",
+    "This backup is encrypted. Enter the password to unlock.",
   "settings.backupRestore.restore.reunlockHint":
     "Restore finished and the password was cleared. Re-enter it to run again.",
   "settings.backupRestore.restore.passwordPlaceholder": "Enter backup password to unlock",
@@ -9713,6 +9721,25 @@ const enUS: Record<string, string> = {
   "settings.dataMigration.external.title": "Migrate from external AI tools",
   "settings.dataMigration.external.description":
     "Import sessions, MCP servers, and commands from Claude Code, Codex, and more.",
+  "settings.portabilityWarnings.expand": "Show details",
+  "settings.portabilityWarnings.collapse": "Hide details",
+  "settings.portabilityWarnings.fileCount": "{count} files",
+  "settings.portabilityWarnings.summary.symlinkDirs":
+    "Materialized {dirCount} symlink directories ({fileCount} files)",
+  "settings.portabilityWarnings.summary.symlinkFiles": "Materialized {count} symlink files",
+  "settings.portabilityWarnings.summary.danglingSymlink": "Skipped {count} broken links",
+  "settings.portabilityWarnings.summary.cyclicSymlink": "Skipped {count} cyclic links",
+  "settings.portabilityWarnings.summary.skippedSymlink": "Skipped {count} unsupported links",
+  "settings.portabilityWarnings.summary.removedPlugins": "Filtered {count} removed plugins",
+  "settings.portabilityWarnings.summary.accountProviders": "Excluded {count} account providers",
+  "settings.portabilityWarnings.summary.other": "{count} other notices",
+  "settings.portabilityWarnings.kind.symlinkFile": "Symlink file",
+  "settings.portabilityWarnings.kind.danglingSymlink": "Skipped broken link",
+  "settings.portabilityWarnings.kind.cyclicSymlink": "Skipped cyclic link",
+  "settings.portabilityWarnings.kind.skippedSymlink": "Skipped unsupported link",
+  "settings.portabilityWarnings.kind.removedPlugins": "Filtered removed plugins",
+  "settings.portabilityWarnings.kind.accountProviders": "Excluded account providers",
+  "settings.portabilityWarnings.kind.other": "Other notice",
   "settings.dataMigration.external.openWizard": "Open migration wizard",
   ...requestSecurityMessagesEnUS,
 };

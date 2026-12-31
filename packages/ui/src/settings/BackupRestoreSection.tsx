@@ -25,6 +25,8 @@ import {
 import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import { useOptionalServices } from "@/hooks/useServices.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { getContainingDirectoryPath } from "@/lib/path.js";
+import { getSystemFileLocatorEditorId } from "@/workspace-file-tree/helpers.js";
 import {
   ApiKeySubRow,
   BackupExportCard,
@@ -73,11 +75,13 @@ export function BackupRestoreSection(props: BackupRestoreSectionProps) {
 
   const [exportSelection, setExportSelection] =
     useState<DataPortabilityModuleSelection>(DEFAULT_EXPORT_SELECTION);
+  const [exportEncrypt, setExportEncrypt] = useState(false);
   const [exportPassword, setExportPassword] = useState("");
   const [exportPasswordConfirm, setExportPasswordConfirm] = useState("");
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportResult, setExportResult] = useState<BackupExportResult | null>(null);
+  const [revealError, setRevealError] = useState<string | null>(null);
 
   const [archivePath, setArchivePath] = useState<string | null>(null);
   const [inspectState, setInspectState] = useState<InspectState>("idle");
@@ -128,18 +132,55 @@ export function BackupRestoreSection(props: BackupRestoreSectionProps) {
   const updateExportSelection = useCallback((patch: Partial<DataPortabilityModuleSelection>) => {
     setExportResult(null);
     setExportError(null);
-    setExportSelection((prev) => {
-      const next = normalizeDataPortabilitySelection({ ...prev, ...patch });
-      if (!next.includeApiKeys && prev.includeApiKeys) {
-        setExportPassword("");
-        setExportPasswordConfirm("");
-      }
-      return next;
-    });
+    setRevealError(null);
+    setExportSelection((prev) => normalizeDataPortabilitySelection({ ...prev, ...patch }));
   }, []);
 
+  const handleExportEncryptChange = useCallback((checked: boolean) => {
+    setExportResult(null);
+    setExportError(null);
+    setRevealError(null);
+    setExportEncrypt(checked);
+    if (!checked) {
+      setExportPassword("");
+      setExportPasswordConfirm("");
+    }
+  }, []);
+
+  const locatorId = getSystemFileLocatorEditorId();
+  const canRevealExport = Boolean(
+    (locatorId && typeof platform?.openInEditor === "function") ||
+    typeof platform?.openInFileManager === "function",
+  );
+
+  const handleRevealExport = useCallback(
+    async (outputPath: string) => {
+      if (!platform) return;
+      setRevealError(null);
+      try {
+        const currentLocator = getSystemFileLocatorEditorId();
+        const result =
+          currentLocator && typeof platform.openInEditor === "function"
+            ? await platform.openInEditor(currentLocator, outputPath, { pathKind: "file" })
+            : typeof platform.openInFileManager === "function"
+              ? await platform.openInFileManager(
+                  getContainingDirectoryPath(outputPath) ?? outputPath,
+                )
+              : { success: false, error: "unsupported" };
+        if (mountedRef.current && !result?.success) {
+          setRevealError(intl.formatMessage({ id: "settings.backupRestore.export.revealFailed" }));
+        }
+      } catch {
+        if (mountedRef.current) {
+          setRevealError(intl.formatMessage({ id: "settings.backupRestore.export.revealFailed" }));
+        }
+      }
+    },
+    [intl, platform],
+  );
+
   const exportPasswordValid =
-    !exportSelection.includeApiKeys ||
+    !exportEncrypt ||
     (exportPassword.length >= MIN_PASSWORD_LENGTH &&
       exportPassword.trim().length > 0 &&
       exportPassword === exportPasswordConfirm);
@@ -153,10 +194,11 @@ export function BackupRestoreSection(props: BackupRestoreSectionProps) {
     if (!service || !platform?.saveBackupFile || !canExport) return;
     setExportError(null);
     setExportResult(null);
+    setRevealError(null);
     const normalized = normalizeDataPortabilitySelection(exportSelection);
     const selectedPath = await platform.saveBackupFile({
-      defaultFileName: buildDefaultFileName(normalized.includeApiKeys),
-      encrypted: normalized.includeApiKeys,
+      defaultFileName: buildDefaultFileName(exportEncrypt),
+      encrypted: exportEncrypt,
     });
     if (!selectedPath || !mountedRef.current) return;
     setExporting(true);
@@ -164,7 +206,8 @@ export function BackupRestoreSection(props: BackupRestoreSectionProps) {
       const result = await service.exportBackup({
         outputPath: selectedPath,
         selection: normalized,
-        ...(normalized.includeApiKeys ? { password: exportPassword } : {}),
+        encrypt: exportEncrypt,
+        ...(exportEncrypt ? { password: exportPassword } : {}),
       });
       if (!mountedRef.current) return;
       setExportResult(result);
@@ -176,7 +219,7 @@ export function BackupRestoreSection(props: BackupRestoreSectionProps) {
     } finally {
       if (mountedRef.current) setExporting(false);
     }
-  }, [canExport, exportPassword, exportSelection, intl, platform, service]);
+  }, [canExport, exportEncrypt, exportPassword, exportSelection, intl, platform, service]);
 
   const runInspect = useCallback(
     async (targetPath: string, password?: string, preserveReceipt = false) => {
@@ -366,7 +409,7 @@ export function BackupRestoreSection(props: BackupRestoreSectionProps) {
   }
 
   const manifestModules = new Set(manifest?.modules ?? []);
-  const restoreHasApiKeys = Boolean(manifest && encrypted && manifest.includesApiKeys);
+  const restoreHasApiKeys = Boolean(manifest && manifest.includesApiKeys);
   // 解锁检视期间保持密码表单挂载，避免输入框失焦与 DOM 节点重建。
   const showPasswordForm =
     encrypted &&
@@ -388,14 +431,18 @@ export function BackupRestoreSection(props: BackupRestoreSectionProps) {
         summaryLoading={summaryLoading}
         summaryError={summaryError}
         selection={exportSelection}
+        encrypt={exportEncrypt}
         password={exportPassword}
         confirmPassword={exportPasswordConfirm}
         exporting={exporting}
         canExport={canExport}
         exportError={exportError}
         exportResult={exportResult}
+        canRevealExport={canRevealExport}
+        revealError={revealError}
         onRefreshSummary={() => loadSummary()}
         onUpdateSelection={updateExportSelection}
+        onEncryptChange={handleExportEncryptChange}
         onPasswordChange={(value) => {
           setExportError(null);
           setExportPassword(value);
@@ -405,6 +452,7 @@ export function BackupRestoreSection(props: BackupRestoreSectionProps) {
           setExportPasswordConfirm(value);
         }}
         onExport={() => void handleExport()}
+        onRevealExport={(outputPath) => void handleRevealExport(outputPath)}
         intl={intl}
       />
 

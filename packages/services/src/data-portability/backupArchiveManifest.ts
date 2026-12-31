@@ -365,17 +365,11 @@ export function parseAndValidateManifest(
   ) {
     throw new DataPortabilityError(BACKUP_INVALID_ARCHIVE, "Invalid backup manifest metadata");
   }
-  // 防止非加密归档通过篡改 manifest 标记降级为敏感包。
+  // 防止篡改 manifest.encrypted 伪造归档加密状态。
   if (parsed.encrypted !== envelopeEncrypted) {
     throw new DataPortabilityError(
       BACKUP_INVALID_ARCHIVE,
       "Backup manifest encryption flag does not match archive envelope",
-    );
-  }
-  if (!envelopeEncrypted && parsed.includesApiKeys) {
-    throw new DataPortabilityError(
-      BACKUP_INVALID_ARCHIVE,
-      "Unencrypted backup archive must not declare API keys",
     );
   }
   if (!Array.isArray(parsed.modules) || parsed.modules.length === 0) {
@@ -492,12 +486,6 @@ export async function decodeAndValidateArchive(
   const hasPortableApiKeysEntry = entries.some(
     (entry) => !entry.isDirectory && entry.path === PORTABLE_API_KEYS_PATH,
   );
-  if (!encrypted && hasPortableApiKeysEntry) {
-    throw new DataPortabilityError(
-      BACKUP_INVALID_ARCHIVE,
-      "Unencrypted backup archive must not contain credentials",
-    );
-  }
   const manifestBuf = await readZipEntryBuffer(zipBuffer, MANIFEST_PATH);
   return {
     encrypted,
@@ -518,11 +506,7 @@ export function intersectWithManifest(
     sessions: normalized.sessions && available.has("sessions"),
     settings: normalized.settings && available.has("settings"),
     providers,
-    includeApiKeys:
-      providers &&
-      normalized.includeApiKeys &&
-      decoded.encrypted &&
-      decoded.manifest.includesApiKeys,
+    includeApiKeys: providers && normalized.includeApiKeys && decoded.manifest.includesApiKeys,
     agentAssets: normalized.agentAssets && available.has("agentAssets"),
     memories: normalized.memories && available.has("memories"),
   };

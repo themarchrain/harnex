@@ -106,6 +106,7 @@ export interface BackupArchiveManifest {
 export interface BackupExportRequest {
   outputPath: string;
   selection: DataPortabilityModuleSelection;
+  encrypt?: boolean;
   password?: string;
 }
 

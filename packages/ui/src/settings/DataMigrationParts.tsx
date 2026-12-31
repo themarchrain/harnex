@@ -94,33 +94,6 @@ export function formatRowNote(intl: IntlInstance, row: DataPortabilityModuleDryR
   return "-";
 }
 
-export function MigrationWarningsNotice({
-  warnings,
-  title,
-  testId,
-}: {
-  warnings: readonly string[];
-  title: string;
-  testId: string;
-}) {
-  if (warnings.length === 0) return null;
-  return (
-    <div
-      data-testid={testId}
-      className="space-y-1 rounded-lg border border-warning/35 bg-warning/10 px-3 py-2 text-ui-xs text-warning"
-    >
-      <div className="font-medium">{title}</div>
-      <ul className="list-disc space-y-0.5 pl-4">
-        {warnings.map((warning, index) => (
-          <li key={`${warning}-${index}`} className="break-words">
-            {warning}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 export function MigrationRowsTable({
   intl,
   modules,
