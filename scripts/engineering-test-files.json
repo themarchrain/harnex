@@ -222,5 +222,6 @@
   "packages/desktop/test/dataPortabilityExposureBoundary.test.ts",
   "packages/ui/test/dataPortabilitySettingsWiring.test.tsx",
   "packages/services/test/dataPortabilityE2e.test.ts",
-  "packages/ui/test/portabilityWarnings.test.ts"
+  "packages/ui/test/portabilityWarnings.test.ts",
+  "packages/desktop/test/exportLogs.test.ts"
 ]
