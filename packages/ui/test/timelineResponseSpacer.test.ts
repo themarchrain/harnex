@@ -14,6 +14,7 @@ import {
   shouldArmTopAnchorForSubmissionKind,
   shouldCancelTopAnchorAfterCommandAck,
   shouldCancelTopAnchorForEditResult,
+  shouldHoldTopAnchorOnOverflow,
   shouldUseInstantTopAnchorScroll,
 } from "@/v4/timelineResponseSpacer.js";
 import {
@@ -203,6 +204,109 @@ describe("timelineResponseSpacer", () => {
         consumed: 0,
         exhausted: true,
       });
+    });
+  });
+
+  describe("shouldHoldTopAnchorOnOverflow", () => {
+    it("always holds for initialOverflow and user-only turns", () => {
+      expect(
+        shouldHoldTopAnchorOnOverflow({
+          initialOverflow: true,
+          userOnlyTurn: false,
+          viewportHeight: 600,
+          currentDockHeight: 100,
+          baselineDockHeight: 100,
+          liveUnitHeight: 700,
+          floatingComposerDock: false,
+        }),
+      ).toBe(true);
+      expect(
+        shouldHoldTopAnchorOnOverflow({
+          initialOverflow: false,
+          userOnlyTurn: true,
+          viewportHeight: 600,
+          currentDockHeight: 100,
+          baselineDockHeight: 100,
+          liveUnitHeight: 700,
+          floatingComposerDock: false,
+        }),
+      ).toBe(true);
+    });
+
+    it("holds when overflow is caused only by temporary bottom dock expansion", () => {
+      expect(
+        shouldHoldTopAnchorOnOverflow({
+          initialOverflow: false,
+          userOnlyTurn: false,
+          viewportHeight: 600,
+          currentDockHeight: 410,
+          baselineDockHeight: 100,
+          liveUnitHeight: 220,
+          floatingComposerDock: false,
+        }),
+      ).toBe(true);
+    });
+
+    it("releases when content overflows the baseline viewport or dock is not expanded", () => {
+      expect(
+        shouldHoldTopAnchorOnOverflow({
+          initialOverflow: false,
+          userOnlyTurn: false,
+          viewportHeight: 600,
+          currentDockHeight: 410,
+          baselineDockHeight: 100,
+          liveUnitHeight: 480,
+          floatingComposerDock: false,
+        }),
+      ).toBe(false);
+      expect(
+        shouldHoldTopAnchorOnOverflow({
+          initialOverflow: false,
+          userOnlyTurn: false,
+          viewportHeight: 600,
+          currentDockHeight: 100,
+          baselineDockHeight: 100,
+          liveUnitHeight: 480,
+          floatingComposerDock: false,
+        }),
+      ).toBe(false);
+      expect(
+        shouldHoldTopAnchorOnOverflow({
+          initialOverflow: false,
+          userOnlyTurn: false,
+          viewportHeight: 600,
+          currentDockHeight: 410,
+          baselineDockHeight: 100,
+          liveUnitHeight: 220,
+          floatingComposerDock: true,
+        }),
+      ).toBe(false);
+    });
+
+    it("treats non-finite dock heights safely and respects custom top inset", () => {
+      expect(
+        shouldHoldTopAnchorOnOverflow({
+          initialOverflow: false,
+          userOnlyTurn: false,
+          viewportHeight: 600,
+          currentDockHeight: Number.NaN,
+          baselineDockHeight: Number.NaN,
+          liveUnitHeight: 220,
+          floatingComposerDock: false,
+        }),
+      ).toBe(false);
+      expect(
+        shouldHoldTopAnchorOnOverflow({
+          initialOverflow: false,
+          userOnlyTurn: false,
+          viewportHeight: 600,
+          currentDockHeight: 410,
+          baselineDockHeight: 100,
+          liveUnitHeight: 470,
+          floatingComposerDock: false,
+          topInsetPx: 30,
+        }),
+      ).toBe(false);
     });
   });
 

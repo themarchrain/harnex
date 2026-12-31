@@ -1782,6 +1782,172 @@ describe("ConversationTimeline response spacer integration", () => {
     expect(state.scrollTop).toBe(880);
   });
 
+  it("ignores arrow keys inside permission card dock, prevents dock-expansion collapse, and keeps normal timeline scrolling and streaming overflow working", async () => {
+    const turn1 = makeTurnRows(1, 1, "历史");
+    const makeTurn2 = (assistantText: string): ConversationRow[] => [
+      {
+        turnId: "turn-2",
+        createdAt: 1_700_000_002_000,
+        createdAtSeq: 2,
+        rowId: 4,
+        kind: "turnHeader",
+        origin: "userInput",
+        state: "running",
+        startedAt: 1_700_000_002_000,
+      } as ConversationRow,
+      {
+        turnId: "turn-2",
+        createdAt: 1_700_000_002_000,
+        createdAtSeq: 2,
+        rowId: 5,
+        kind: "userInput",
+        origin: "realUser",
+        entityId: "user-2",
+        text: "触发权限卡片的置顶消息",
+        actions: {},
+      } as ConversationRow,
+      {
+        turnId: "turn-2",
+        createdAt: 1_700_000_002_000,
+        createdAtSeq: 2,
+        rowId: 6,
+        kind: "assistantText",
+        entityId: "assistant-2",
+        state: "streaming",
+        text: assistantText,
+      } as ConversationRow,
+    ];
+    const topAnchorRef = { current: null as SubmittedTurnTopAnchorHandle | null };
+    const state: LayoutState = {
+      viewportHeight: 600,
+      dockHeight: 100,
+      historyHeight: 900,
+      liveTailHeight: 220,
+      headerHeight: 0,
+      scrollTop: 0,
+    };
+    const permissionDock = (
+      <div data-mock-permission-card="true">
+        <div role="option" tabIndex={0} data-mock-permission-option="true">
+          允许一次
+        </div>
+      </div>
+    );
+
+    await renderTimeline({
+      rows: turn1,
+      totalCount: turn1.length,
+      sessionKey: "session-permission-guard",
+      scrollMemoryKey: "ws::session:session-permission-guard",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: permissionDock,
+    });
+    const scrollEl = document.querySelector(`[data-testid="${TID_V4_TIMELINE}"]`) as HTMLElement;
+    installLayoutMetrics(
+      scrollEl,
+      () => document.querySelector('[data-v4-response-spacer="true"]') as HTMLElement | null,
+      state,
+    );
+
+    topAnchorRef.current?.arm({ isDraft: false });
+    await renderTimeline({
+      rows: [...turn1, ...makeTurn2("准备请求权限")],
+      totalCount: turn1.length + 3,
+      sessionKey: "session-permission-guard",
+      scrollMemoryKey: "ws::session:session-permission-guard",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: permissionDock,
+    });
+    // usable = 500, liveTail = 220, inset = 20 -> spacer = 260, scrollTop = 880
+    expect(getSpacerHeightPx()).toBe(260);
+    expect(state.scrollTop).toBe(880);
+
+    // 权限卡片弹出撑高 dock 至 410px（压缩后 usable=190 < liveTail+inset=240）。
+    const dockEl = document.querySelector('[data-v4-composer-dock="true"]') as HTMLElement;
+    state.dockHeight = 410;
+    await act(async () => {
+      triggerResize(dockEl, 410);
+    });
+    expect(getSpacerHeightPx()).toBe(0);
+    // 仅因 dock 临时增高压缩可用高度时不得误触发 scrollToBottom()（否则会跳至 maxScrollTop=930）。
+    expect(state.scrollTop).toBe(880);
+
+    // 卡片展开期间发生正文小幅重排/重渲染（仍未超出基线视口可用高度 480px），继续保持置顶。
+    const liveTailEl = document.querySelector('[data-v4-live-tail="true"]') as HTMLElement;
+    state.liveTailHeight = 320;
+    await act(async () => {
+      triggerResize(liveTailEl, 320);
+    });
+    await renderTimeline({
+      rows: [...turn1, ...makeTurn2("等待权限确认")],
+      totalCount: turn1.length + 3,
+      sessionKey: "session-permission-guard",
+      scrollMemoryKey: "ws::session:session-permission-guard",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: permissionDock,
+    });
+    expect(getSpacerHeightPx()).toBe(0);
+    // 若误调 scrollToBottom()，scrollTop 会被拉到 (900 + 320 + 0 + 410) - 600 = 1030。
+    expect(state.scrollTop).toBe(880);
+
+    // 在权限卡片选项节点上按 ArrowDown / ArrowUp 不得触发用户滚动意图或清空置顶锚定。
+    const optionEl = document.querySelector('[data-mock-permission-option="true"]') as HTMLElement;
+    await act(async () => {
+      optionEl.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+      optionEl.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    });
+
+    // 关闭权限卡片（dock 回缩至 100px），即使先触发高度收缩钳制 scroll 事件（maxScrollTop=720），
+    // 也必须保留置顶锚定并恢复目标 spacer（500 - 20 - 320 = 160）与顶距（880）。
+    state.dockHeight = 100;
+    state.scrollTop = 720;
+    await act(async () => {
+      scrollEl.dispatchEvent(new Event("scroll", { bubbles: true }));
+      triggerResize(dockEl, 100);
+    });
+    expect(getSpacerHeightPx()).toBe(160);
+    expect(state.scrollTop).toBe(880);
+
+    // 正文真实流式输出超过基线视口（liveTail=560 > 480）仍正常释放并贴底跟随。
+    state.liveTailHeight = 560;
+    await act(async () => {
+      triggerResize(liveTailEl, 560);
+    });
+    expect(getSpacerHeightPx()).toBe(0);
+    // maxScrollTop = (900 + 560 + 0 + 100) - 600 = 960
+    expect(state.scrollTop).toBe(960);
+
+    // 重新置顶后，在时间线正文区（dock 外）按 ArrowUp 仍正常登记用户滚动意图并解除跟随。
+    const turn3 = makeTurnRows(3, 7, "时间线键盘滚动回归");
+    state.historyHeight = 1500;
+    state.liveTailHeight = 120;
+    topAnchorRef.current?.arm({ isDraft: false });
+    await renderTimeline({
+      rows: [...turn1, ...makeTurn2("完成"), ...turn3],
+      totalCount: turn1.length + 6,
+      sessionKey: "session-permission-guard",
+      scrollMemoryKey: "ws::session:session-permission-guard",
+      rowContext: ROW_CONTEXT,
+      scrollSentMessageToTopEnabled: true,
+      submittedTurnTopAnchorRef: topAnchorRef,
+      bottomDock: permissionDock,
+    });
+    expect(getSpacerHeightPx()).toBe(360);
+    expect(state.scrollTop).toBe(1480);
+
+    const turnContentEl = document.querySelector('[data-mock-turn-group="turn-3"]') as HTMLElement;
+    await act(async () => {
+      turnContentEl.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    });
+    expect(scrollEl.getAttribute("data-following")).toBe("false");
+  });
+
   it("keeps top anchor when expanding and collapsing a folded long user-only message", async () => {
     const turn1 = makeTurnRows(1, 1, "历史");
     const turn2 = makeUserOnlyTurnRows(2, 4, "默认折叠的超长用户消息");

@@ -206,6 +206,61 @@ export interface ReconcileResponseSpacerOnViewportResizeInput {
   topInsetPx?: number;
 }
 
+export interface ShouldHoldTopAnchorOnOverflowInput {
+  initialOverflow: boolean;
+  userOnlyTurn: boolean;
+  viewportHeight: number;
+  currentDockHeight: number;
+  baselineDockHeight: number;
+  liveUnitHeight: number;
+  floatingComposerDock: boolean;
+  topInsetPx?: number;
+}
+
+/**
+ * 当前可用视口下目标 spacer 已归零时，判定是否继续保持置顶对齐并阻止贴底跟随。
+ * 除初始即超屏和纯用户轮次外，若仅因底部 dock 临时增高（如权限或问答卡片弹出）
+ * 压缩了可用高度、按基线 dock 高度计算仍未超屏，也保持置顶，避免误触发贴底拉偏消息。
+ */
+export function shouldHoldTopAnchorOnOverflow({
+  initialOverflow,
+  userOnlyTurn,
+  viewportHeight,
+  currentDockHeight,
+  baselineDockHeight,
+  liveUnitHeight,
+  floatingComposerDock,
+  topInsetPx = RESPONSE_SPACER_TOP_INSET_PX,
+}: ShouldHoldTopAnchorOnOverflowInput): boolean {
+  if (initialOverflow || userOnlyTurn) {
+    return true;
+  }
+  if (floatingComposerDock) {
+    return false;
+  }
+  const safeCurrentDockHeight = Number.isFinite(currentDockHeight)
+    ? Math.max(0, currentDockHeight)
+    : 0;
+  const safeBaselineDockHeight = Number.isFinite(baselineDockHeight)
+    ? Math.max(0, baselineDockHeight)
+    : 0;
+  if (safeCurrentDockHeight <= safeBaselineDockHeight + 1) {
+    return false;
+  }
+  const baselineUsableViewportHeight = computeUsableViewportHeight({
+    viewportHeight,
+    stickyDockHeight: safeBaselineDockHeight,
+    floatingComposerDock: false,
+  });
+  return (
+    computeTargetResponseSpacerHeight({
+      usableViewportHeight: baselineUsableViewportHeight,
+      liveUnitHeight,
+      topInsetPx,
+    }) > 0
+  );
+}
+
 /**
  * 视口或底部输入区尺寸变化时收敛剩余 spacer，避免窗口变矮后残留多余空白；
  * 视口变高时不主动回弹放大已消耗的留白。

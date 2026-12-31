@@ -103,6 +103,7 @@ import {
   interpolateTopAnchorScrollTop,
   isLayoutScrollHeightClamp,
   reconcileResponseSpacerOnViewportResize,
+  shouldHoldTopAnchorOnOverflow,
   shouldUseInstantTopAnchorScroll,
 } from "@/v4/timelineResponseSpacer.js";
 import { useConversationTimelineFind } from "@/v4/useConversationTimelineFind.js";
@@ -312,6 +313,8 @@ export interface GuideBubbleRevealHandle {
 interface PinnedTopAnchorState {
   turnKey: string;
   initialOverflow: boolean;
+  /** 置顶时的底部 dock 高度基线，用于区分正文流式超屏与权限或问答卡片临时增高。 */
+  baselineDockHeight: number;
 }
 
 interface PendingGuideReveal {
@@ -651,19 +654,21 @@ function ConversationTimelineImpl({
     },
     [],
   );
-  const readUsableViewportHeight = useCallback(
-    (scrollElement: HTMLDivElement) => {
-      const stickyDockHeight =
-        !floatingComposerDock && composerDockRef.current
-          ? composerDockRef.current.getBoundingClientRect().height
-          : 0;
-      return computeUsableViewportHeight({
-        viewportHeight: scrollElement.clientHeight,
-        stickyDockHeight,
-        floatingComposerDock,
-      });
-    },
+  const readStickyDockHeight = useCallback(
+    () =>
+      !floatingComposerDock && composerDockRef.current
+        ? composerDockRef.current.getBoundingClientRect().height
+        : 0,
     [floatingComposerDock],
+  );
+  const readUsableViewportHeight = useCallback(
+    (scrollElement: HTMLDivElement) =>
+      computeUsableViewportHeight({
+        viewportHeight: scrollElement.clientHeight,
+        stickyDockHeight: readStickyDockHeight(),
+        floatingComposerDock,
+      }),
+    [floatingComposerDock, readStickyDockHeight],
   );
   const stableContentWidthRef = useRef<number | null>(null);
   const contentWidthResizeActiveRef = useRef(false);
@@ -982,6 +987,11 @@ function ConversationTimelineImpl({
 
   const handleKeyDownCapture = useCallback(
     (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      // 底部 dock（含输入框、权限确认卡片与问答卡片）内的按键只服务于该区域交互，
+      // 不得被外层滚动容器误判为时间线滚动意图或清空置顶锚定。
+      if (event.target instanceof Node && composerDockRef.current?.contains(event.target)) {
+        return;
+      }
       markUserScrollIntent(
         timelineKeyboardScrollIntent({
           key: event.key,
@@ -1298,9 +1308,18 @@ function ConversationTimelineImpl({
       if (!scrollSentMessageToTopEnabledRef.current || !pinned || pinned.turnKey !== unit.key) {
         return false;
       }
+      const currentDockHeight = readStickyDockHeight();
+      if (!floatingComposerDock && currentDockHeight < pinned.baselineDockHeight) {
+        pinned.baselineDockHeight = currentDockHeight;
+      }
+      const liveUnitHeight = Math.round(liveTailElement.getBoundingClientRect().height);
       const nextSpacerHeight = computeTargetResponseSpacerHeight({
-        usableViewportHeight: readUsableViewportHeight(scrollElement),
-        liveUnitHeight: Math.round(liveTailElement.getBoundingClientRect().height),
+        usableViewportHeight: computeUsableViewportHeight({
+          viewportHeight: scrollElement.clientHeight,
+          stickyDockHeight: currentDockHeight,
+          floatingComposerDock,
+        }),
+        liveUnitHeight,
         topInsetPx: RESPONSE_SPACER_TOP_INSET_PX,
       });
       if (nextSpacerHeight > 0) {
@@ -1312,6 +1331,7 @@ function ConversationTimelineImpl({
         if (nextSpacerHeight !== responseSpacerHeightRef.current) {
           markLayoutScrollGuard();
           applyResponseSpacerHeight(nextSpacerHeight, pinned.turnKey);
+          lastObservedScrollHeightRef.current = scrollElement.scrollHeight;
         }
         if (getActiveUserScrollIntent() === "none") {
           alignLiveTailToTopInset(scrollElement, liveTailElement);
@@ -1322,11 +1342,20 @@ function ConversationTimelineImpl({
       if (responseSpacerHeightRef.current !== 0) {
         markLayoutScrollGuard();
         applyResponseSpacerHeight(0, null);
+        lastObservedScrollHeightRef.current = scrollElement.scrollHeight;
       }
-      // 初始即超屏或仅含用户气泡（如展开长用户消息）时维持顶距对齐；
-      // 若为常规消息因流式回复或权限卡片溢出视口，则放行贴底跟随，但保留置顶记录，
-      // 以便后续权限卡片消失或过程折叠回一屏内时自动补回 spacer 并恢复顶距锚定。
-      const holdTopOnOverflow = pinned.initialOverflow || isUserOnlyTurn(unit);
+      // 初始即超屏、纯用户轮次或仅因底部 dock 临时增高压缩可用高度时维持顶距对齐；
+      // 正文真实流式超屏则放行贴底跟随，但保留置顶记录以便后续回缩至一屏内时自动恢复。
+      const holdTopOnOverflow = shouldHoldTopAnchorOnOverflow({
+        initialOverflow: pinned.initialOverflow,
+        userOnlyTurn: isUserOnlyTurn(unit),
+        viewportHeight: scrollElement.clientHeight,
+        currentDockHeight,
+        baselineDockHeight: pinned.baselineDockHeight,
+        liveUnitHeight,
+        floatingComposerDock,
+        topInsetPx: RESPONSE_SPACER_TOP_INSET_PX,
+      });
       if (holdTopOnOverflow && getActiveUserScrollIntent() === "none") {
         alignLiveTailToTopInset(scrollElement, liveTailElement);
       }
@@ -1336,9 +1365,10 @@ function ConversationTimelineImpl({
     [
       alignLiveTailToTopInset,
       applyResponseSpacerHeight,
+      floatingComposerDock,
       getActiveUserScrollIntent,
       markLayoutScrollGuard,
-      readUsableViewportHeight,
+      readStickyDockHeight,
     ],
   );
 
@@ -1487,13 +1517,28 @@ function ConversationTimelineImpl({
         commitMeasuredLayout((revision) => revision + 1);
         const activePinned = pinnedTopAnchorTurnKeyRef.current;
         const activeLive = liveUnitRef.current;
+        const activeHoldOnOverflow =
+          activePinned !== null &&
+          activeLive !== null &&
+          (activePinned.initialOverflow ||
+            isUserOnlyTurn(activeLive) ||
+            (scrollRef.current !== null &&
+              liveTailRef.current !== null &&
+              shouldHoldTopAnchorOnOverflow({
+                initialOverflow: activePinned.initialOverflow,
+                userOnlyTurn: isUserOnlyTurn(activeLive),
+                viewportHeight: scrollRef.current.clientHeight,
+                currentDockHeight: readStickyDockHeight(),
+                baselineDockHeight: activePinned.baselineDockHeight,
+                liveUnitHeight: Math.round(liveTailRef.current.getBoundingClientRect().height),
+                floatingComposerDock,
+                topInsetPx: RESPONSE_SPACER_TOP_INSET_PX,
+              })));
         const stillHoldingTop =
           scrollSentMessageToTopEnabledRef.current &&
           activePinned !== null &&
           activeLive?.key === activePinned.turnKey &&
-          (responseSpacerHeightRef.current > 0 ||
-            activePinned.initialOverflow ||
-            isUserOnlyTurn(activeLive));
+          (responseSpacerHeightRef.current > 0 || activeHoldOnOverflow);
         if (
           followingRef.current &&
           responseSpacerHeightRef.current === 0 &&
@@ -1528,6 +1573,7 @@ function ConversationTimelineImpl({
     hasBottomDock,
     markLayoutScrollGuard,
     measureElement,
+    readStickyDockHeight,
     readUsableViewportHeight,
     reconcilePinnedTopAnchor,
     renderUnitCount === 0,
@@ -2386,8 +2432,13 @@ function ConversationTimelineImpl({
     pendingTopAnchorRef.current = null;
     pendingGuideRevealRef.current = null;
     const liveUnitHeight = Math.round(liveTailElement.getBoundingClientRect().height);
+    const baselineDockHeight = readStickyDockHeight();
     const targetSpacerHeight = computeTargetResponseSpacerHeight({
-      usableViewportHeight: readUsableViewportHeight(scrollElement),
+      usableViewportHeight: computeUsableViewportHeight({
+        viewportHeight: scrollElement.clientHeight,
+        stickyDockHeight: baselineDockHeight,
+        floatingComposerDock,
+      }),
       liveUnitHeight,
       topInsetPx: RESPONSE_SPACER_TOP_INSET_PX,
     });
@@ -2395,9 +2446,11 @@ function ConversationTimelineImpl({
     markLayoutScrollGuard();
     markProgrammaticScroll();
     applyResponseSpacerHeight(targetSpacerHeight, liveUnit.key);
+    lastObservedScrollHeightRef.current = scrollElement.scrollHeight;
     pinnedTopAnchorTurnKeyRef.current = {
       turnKey: liveUnit.key,
       initialOverflow: targetSpacerHeight === 0,
+      baselineDockHeight,
     };
     // 阻止本次提交随后的底部锚定 effect 把新发送轮次顶部顶出视口。
     suppressStickToBottomOnAnchorCommitRef.current = true;
@@ -2418,11 +2471,12 @@ function ConversationTimelineImpl({
     applyResponseSpacerHeight,
     cancelTopAnchorScrollAnimation,
     clearUserScrollIntent,
+    floatingComposerDock,
     liveUnit,
     markLayoutScrollGuard,
     markProgrammaticScroll,
     measuredLayoutRevision,
-    readUsableViewportHeight,
+    readStickyDockHeight,
     rows,
     scrollSentMessageToTopEnabled,
     sessionKey,
